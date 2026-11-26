@@ -544,7 +544,27 @@ function File-Case([string]$Name) {
                 if (Test-Path -LiteralPath $file) { throw "Unexpected pre-existing fixture $file" }
                 try {
                     Set-Content -LiteralPath $file -Value 'fixture contents'
-                    Set-EditValue (File-Name $dialog) (Split-Path -Leaf $file)
+                    $edit = Wait-Observation 'native Save As filename Edit (ID 1001)' {
+                        Find-Element $dialog @{ AutomationId = '1001'; ClassName = 'Edit'; IsOffscreen = $false }
+                    }
+                    $editHandle = [IntPtr]$edit.Current.NativeWindowHandle
+                    if ($editHandle -eq [IntPtr]::Zero) { throw 'Save As filename Edit has no native HWND' }
+                    $fixtureName = Split-Path -Leaf $file
+                    # Real keystrokes also update the common dialog's filename state.
+                    Focus-Window ([IntPtr]$dialog.Current.NativeWindowHandle)
+                    Click-Element $edit
+                    [System.Windows.Forms.SendKeys]::SendWait('^a')
+                    [System.Windows.Forms.SendKeys]::SendWait($fixtureName)
+                    try {
+                        [void](Wait-Observation "filename Edit to contain '$fixtureName'" {
+                            [DesktopInput]::ReadEdit($editHandle) -ceq $fixtureName
+                        } 3)
+                    } finally {
+                        $actualName = [DesktopInput]::ReadEdit($editHandle)
+                        Driver-Log "Filename Edit HWND $editHandle before Save: '$actualName'"
+                    }
+                    if ($actualName -cne $fixtureName) { throw "Expected filename '$fixtureName', found '$actualName'" }
+                    Capture overwrite-filename
                     Invoke-DialogButton $ok
                     $confirm = Wait-Observation 'Confirm Save As prompt' {
                         $prompt = Native-Dialog 'Confirm Save As'
