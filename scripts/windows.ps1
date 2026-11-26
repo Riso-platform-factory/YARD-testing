@@ -7,15 +7,36 @@ using System.Linq;
 using System.Linq.Expressions;
 using System.Reflection;
 using System.Runtime.InteropServices;
+using System.Text;
 using System.Threading;
 
 public static class DesktopInput {
+    delegate bool WindowVisitor(IntPtr window, IntPtr state);
+    [DllImport("user32.dll")] static extern bool EnumWindows(WindowVisitor visit, IntPtr state);
+    [DllImport("user32.dll")] static extern uint GetWindowThreadProcessId(IntPtr window, out uint processId);
+    [DllImport("user32.dll")] static extern bool IsWindowVisible(IntPtr window);
+    [DllImport("user32.dll", CharSet = CharSet.Unicode)]
+    static extern int GetClassName(IntPtr window, StringBuilder name, int capacity);
     [DllImport("user32.dll")] public static extern bool SetForegroundWindow(IntPtr window);
     [DllImport("user32.dll")] public static extern IntPtr GetForegroundWindow();
     [DllImport("user32.dll")] static extern bool SetCursorPos(int x, int y);
     [DllImport("user32.dll")] static extern void mouse_event(uint flags, uint x, uint y, uint data, UIntPtr extra);
     [DllImport("shell32.dll", CharSet = CharSet.Unicode)]
     public static extern int SetCurrentProcessExplicitAppUserModelID(string appId);
+    public static IntPtr FindYardWindow(uint processId) {
+        IntPtr result = IntPtr.Zero;
+        EnumWindows(delegate(IntPtr window, IntPtr state) {
+            uint owner;
+            GetWindowThreadProcessId(window, out owner);
+            if (owner != processId || !IsWindowVisible(window)) return true;
+            var name = new StringBuilder(256);
+            GetClassName(window, name, name.Capacity);
+            if (name.ToString() != "Zed::Window") return true;
+            result = window;
+            return false;
+        }, IntPtr.Zero);
+        return result;
+    }
     public static void Click(int x, int y) {
         if (!SetCursorPos(x, y)) throw new InvalidOperationException("SetCursorPos failed");
         mouse_event(2, 0, 0, 0, UIntPtr.Zero);
@@ -205,13 +226,21 @@ function Start-Yard([string]$Feature, [string]$Tour) {
     if ($Feature -eq 'file') { $env:FILE_DIALOG_TOUR = $Tour } else { $env:NOTIFICATION_TOUR = $Tour }
     New-Item -Path $env:YARD_HOME -ItemType Directory -Force | Out-Null
     $options = @{
-        ArgumentList = 'dev'; WorkingDirectory = $source; PassThru = $true; WindowStyle = 'Hidden'
+        ArgumentList = 'dev'; WorkingDirectory = $source; PassThru = $true
         RedirectStandardOutput = (Join-Path $caseDir stdout.log)
         RedirectStandardError = (Join-Path $caseDir stderr.log)
     }
     $script:app = Start-Process $exe @options
     Trace window-open --timeout 45
-    $handle = Wait-Observation 'YARD main window' { Main-Handle $script:app } 20
+    $processId = $script:app.Id
+    Driver-Log "YARD PID $processId in session $($script:app.SessionId), harness session $((Get-Process -Id $PID).SessionId)"
+    $handle = Wait-Observation "visible Zed::Window for YARD PID $processId" {
+        $script:app.Refresh()
+        if ($script:app.HasExited) { throw "YARD exited with $($script:app.ExitCode)" }
+        $window = [DesktopInput]::FindYardWindow($processId)
+        if ($window -ne [IntPtr]::Zero) { $window }
+    } 20
+    Driver-Log "Found YARD HWND $handle"
     Focus-Window $handle
     $script:yardWindow = [System.Windows.Automation.AutomationElement]::FromHandle($handle)
 }
@@ -481,22 +510,40 @@ function Toast-Probe {
     $probeId = 'vn.risotech.yard.runner.probe'
     $key = "HKCU:\Software\Classes\AppUserModelId\$probeId"
     $activation = $null
+    $stage = 'register probe AppUserModelID'
     try {
+        Driver-Log "Toast probe: $stage"
         [void](New-Item $key -Force)
         [void](New-ItemProperty $key -Name DisplayName -Value 'YARD probe' -PropertyType String -Force)
         $hr = [DesktopInput]::SetCurrentProcessExplicitAppUserModelID($probeId)
         if ($hr -ne 0) { [Runtime.InteropServices.Marshal]::ThrowExceptionForHR($hr) }
+        $stage = 'create probe toast and subscribe to Activated'
+        Driver-Log "Toast probe: $stage"
         $xml = [Windows.Data.Xml.Dom.XmlDocument]::new()
         $xml.LoadXml('<toast><visual><binding template="ToastGeneric"><text>YARD runner probe</text><text>Activation test</text></binding></visual></toast>')
         $toast = [Windows.UI.Notifications.ToastNotification]::new($xml)
         $activation = [ToastActivation]::new([Windows.UI.Notifications.ToastNotification], $toast)
+        $stage = 'create toast notifier'
+        Driver-Log "Toast probe: $stage"
         $notifier = [Windows.UI.Notifications.ToastNotificationManager]::CreateToastNotifier($probeId)
-        if ($notifier.Setting.ToString() -ne 'Enabled') { throw "Toast notifier setting is $($notifier.Setting)" }
+        if ($null -eq $notifier) { throw 'CreateToastNotifier returned null' }
+        # PowerShell 5.1 returned null for Setting on the first hosted image.
+        # The delivery, history and activation checks below test the capability directly.
+        $stage = 'show toast'
+        Driver-Log "Toast probe: $stage"
         $notifier.Show($toast)
+        $stage = 'read the probe toast in GetHistory'
+        Driver-Log "Toast probe: $stage"
         [void](Wait-ToastHistory $probeId 'YARD runner probe' 'Activation test' probe-history)
+        $stage = 'find and activate the probe toast banner'
+        Driver-Log "Toast probe: $stage"
         Activate-Toast 'YARD runner probe' 'YARD probe' '' probe-banner
+        $stage = 'wait for the WinRT Activated callback'
+        Driver-Log "Toast probe: $stage"
         [void](Wait-Observation 'WinRT ToastNotification.Activated callback' { $activation.Fired } 5)
         Driver-Log 'WinRT Activated callback received'
+    } catch {
+        throw "Toast probe failed at ${stage}: $($_.Exception.Message)"
     } finally {
         try { if ($activation) { $activation.Dispose() } } catch { Driver-Log "Probe handler cleanup: $_" }
         try { [Windows.UI.Notifications.ToastNotificationManager]::History.Clear($probeId) }
@@ -527,7 +574,7 @@ function Start-AwayWindow {
     $code = 'Add-Type -AssemblyName System.Windows.Forms; $form = New-Object Windows.Forms.Form; $form.Text = "YARD focus test"; $form.ShowDialog()'
     $encoded = [Convert]::ToBase64String([Text.Encoding]::Unicode.GetBytes($code))
     $script:other = Start-Process (Join-Path $PSHOME powershell.exe) -ArgumentList @(
-        '-NoProfile', '-STA', '-WindowStyle', 'Hidden', '-EncodedCommand', $encoded
+        '-NoProfile', '-STA', '-EncodedCommand', $encoded
     ) -PassThru
     Wait-Observation 'independent focus-test window' { Main-Handle $script:other }
 }

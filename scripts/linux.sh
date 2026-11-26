@@ -100,7 +100,6 @@ chooser() {
 location() {
     xdotool key --clearmodifiers ctrl+l
     xdotool type --clearmodifiers -- "$1"
-    xdotool key Return
 }
 
 chosen() {
@@ -166,6 +165,9 @@ file_case() {
         open)
             touch "$fixture/alpha.txt"
             location "$fixture/alpha.txt"
+            a11y entry "$fixture/alpha.txt" --window "$dialog_title"
+            shot location
+            a11y invoke Select --window "$dialog_title"
             chosen "$fixture/alpha.txt"
             ;;
         open-many|folders|mixed)
@@ -179,7 +181,12 @@ file_case() {
             if [[ $case_name == mixed ]]; then
                 file_trace --level WARN --message 'showing a folder chooser'
             fi
-            location "$fixture/"
+            # GTK's location entry stayed active after Return on the runner.
+            # A sidebar bookmark navigates without triggering chooser acceptance.
+            a11y select "YARD test $case_name" --window "$dialog_title"
+            a11y name "$first" --window "$dialog_title"
+            a11y name "$second" --window "$dialog_title"
+            shot fixture-folder
             a11y select "$first" --window "$dialog_title"
             a11y select "$second" --window "$dialog_title" --extend
             shot selection
@@ -203,6 +210,7 @@ file_case() {
             else
                 printf 'fixture contents\n' > "$HOME/existing.txt"
                 a11y entry Untitled.txt --window "$dialog_title" --set-text existing.txt
+                a11y entry existing.txt --window "$dialog_title"
                 a11y invoke Save --window "$dialog_title"
                 a11y name Replace
                 shot confirmation
@@ -265,7 +273,7 @@ response() {
 }
 
 other_window_ready() {
-    other_window=$(xdotool search --onlyvisible --pid "$other_pid" | sed -n '1p')
+    other_window=$(xdotool search --onlyvisible --name '^YARD focus test$' | sed -n '1p')
     [[ -n $other_window ]]
 }
 
@@ -277,9 +285,10 @@ notification_case() {
     export NOTIFICATION_TOUR=$case_name
     if [[ $case_name == in-front ]]; then export NOTIFICATION_TOUR=away; fi
     if [[ $case_name == away ]]; then
-        xlogo > other-window.log 2>&1 &
+        xterm -T 'YARD focus test' > other-window.log 2>&1 &
         other_pid=$!
         wait_until 8 other_window_ready
+        printf 'Observed mapped focus-test xterm, X11 window %s\n' "$other_window"
     fi
     start_app
     case "$case_name" in
@@ -458,6 +467,11 @@ export XDG_RUNTIME_DIR="$desktop_dir/runtime" XDG_CONFIG_HOME="$desktop_dir/conf
 mkdir -m 700 "$XDG_RUNTIME_DIR"
 mkdir -p "$XDG_CONFIG_HOME/xdg-desktop-portal"
 printf '[preferred]\ndefault=gtk\n' > "$XDG_CONFIG_HOME/xdg-desktop-portal/portals.conf"
+mkdir -p "$XDG_CONFIG_HOME/gtk-3.0"
+for fixture_case in open-many folders mixed; do
+    mkdir -p "$RESULTS/$fixture_case/fixtures"
+    printf 'file://%s/%s/fixtures YARD test %s\n' "$RESULTS" "$fixture_case" "$fixture_case"
+done > "$XDG_CONFIG_HOME/gtk-3.0/bookmarks"
 
 # Xorg dummy and xfwm4 mirror YARD's runner checks and support Mesa Vulkan on X11.
 cat > "$desktop_dir/xorg.conf" <<'CONF'

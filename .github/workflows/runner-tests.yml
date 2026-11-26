@@ -44,7 +44,7 @@ jobs:
             gcc g++ clang lld cmake pkg-config libasound2-dev libfontconfig-dev libglib2.0-dev \
             libssl-dev libvulkan1 mesa-vulkan-drivers libegl1 libegl-mesa0 libgl1-mesa-dri \
             libwayland-dev libx11-xcb-dev libxkbcommon-x11-dev libzstd-dev \
-            imagemagick xdotool x11-utils x11-apps xfwm4 dbus-x11 xserver-xorg-video-dummy \
+            imagemagick xdotool x11-utils xterm xfwm4 dbus-x11 xserver-xorg-video-dummy \
             xserver-xorg-core desktop-file-utils xdg-utils binutils xdg-desktop-portal \
             xdg-desktop-portal-gtk dunst at-spi2-core python3 python3-gi gir1.2-atspi-2.0 \
             gsettings-desktop-schemas libglib2.0-bin tesseract-ocr tesseract-ocr-eng

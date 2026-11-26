@@ -42,10 +42,10 @@ def find(args):
                         if args.operation == "entry":
                             if role in (Atspi.Role.ENTRY, Atspi.Role.TEXT):
                                 text = node.get_text_iface()
-                                if text is not None and text.get_text(0, -1) == args.name:
+                                if text is not None and Atspi.Text.get_text(text, 0, -1) == args.name:
                                     if args.set_text is not None:
                                         edit = node.get_editable_text_iface()
-                                        if edit is None or not edit.set_text_contents(args.set_text):
+                                        if edit is None or not Atspi.EditableText.set_text_contents(edit, args.set_text):
                                             continue
                                     return
                             continue
