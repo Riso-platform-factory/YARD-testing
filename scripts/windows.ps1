@@ -22,6 +22,13 @@ public static class DesktopInput {
     [DllImport("user32.dll")] static extern void keybd_event(byte key, byte scan, uint flags, UIntPtr extra);
     [DllImport("user32.dll")] public static extern bool SetForegroundWindow(IntPtr window);
     [DllImport("user32.dll")] public static extern IntPtr GetForegroundWindow();
+    [DllImport("kernel32.dll")] static extern uint GetCurrentThreadId();
+    [DllImport("user32.dll")] static extern bool AttachThreadInput(uint from, uint to, bool attach);
+    [DllImport("user32.dll", SetLastError = true)]
+    static extern bool PostMessage(IntPtr window, uint message, UIntPtr wParam, IntPtr lParam);
+    [DllImport("user32.dll", CharSet = CharSet.Unicode, SetLastError = true)]
+    static extern IntPtr SendMessageTimeout(IntPtr window, uint message, UIntPtr wParam,
+        IntPtr lParam, uint flags, uint timeout, out UIntPtr result);
     [DllImport("user32.dll")] static extern bool SetCursorPos(int x, int y);
     [DllImport("user32.dll")] static extern void mouse_event(uint flags, uint x, uint y, uint data, UIntPtr extra);
     [DllImport("shell32.dll", CharSet = CharSet.Unicode)]
@@ -34,7 +41,7 @@ public static class DesktopInput {
             if (windowProcess != processId || !IsWindowVisible(window)) return true;
             var name = new StringBuilder(256);
             GetClassName(window, name, name.Capacity);
-            if (name.ToString() != windowClass) return true;
+            if (!String.IsNullOrEmpty(windowClass) && name.ToString() != windowClass) return true;
             if (!String.IsNullOrEmpty(title)) {
                 var text = new StringBuilder(256);
                 GetWindowText(window, text, text.Capacity);
@@ -44,6 +51,42 @@ public static class DesktopInput {
             return false;
         }, IntPtr.Zero);
         return result;
+    }
+    public static void TryForeground(IntPtr window) {
+        if (SetForegroundWindow(window) || GetForegroundWindow() == window) return;
+        uint process;
+        uint foregroundThread = GetWindowThreadProcessId(GetForegroundWindow(), out process);
+        uint currentThread = GetCurrentThreadId();
+        if (foregroundThread == 0 || foregroundThread == currentThread ||
+            !AttachThreadInput(currentThread, foregroundThread, true)) return;
+        try { SetForegroundWindow(window); }
+        finally { AttachThreadInput(currentThread, foregroundThread, false); }
+    }
+    public static void ClickNativeButton(IntPtr window) {
+        // Deliver BM_CLICK on the dialog thread. Save may enter a modal overwrite prompt.
+        if (!PostMessage(window, 0x00f5, UIntPtr.Zero, IntPtr.Zero))
+            throw new System.ComponentModel.Win32Exception();
+    }
+    static UIntPtr SendEditMessage(IntPtr window, uint message, UIntPtr size, IntPtr text) {
+        UIntPtr result;
+        if (SendMessageTimeout(window, message, size, text, 2, 2000, out result) == IntPtr.Zero)
+            throw new System.ComponentModel.Win32Exception();
+        return result;
+    }
+    public static string ReadEdit(IntPtr window) {
+        const int capacity = 32768;
+        IntPtr text = Marshal.AllocHGlobal(capacity * 2);
+        try {
+            int length = (int)SendEditMessage(window, 0x000d, new UIntPtr(capacity), text).ToUInt32();
+            return Marshal.PtrToStringUni(text, length);
+        } finally { Marshal.FreeHGlobal(text); }
+    }
+    public static void WriteEdit(IntPtr window, string value) {
+        IntPtr text = Marshal.StringToHGlobalUni(value);
+        try {
+            if (SendEditMessage(window, 0x000c, UIntPtr.Zero, text) == UIntPtr.Zero)
+                throw new InvalidOperationException("WM_SETTEXT was rejected");
+        } finally { Marshal.FreeHGlobal(text); }
     }
     public static void OpenNotificationCenter() {
         keybd_event(0x5b, 0, 0, UIntPtr.Zero); // Left Windows
@@ -151,14 +194,8 @@ function Invoke-Element($Element) {
     if ($invoke) { $invoke.Invoke() } else { Click-Element $Element }
 }
 
-function Main-Handle($Process) {
-    $Process.Refresh()
-    if ($Process.HasExited) { throw "Process $($Process.Id) exited with $($Process.ExitCode)" }
-    if ($Process.MainWindowHandle -ne [IntPtr]::Zero) { $Process.MainWindowHandle }
-}
-
 function Focus-Window([IntPtr]$Handle) {
-    [void][DesktopInput]::SetForegroundWindow($Handle)
+    [DesktopInput]::TryForeground($Handle)
     if ([DesktopInput]::GetForegroundWindow() -ne $Handle) {
         $element = [System.Windows.Automation.AutomationElement]::FromHandle($Handle)
         $bounds = $element.Current.BoundingRectangle
@@ -307,9 +344,41 @@ function Write-DialogTree($Dialog, [string]$FileName) {
 
 function Dialog-Button($Dialog, [string]$Id, [string]$Label) {
     Wait-Observation "native dialog button '$Label' (ID $Id)" {
-        $candidate = Find-Element $Dialog @{ AutomationId = $Id; ControlType = $buttonType; IsOffscreen = $false }
+        $candidate = Find-Element $Dialog @{ AutomationId = $Id; ClassName = 'Button'; IsOffscreen = $false }
+        if ($candidate) { return $candidate }
+        $candidate = Find-Element $Dialog @{ Name = $Label; ClassName = 'Button'; IsOffscreen = $false }
         if ($candidate) { return $candidate }
         Find-Element $Dialog @{ Name = $Label; ControlType = $buttonType; IsOffscreen = $false }
+    }
+}
+
+function Invoke-DialogButton($Button) {
+    $invoke = Get-Pattern $Button ([System.Windows.Automation.InvokePattern]::Pattern)
+    if ($Button.Current.ClassName -eq 'Button' -and $Button.Current.NativeWindowHandle) {
+        [DesktopInput]::ClickNativeButton([IntPtr]$Button.Current.NativeWindowHandle)
+    } elseif ($invoke) {
+        $invoke.Invoke()
+    } else {
+        Click-Element $Button
+    }
+}
+
+function Get-EditValue($Element) {
+    $value = Get-Pattern $Element ([System.Windows.Automation.ValuePattern]::Pattern)
+    if ($value) { return $value.Current.Value }
+    if ($Element.Current.ClassName -eq 'Edit' -and $Element.Current.NativeWindowHandle) {
+        return [DesktopInput]::ReadEdit([IntPtr]$Element.Current.NativeWindowHandle)
+    }
+}
+
+function Set-EditValue($Element, [string]$Text) {
+    $value = Get-Pattern $Element ([System.Windows.Automation.ValuePattern]::Pattern)
+    if ($value -and -not $value.Current.IsReadOnly) {
+        $value.SetValue($Text)
+    } elseif ($Element.Current.ClassName -eq 'Edit' -and $Element.Current.NativeWindowHandle) {
+        [DesktopInput]::WriteEdit([IntPtr]$Element.Current.NativeWindowHandle, $Text)
+    } else {
+        throw 'File dialog edit exposes neither writable ValuePattern nor a native Edit HWND'
     }
 }
 
@@ -317,6 +386,7 @@ function File-Name($Dialog) {
     Wait-Observation 'writable native file name field' {
         $fields = @(
             foreach ($id in @('1148', '1001')) {
+                Find-Elements $Dialog $descendants @{ AutomationId = $id; ClassName = 'Edit'; IsOffscreen = $false }
                 Find-Elements $Dialog $descendants @{ AutomationId = $id; IsOffscreen = $false }
             }
             foreach ($name in @('File name:', 'File name')) {
@@ -326,11 +396,12 @@ function File-Name($Dialog) {
             }
         )
         foreach ($field in $fields) {
-            $edit = Find-Element $field @{ ControlType = $editType; IsOffscreen = $false }
+            $edit = Find-Element $field @{ ClassName = 'Edit'; IsOffscreen = $false }
             foreach ($element in @($edit, $field)) {
                 if (-not $element) { continue }
+                if ($element.Current.ClassName -eq 'Edit' -and $element.Current.NativeWindowHandle) { return $element }
                 $value = Get-Pattern $element ([System.Windows.Automation.ValuePattern]::Pattern)
-                if ($value -and -not $value.Current.IsReadOnly) { return $value }
+                if ($value -and -not $value.Current.IsReadOnly) { return $element }
             }
         }
     }
@@ -342,14 +413,13 @@ function Address-Edit($Dialog) {
     Wait-Observation 'native dialog address bar path' {
         $focused = [System.Windows.Automation.AutomationElement]::FocusedElement
         if ($focused.Current.ProcessId -eq $script:app.Id) {
-            $value = Get-Pattern $focused ([System.Windows.Automation.ValuePattern]::Pattern)
-            if ($value -and $value.Current.Value -match '^[A-Za-z]:\\') { $value }
+            if ((Get-EditValue $focused) -match '^[A-Za-z]:\\') { $focused }
         }
     }
 }
 
 function Choose-Items($Dialog, [string]$Directory, [string[]]$Names) {
-    (Address-Edit $Dialog).SetValue($Directory)
+    Set-EditValue (Address-Edit $Dialog) $Directory
     [System.Windows.Forms.SendKeys]::SendWait('{ENTER}')
     for ($index = 0; $index -lt $Names.Count; $index++) {
         $name = $Names[$index]
@@ -398,6 +468,7 @@ function File-Case([string]$Name) {
     Click-Yard $label
     File-Trace --message shown
     $dialog = Wait-Observation "common item dialog for '$label'" { Native-Dialog }
+    Focus-Window ([IntPtr]$dialog.Current.NativeWindowHandle)
     Capture chooser
     Write-DialogTree $dialog chooser-uia.csv
     if ($Name -ne 'cancel') {
@@ -413,8 +484,8 @@ function File-Case([string]$Name) {
         'open' {
             $file = Join-Path $fixtures alpha.txt
             New-Item -ItemType File -Path $file | Out-Null
-            (File-Name $dialog).SetValue($file)
-            Invoke-Element $ok
+            Set-EditValue (File-Name $dialog) $file
+            Invoke-DialogButton $ok
             Assert-Chosen @($file)
         }
         { $_ -in 'open-many', 'folders', 'mixed' } {
@@ -432,29 +503,32 @@ function File-Case([string]$Name) {
             foreach ($path in $paths) { New-Item -ItemType $type -Path $path | Out-Null }
             Choose-Items $dialog $fixtures $names
             Capture selection
-            Invoke-Element $ok
+            Invoke-DialogButton $ok
             Assert-Chosen $paths
         }
         'cancel' {
-            Invoke-Element (Dialog-Button $dialog '2' Cancel)
+            Invoke-DialogButton (Dialog-Button $dialog '2' Cancel)
             File-Trace --level INFO --message cancelled
             Read-Card card @('cancelled')
         }
         { $_ -in 'save', 'overwrite' } {
             $profileDir = [Environment]::GetFolderPath('UserProfile')
-            $value = (File-Name $dialog).Current.Value
-            if ($value -cne 'Untitled.txt') { throw "Expected Untitled.txt, found '$value'" }
-            $address = (Address-Edit $dialog).Current.Value
+            $value = Get-EditValue (File-Name $dialog)
+            $explorer = Get-ItemProperty 'HKCU:\Software\Microsoft\Windows\CurrentVersion\Explorer\Advanced' -ErrorAction SilentlyContinue
+            if ($value -cne 'Untitled.txt' -and ($value -cne 'Untitled' -or $explorer.HideFileExt -ne 1)) {
+                throw "Expected Untitled.txt, found '$value' (HideFileExt=$($explorer.HideFileExt))"
+            }
+            $address = Get-EditValue (Address-Edit $dialog)
             Capture save-address
             [System.Windows.Forms.SendKeys]::SendWait('{ESC}')
             if ($address.TrimEnd('\') -ne $profileDir.TrimEnd('\')) {
                 throw "Expected profile folder $profileDir, found $address"
             }
-            Driver-Log "Initial folder '$address' and file name 'Untitled.txt'"
+            Driver-Log "Initial folder '$address', displayed file name '$value' (HideFileExt=$($explorer.HideFileExt))"
             if ($Name -eq 'save') {
                 $file = Join-Path $profileDir Untitled.txt
                 if (Test-Path -LiteralPath $file) { throw "Unexpected pre-existing file $file" }
-                Invoke-Element $ok
+                Invoke-DialogButton $ok
                 Assert-Chosen @($file)
                 if (Test-Path -LiteralPath $file) { throw "Save unexpectedly wrote $file" }
                 Driver-Log "No file exists at $file"
@@ -463,8 +537,8 @@ function File-Case([string]$Name) {
                 if (Test-Path -LiteralPath $file) { throw "Unexpected pre-existing fixture $file" }
                 try {
                     Set-Content -LiteralPath $file -Value 'fixture contents'
-                    (File-Name $dialog).SetValue((Split-Path -Leaf $file))
-                    Click-Element $ok
+                    Set-EditValue (File-Name $dialog) (Split-Path -Leaf $file)
+                    Invoke-DialogButton $ok
                     $confirm = Wait-Observation 'Confirm Save As prompt' {
                         $prompt = Native-Dialog 'Confirm Save As'
                         if ($prompt) { return $prompt }
@@ -472,10 +546,7 @@ function File-Case([string]$Name) {
                     }
                     Capture confirmation
                     Write-DialogTree $confirm confirmation-uia.csv
-                    $yes = Wait-Observation 'Confirm Save As Yes button' {
-                        Find-Element $confirm @{ Name = 'Yes'; ControlType = $buttonType }
-                    }
-                    Invoke-Element $yes
+                    Invoke-DialogButton (Dialog-Button $confirm '6' Yes)
                     Assert-Chosen @($file)
                     if ((Get-Content -LiteralPath $file -Raw).Trim() -cne 'fixture contents') {
                         throw "Existing file contents changed: $file"
@@ -717,12 +788,15 @@ function Clear-ToastHistory {
 }
 
 function Start-AwayWindow {
-    $code = 'Add-Type -AssemblyName System.Windows.Forms; $form = New-Object Windows.Forms.Form; $form.Text = "YARD focus test"; $form.ShowDialog()'
+    $code = 'Add-Type -AssemblyName System.Windows.Forms; $form = New-Object Windows.Forms.Form; $form.Text = "YARD focus test"; $form.TopMost = $true; $form.ShowDialog()'
     $encoded = [Convert]::ToBase64String([Text.Encoding]::Unicode.GetBytes($code))
     $script:other = Start-Process (Join-Path $PSHOME powershell.exe) -ArgumentList @(
         '-NoProfile', '-STA', '-EncodedCommand', $encoded
     ) -PassThru
-    Wait-Observation 'independent focus-test window' { Main-Handle $script:other }
+    Wait-Observation 'independent focus-test form' {
+        $window = [DesktopInput]::FindWindow($script:other.Id, '', 'YARD focus test')
+        if ($window -ne [IntPtr]::Zero) { $window }
+    }
 }
 
 function Post-ActionToast([int]$Count) {
@@ -792,6 +866,11 @@ function Notification-Case([string]$Name) {
         'away' {
             Click-Yard 'Post in five seconds'
             Focus-Window $otherHandle
+            $foreground = [DesktopInput]::GetForegroundWindow()
+            if ($foreground -ne $otherHandle -or $foreground -eq [IntPtr]$script:yardWindow.Current.NativeWindowHandle) {
+                throw "Expected focus-test HWND $otherHandle instead of YARD, found $foreground"
+            }
+            Driver-Log "Focus-test HWND $foreground is foreground and YARD is inactive"
             Trace notification-tour-away --level INFO --message 'posted: no window is in front'
             Notify-Trace --field tag=away --field kind=show --message posted
             [void](Wait-ToastHistory $yardId 'While you were away' 'Posted from the tour' away)
