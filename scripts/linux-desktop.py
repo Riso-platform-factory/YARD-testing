@@ -34,6 +34,25 @@ def find(args):
                 if args.window:
                     roots = [app.get_child_at_index(i) for i in range(app.get_child_count())]
                     roots = [node for node in roots if node and node.get_name() == args.window]
+                if args.prompt_contains:
+                    if not roots:
+                        continue
+                    prompts = []
+                    for prompt in nodes(app):
+                        if prompt.get_role() not in (Atspi.Role.DIALOG, Atspi.Role.ALERT):
+                            continue
+                        for label in nodes(prompt):
+                            if label.get_role() not in (Atspi.Role.LABEL, Atspi.Role.STATIC):
+                                continue
+                            name = label.get_name() or ""
+                            text = label.get_text_iface()
+                            if text is not None:
+                                name += " " + Atspi.Text.get_text(text, 0, -1)
+                            if args.prompt_contains in name and "already exists" in name:
+                                print(f"GTK confirmation: {name.strip()}")
+                                prompts.append(prompt)
+                                break
+                    roots = prompts
                 for root in roots:
                     for node in nodes(root):
                         name, role = node.get_name(), node.get_role()
@@ -164,6 +183,7 @@ a11y.add_argument("--window")
 a11y.add_argument("--timeout", type=float, default=8)
 a11y.add_argument("--extend", action="store_true")
 a11y.add_argument("--set-text")
+a11y.add_argument("--prompt-contains")
 dbus = commands.add_parser("dbus")
 dbus.add_argument("log")
 dbus.add_argument("kind", choices=("post", "action", "absent", "expired"))

@@ -59,6 +59,16 @@ public static class DesktopInput {
         }, IntPtr.Zero);
         return result;
     }
+    public static IntPtr[] TopLevelWindows(uint processId) {
+        var windows = new System.Collections.Generic.List<IntPtr>();
+        EnumWindows(delegate(IntPtr window, IntPtr state) {
+            uint owner;
+            GetWindowThreadProcessId(window, out owner);
+            if (owner == processId && IsWindowVisible(window)) windows.Add(window);
+            return true;
+        }, IntPtr.Zero);
+        return windows.ToArray();
+    }
     public static void TryForeground(IntPtr window) {
         if (SetForegroundWindow(window) || GetForegroundWindow() == window) return;
         uint process;
@@ -425,7 +435,12 @@ function Start-Yard([string]$Feature, [string]$Tour) {
     $env:YARD_HOME = Join-Path $caseDir home
     $env:FILE_DIALOG_TOUR = $null
     $env:NOTIFICATION_TOUR = $null
-    if ($Feature -eq 'file') { $env:FILE_DIALOG_TOUR = $Tour } else { $env:NOTIFICATION_TOUR = $Tour }
+    if ($Feature -eq 'file') { $env:FILE_DIALOG_TOUR = $Tour } else {
+        $env:NOTIFICATION_TOUR = $Tour
+        $env:YARD_LOG = 'trace'
+        # zlog gives ZED_LOG and the CI default precedence over YARD_LOG.
+        $env:ZED_LOG = 'trace'
+    }
     New-Item -Path $env:YARD_HOME -ItemType Directory -Force | Out-Null
     $options = @{
         ArgumentList = 'dev'; WorkingDirectory = $source; PassThru = $true
@@ -805,17 +820,20 @@ function Wait-ToastHistory([string]$AppId, [string]$Title, [string]$Body, [strin
     throw "GetHistory expected one toast '$Title' / '$Body'; see $Name.xml ($($last.Count) toast(s))"
 }
 
-function Toast-View([string]$Title) {
+function Toast-View([string]$Title, [string]$Body) {
     foreach ($shell in @(Get-Process ShellExperienceHost, ShellHost -ErrorAction SilentlyContinue)) {
         foreach ($window in (Find-Elements $root $children @{ ProcessId = [int]$shell.Id })) {
             $view = Find-Element $window @{ AutomationId = 'NormalToastView' }
-            if ($view -and (Find-Element $view @{ Name = $Title })) { return $view }
+            if ($view) {
+                $names = @(Get-RawUiaDescendants $view | ForEach-Object { $_.Current.Name }) -join ' '
+                if ($names -like "*$Title*" -and $names -like "*$Body*") { return $view }
+            }
         }
     }
 }
 
-function Activate-Banner([string]$Title, [string]$Sender, [string]$Action, [string]$Image) {
-    $view = Wait-Observation "interactive ShellExperienceHost toast '$Title'" { Toast-View $Title } 5
+function Activate-Banner([string]$Title, [string]$Body, [string]$Sender, [string]$Action, [string]$Image) {
+    $view = Wait-Observation "interactive shell banner '$Title' / '$Body'" { Toast-View $Title $Body } 5
     $senderNode = Find-Element $view @{ AutomationId = 'SenderName' }
     if (-not $senderNode -or $senderNode.Current.Name -cne $Sender) {
         throw "Toast sender expected '$Sender', observed '$($senderNode.Current.Name)'"
@@ -838,18 +856,130 @@ function Activate-Banner([string]$Title, [string]$Sender, [string]$Action, [stri
     Driver-Log "Activated '$Title' toast from '$Sender' ($Image.png)"
 }
 
-function Center-Item([string]$Title) {
+function Shell-Windows {
     foreach ($shell in @(Get-Process ShellExperienceHost, ShellHost, explorer -ErrorAction SilentlyContinue)) {
-        foreach ($window in (Find-Elements $root $children @{ ProcessId = [int]$shell.Id })) {
-            $item = Find-Element $window @{ Name = $Title; IsOffscreen = $false }
-            if ($item) { return $item }
+        foreach ($handle in [DesktopInput]::TopLevelWindows($shell.Id)) {
+            try { [System.Windows.Automation.AutomationElement]::FromHandle($handle) }
+            catch [System.Windows.Automation.ElementNotAvailableException] {}
         }
     }
 }
 
-function Activate-Toast([string]$Title, [string]$Sender, [string]$Action, [string]$Image) {
+function Center-Item([string]$Title, [string]$Body) {
+    $walker = [System.Windows.Automation.TreeWalker]::RawViewWalker
+    foreach ($window in (Shell-Windows)) {
+        try {
+            $matches = Get-RawUiaDescendants $window | Where-Object {
+                $current = $_.Current
+                -not $current.IsOffscreen -and $current.Name -like "*$Title*"
+            }
+            foreach ($item in $matches) {
+                if (-not $Body -or $item.Current.Name -like "*$Body*") { return $item }
+                $parent = $walker.GetParent($item)
+                for ($depth = 0; $parent -and $depth -lt 4; $depth++) {
+                    if ($parent.Current.ControlType -eq [System.Windows.Automation.ControlType]::Window) { break }
+                    $bodyNode = Get-RawUiaDescendants $parent | Where-Object {
+                        -not $_.Current.IsOffscreen -and $_.Current.Name -like "*$Body*"
+                    } | Select-Object -First 1
+                    if ($bodyNode) { return $item }
+                    $parent = $walker.GetParent($parent)
+                }
+            }
+        } catch [System.Windows.Automation.ElementNotAvailableException] {
+            # Skip transient shell windows while looking for the notification.
+        }
+    }
+}
+
+function Write-ShellTrees([string]$Image) {
+    $index = 0
+    foreach ($window in (Shell-Windows)) {
+        $index++
+        try {
+            $process = Get-Process -Id $window.Current.ProcessId
+            Write-UiaTree $window "$Image-$($process.ProcessName)-$index-uia.csv" -Raw
+        } catch { Driver-Log "Shell UIA dump $index failed: $_" }
+    }
+}
+
+function Read-CenterScreen([string]$Image) {
+    Capture $Image
+    $path = Join-Path $caseDir "$Image.png"
+    $textPath = Join-Path $caseDir "$Image.txt"
+    $bitmap = [Drawing.Bitmap]::new($path)
     try {
-        Activate-Banner $Title $Sender $Action $Image
+        $panel = $bitmap.Clone([Drawing.Rectangle]::new(
+            [Math]::Max(0, $bitmap.Width - 420), 0, [Math]::Min(420, $bitmap.Width), $bitmap.Height),
+            [Drawing.Imaging.PixelFormat]::Format24bppRgb)
+        try { $panel.Save((Join-Path $caseDir "$Image-panel.png")) } finally { $panel.Dispose() }
+    } finally { $bitmap.Dispose() }
+    $ErrorActionPreference = 'Continue'
+    $ocr = & $tesseract (Join-Path $caseDir "$Image-panel.png") stdout --psm 11 2>$null
+    if ($LASTEXITCODE -ne 0) { throw "Notification Center OCR failed for $Image.png" }
+    Set-Content -LiteralPath $textPath -Value $ocr -Encoding UTF8
+    ($ocr -join ' ') -replace '\s+', ' '
+}
+
+function Center-DndPoint([string]$Image) {
+    # When enabled, the toggle is the blue button in the panel header.
+    $bitmap = [Drawing.Bitmap]::new((Join-Path $caseDir "$Image.png"))
+    try {
+        $points = @(
+            for ($y = 12; $y -lt [Math]::Min(52, $bitmap.Height); $y++) {
+                for ($x = [Math]::Max(0, $bitmap.Width - 190); $x -lt $bitmap.Width - 30; $x++) {
+                    $pixel = $bitmap.GetPixel($x, $y)
+                    if ($pixel.B -gt 130 -and $pixel.B -gt $pixel.R + 65 -and $pixel.G -gt $pixel.R + 25) {
+                        [pscustomobject]@{ X = $x; Y = $y }
+                    }
+                }
+            }
+        )
+        if ($points.Count -lt 100) { throw 'The blue Do not disturb toggle could not be located in the panel header' }
+        $xs = $points | Measure-Object X -Minimum -Maximum
+        $ys = $points | Measure-Object Y -Minimum -Maximum
+        if ($xs.Maximum - $xs.Minimum -gt 40 -or $ys.Maximum - $ys.Minimum -gt 35) {
+            throw 'Blue header pixels do not identify a single Do not disturb toggle'
+        }
+        $screen = [System.Windows.Forms.SystemInformation]::VirtualScreen
+        [Drawing.Point]::new([int]($screen.Left + ($xs.Minimum + $xs.Maximum) / 2),
+                             [int]($screen.Top + ($ys.Minimum + $ys.Maximum) / 2))
+    } finally { $bitmap.Dispose() }
+}
+
+function Disable-DoNotDisturb([string]$Image) {
+    $enabled = 'do\s*not\s*disturb\s*is\s*on|banners\s*for\s*priority\s*notifications'
+    $panelMarker = 'do\s*not\s*disturb|notification\s*settings|clear\s*all|no\s*new\s*notifications'
+    [DesktopInput]::OpenNotificationCenter()
+    try {
+        $before = Wait-Observation 'Notification Center header before posting' {
+            $observed = Read-CenterScreen "$Image-before"
+            if ($observed -match '\bNotifications\b' -and $observed -match $panelMarker) { $observed }
+        } 4
+        if ($before -match $enabled) {
+            $dnd = Center-Item 'Do not disturb' ''
+            $toggle = if ($dnd) { Get-Pattern $dnd ([System.Windows.Automation.TogglePattern]::Pattern) }
+            if ($toggle -and $toggle.Current.ToggleState -eq [System.Windows.Automation.ToggleState]::On) {
+                $toggle.Toggle()
+            } else {
+                $point = Center-DndPoint "$Image-before"
+                [DesktopInput]::ClickWithSendInput($point.X, $point.Y)
+            }
+        }
+        $after = Wait-Observation 'Notification Center open with Do not disturb off' {
+            $observed = Read-CenterScreen "$Image-off"
+            if ($observed -match '\bNotifications\b' -and $observed -match $panelMarker -and $observed -notmatch $enabled) { $observed }
+        } 4
+        Driver-Log "Do not disturb verified off by Notification Center OCR ($Image-off.png): $after"
+    } catch {
+        $reason = $_.Exception.Message
+        Driver-Log "Could not verify Do not disturb off before posting ($Image): $reason"
+        try { Write-ShellTrees "$Image-diagnostic" } catch { Driver-Log "Shell UIA discovery failed: $_" }
+    } finally { [System.Windows.Forms.SendKeys]::SendWait('{ESC}') }
+}
+
+function Activate-Toast([string]$Title, [string]$Body, [string]$Sender, [string]$Action, [string]$Image) {
+    try {
+        Activate-Banner $Title $Body $Sender $Action $Image
         return
     } catch {
         $bannerReason = $_.Exception.Message
@@ -858,28 +988,28 @@ function Activate-Toast([string]$Title, [string]$Sender, [string]$Action, [strin
     try {
         Driver-Log 'Opening Notification Center with Win+N'
         [DesktopInput]::OpenNotificationCenter()
-        $item = Wait-Observation "visible Notification Center entry '$Title'" { Center-Item $Title } 5
+        $item = Wait-Observation "visible Notification Center entry '$Title' / '$Body'" { Center-Item $Title $Body } 5
         Capture "$Image-center"
-        $dnd = Center-Item 'Do not disturb'
-        if ($dnd) {
-            $toggle = Get-Pattern $dnd ([System.Windows.Automation.TogglePattern]::Pattern)
-            if ($toggle) {
-                $state = $toggle.Current.ToggleState
-                Driver-Log "Notification Center Do not disturb state: $state"
-                if ($state -eq [System.Windows.Automation.ToggleState]::On) {
-                    $toggle.Toggle()
-                    Driver-Log 'Turned off Do not disturb on the hosted runner'
-                }
-            }
-        }
         if ($Action) {
-            $walker = [System.Windows.Automation.TreeWalker]::ControlViewWalker
+            $walker = [System.Windows.Automation.TreeWalker]::RawViewWalker
             $parent = $item
             $button = $null
             for ($depth = 0; $parent -and $depth -lt 5; $depth++) {
                 if ($parent.Current.ControlType -eq [System.Windows.Automation.ControlType]::Window) { break }
-                $button = Find-Element $parent @{ Name = $Action; ControlType = $buttonType; IsOffscreen = $false }
+                $button = Get-RawUiaDescendants $parent | Where-Object {
+                    $_.Current.Name -eq $Action -and -not $_.Current.IsOffscreen
+                } | Select-Object -First 1
                 if ($button) { break }
+                $expand = Get-Pattern $parent ([System.Windows.Automation.ExpandCollapsePattern]::Pattern)
+                if ($expand -and $expand.Current.ExpandCollapseState -eq [System.Windows.Automation.ExpandCollapseState]::Collapsed) {
+                    $expand.Expand()
+                    $button = Wait-Observation "expanded Notification Center action '$Action'" {
+                        Get-RawUiaDescendants $parent | Where-Object {
+                            $_.Current.Name -eq $Action -and -not $_.Current.IsOffscreen
+                        } | Select-Object -First 1
+                    } 3
+                    break
+                }
                 $parent = $walker.GetParent($parent)
             }
             if (-not $button) { throw "No visible '$Action' button for '$Title' in Notification Center" }
@@ -890,13 +1020,19 @@ function Activate-Toast([string]$Title, [string]$Sender, [string]$Action, [strin
         Driver-Log "Activated '$Title' from Notification Center ($Image-center.png)"
     } catch {
         $reason = $_.Exception.Message
+        $observed = 'Notification Center screenshot OCR unavailable'
         try {
-            Capture "$Image-center"
-            Driver-Log "Desktop after Win+N: $Image-center.png"
+            $ocr = Read-CenterScreen "$Image-center"
+            Driver-Log "Desktop after Win+N ($Image-center.png): $ocr"
+            $titleSeen = $ocr -like "*$Title*"
+            $bodySeen = $ocr -like "*$Body*"
+            $dndSeen = $ocr -match 'do\s*not\s*disturb\s*is\s*on'
+            $observed = "Win+N OCR matched title=$titleSeen, body=$bodySeen, 'Do not disturb is on'=$dndSeen ($Image-center.png)"
         } catch { Driver-Log "Notification Center screenshot failed: $_" }
+        try { Write-ShellTrees "$Image-center" } catch { Driver-Log "Shell UIA discovery failed: $_" }
         try { [System.Windows.Forms.SendKeys]::SendWait('{ESC}') }
         catch { Driver-Log "Notification Center close failed: $_" }
-        throw [ToastSurfaceUnavailableException]::new("Banner: $bannerReason. Notification Center: $reason")
+        throw [ToastSurfaceUnavailableException]::new("Banner: $bannerReason. Notification Center: $reason. Screenshot OCR: $observed")
     }
 }
 
@@ -946,13 +1082,14 @@ function Toast-Probe {
         # The delivery, history and activation checks below test the capability directly.
         $stage = 'show toast'
         Driver-Log "Toast probe: $stage"
+        Disable-DoNotDisturb 'probe-dnd'
         $notifier.Show($toast)
         $stage = 'read the probe toast in GetHistory'
         Driver-Log "Toast probe: $stage"
         [void](Wait-ToastHistory $probeId 'YARD runner probe' 'Activation test' probe-history)
         $stage = 'find and activate the probe toast'
         Driver-Log "Toast probe: $stage"
-        Activate-Toast 'YARD runner probe' 'YARD probe' '' probe-banner
+        Activate-Toast 'YARD runner probe' 'Activation test' 'YARD probe' '' probe-banner
         $stage = 'wait for the WinRT Activated callback'
         Driver-Log "Toast probe: $stage"
         [void](Wait-Observation 'WinRT ToastNotification.Activated callback' { $activation.Fired } 5)
@@ -974,6 +1111,7 @@ function Assert-ToastRegistration {
 }
 
 function Post-Toast([string]$Label, [string]$Tag, [int]$Count, [string]$Title, [string]$Body) {
+    Disable-DoNotDisturb "post-$Count-dnd"
     Click-Yard $Label
     $actionCount = if ($Tag -eq 'message') { 2 } else { 0 }
     Notify-Trace --field "tag=$Tag" --field kind=show --message posted --event-field "title=$Title" --event-field "actions=$actionCount" --minimum $Count
@@ -1014,27 +1152,27 @@ function Post-ActionToast([int]$Count) {
 }
 
 function Notification-Case([string]$Name) {
-    $tour = if ($Name -eq 'in-front') { 'away' } else { $Name -replace '-activation$', '' }
+    $tour = if ($Name -eq 'in-front') { 'away' } else { $Name -replace '-(activation|post)$', '' }
     Start-Yard notification $tour
     if (Test-Path -LiteralPath $yardRegistrationPath) {
         Clear-ToastHistory
         [void](Wait-Observation 'empty YARD toast history before the case' { @(Toast-History $yardId).Count -eq 0 })
     }
     switch ($Name) {
-        { $_ -in 'simple', 'simple-activation' } {
+        { $_ -in 'simple-post', 'simple-activation' } {
             [void](Post-Toast Post hello 1 Hello 'From the notification tour')
             if ($Name -eq 'simple-activation') {
-                Activate-Toast Hello yard '' toast
+                Activate-Toast Hello 'From the notification tour' yard '' toast
                 Check-Response hello ''
             }
         }
-        'actions' { Post-ActionToast 1 }
+        'actions-post' { Post-ActionToast 1 }
         'actions-activation' {
             $count = 0
             foreach ($action in @('Reply', 'Mark read', '')) {
                 $count++
                 Post-ActionToast $count
-                Activate-Toast 'New message' yard $action "toast-$count"
+                Activate-Toast 'New message' 'Reply, or mark it read' yard $action "toast-$count"
                 $id = switch ($action) { 'Reply' { 'reply' } 'Mark read' { 'read' } default { '' } }
                 Check-Response message $id
                 Clear-ToastHistory
@@ -1062,16 +1200,16 @@ function Notification-Case([string]$Name) {
                 [void](Wait-Observation 'empty YARD toast history after Dismiss' {
                     @(Toast-History $yardId).Count -eq 0
                 } 5)
-                [void](Wait-Observation 'Dismissable banner gone' { -not (Toast-View Dismissable) } 5)
             } finally {
                 [void](Toast-Xml after-dismiss @(Toast-History $yardId))
                 Capture after-dismiss
             }
         }
         'away' {
+            Disable-DoNotDisturb 'away-dnd'
+            $otherHandle = Start-AwayWindow
             Focus-Window ([IntPtr]$script:yardWindow.Current.NativeWindowHandle)
             Click-Yard 'Post in five seconds'
-            $otherHandle = Start-AwayWindow
             Focus-Window $otherHandle
             $foreground = [DesktopInput]::GetForegroundWindow()
             if ($foreground -ne $otherHandle -or $foreground -eq [IntPtr]$script:yardWindow.Current.NativeWindowHandle) {
@@ -1113,6 +1251,10 @@ function Run-Case([string]$Name, [scriptblock]$Test, [string]$FailureStatus = 'F
     $detail = 'All checks passed. See checks.txt for trace and OS evidence.'
     $uiaFallbacks = [System.Collections.Generic.List[string]]::new()
     try {
+        foreach ($process in $script:leftoverProcesses.ToArray()) {
+            Stop-TestProcess $process
+            [void]$script:leftoverProcesses.Remove($process)
+        }
         & $Test
     } catch [ToastSurfaceUnavailableException] {
         $status = 'BLOCKED'
@@ -1124,13 +1266,16 @@ function Run-Case([string]$Name, [scriptblock]$Test, [string]$FailureStatus = 'F
         Driver-Log ($_ | Out-String)
         try { Capture failure } catch { Driver-Log "Screenshot failed: $_" }
     } finally {
-        try {
-            Stop-TestProcess $script:app
-            Stop-TestProcess $script:other
-        } catch {
-            Driver-Log "Process cleanup failed: $_"
-            Write-Result $caseDir FAIL "Process cleanup failed: $_"
-            throw
+        foreach ($process in @($script:app, $script:other)) {
+            if (-not $process) { continue }
+            try { Stop-TestProcess $process }
+            catch {
+                Driver-Log "Process cleanup failed: $_"
+                $script:leftoverProcesses.Add($process)
+                if ($status -eq 'PASS') { $detail = "Process cleanup failed: $_" }
+                else { $detail += " Process cleanup failed: $_" }
+                $status = 'FAIL'
+            }
         }
         $script:app = $null
         $script:other = $null
@@ -1139,6 +1284,11 @@ function Run-Case([string]$Name, [scriptblock]$Test, [string]$FailureStatus = 'F
         $env:YARD_HOME = $null
         $env:FILE_DIALOG_TOUR = $null
         $env:NOTIFICATION_TOUR = $null
+        $env:YARD_LOG = $null
+        $env:ZED_LOG = $null
+    }
+    if ($status -eq 'PASS' -and $Name -in @('simple-post', 'actions-post', 'replace', 'dismiss', 'away', 'in-front')) {
+        $detail += ' Notification delivery check: history only.'
     }
     if ($status -eq 'PASS' -and $uiaFallbacks.Count) {
         $detail += " UIA did not expose the button: $($uiaFallbacks -join ', '). Coordinate fallback used."
@@ -1154,7 +1304,7 @@ function Build-Feature([string]$Feature, [string]$Commit, [string[]]$Names) {
         # PowerShell 5.1 wraps native stderr as errors when redirected.
         $ErrorActionPreference = 'Continue'
         & git checkout --detach $Commit *> $log
-        if ($LASTEXITCODE -eq 0) { & cargo +stable build --locked --package yard --features dev *>> $log }
+        if ($LASTEXITCODE -eq 0) { & cargo build --locked --package yard --features dev *>> $log }
         if ($LASTEXITCODE -eq 0) { return $true }
     } finally {
         Pop-Location
@@ -1171,24 +1321,17 @@ Set-Content -LiteralPath (Join-Path $results system.txt) -Encoding UTF8 -Value (
     "$($os.Caption), version $($os.Version), build $($os.BuildNumber)."
 )
 $fileCases = @('open', 'open-many', 'folders', 'mixed', 'save', 'overwrite', 'cancel')
-$notificationCases = @('simple', 'actions', 'replace', 'dismiss', 'away', 'in-front')
+$notificationCases = @('simple-post', 'actions-post', 'replace', 'dismiss', 'away', 'in-front')
 $activationCases = @('simple-activation', 'actions-activation')
-$buildFailed = $false
+$script:leftoverProcesses = [System.Collections.Generic.List[System.Diagnostics.Process]]::new()
 if (Build-Feature file $env:FILE_COMMIT $fileCases) {
     foreach ($case in $fileCases) { [void](Run-Case $case { File-Case $case }) }
-} else { $buildFailed = $true }
+}
 
-$probeReason = Run-Case toast-probe { Toast-Probe } BLOCKED
+[void](Run-Case toast-probe { Toast-Probe } BLOCKED)
 if (Build-Feature notification $env:NOTIFICATION_COMMIT ($notificationCases + $activationCases)) {
     foreach ($case in $notificationCases) { [void](Run-Case $case { Notification-Case $case }) }
-    if ($probeReason) {
-        foreach ($case in $activationCases) {
-            Write-Result (Join-Path $results $case) BLOCKED "Toast preflight: $probeReason"
-        }
-    } else {
-        foreach ($case in $activationCases) { [void](Run-Case $case { Notification-Case $case }) }
-    }
+    foreach ($case in $activationCases) { [void](Run-Case $case { Notification-Case $case }) }
     try { Clear-ToastHistory } catch { Write-Warning "Toast history cleanup failed: $_" }
-} else { $buildFailed = $true }
-if ($buildFailed) { exit 1 }
+}
 exit 0

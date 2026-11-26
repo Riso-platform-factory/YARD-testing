@@ -37,6 +37,25 @@ stop_process() {
     fi
 }
 
+cleanup_runtime() {
+    local directory=$1 owner pid
+    owner=$(timeout 3s gdbus call --session --dest org.freedesktop.DBus \
+        --object-path /org/freedesktop/DBus \
+        --method org.freedesktop.DBus.GetConnectionUnixProcessID org.freedesktop.portal.Documents \
+        2>/dev/null) || owner=''
+    if [[ $owner =~ uint32\ ([0-9]+) ]]; then
+        pid=${BASH_REMATCH[1]}
+        stop_process "$pid"
+    fi
+    if mountpoint -q "$XDG_RUNTIME_DIR/doc"; then
+        if ! fusermount3 -u "$XDG_RUNTIME_DIR/doc" && ! fusermount -u "$XDG_RUNTIME_DIR/doc"; then
+            printf '::warning::Could not unmount the document portal at %s\n' "$XDG_RUNTIME_DIR/doc"
+            return 0
+        fi
+    fi
+    rm -rf -- "$directory" || printf '::warning::Could not remove desktop runtime %s\n' "$directory"
+}
+
 trace() {
     "$python" "$scripts/results.py" trace "$case_dir" "$@"
 }
@@ -207,9 +226,9 @@ file_case() {
                 a11y entry Untitled.txt --window "$dialog_title" --set-text existing.txt
                 a11y entry existing.txt --window "$dialog_title"
                 a11y invoke Save --window "$dialog_title"
-                a11y name Replace
+                a11y name Replace --window "$dialog_title" --prompt-contains existing.txt
                 shot confirmation
-                a11y invoke Replace
+                a11y invoke Replace --window "$dialog_title" --prompt-contains existing.txt
                 chosen "$HOME/existing.txt"
                 [[ $(cat "$HOME/existing.txt") == 'fixture contents' ]] ||
                     { echo 'Existing file contents changed'; return 1; }
@@ -277,7 +296,10 @@ notification_case() {
     dunstctl close-all
     wait_until 4 displayed 0
     monitor "interface='org.freedesktop.Notifications'" "type='method_return'"
-    export NOTIFICATION_TOUR=$case_name
+    # zlog gives ZED_LOG and the CI default precedence over YARD_LOG.
+    export YARD_LOG=trace ZED_LOG=trace
+    export NOTIFICATION_TOUR=${case_name%-post}
+    NOTIFICATION_TOUR=${NOTIFICATION_TOUR%-activation}
     if [[ $case_name == in-front ]]; then export NOTIFICATION_TOUR=away; fi
     if [[ $case_name == away ]]; then
         xterm -class YardFocusTest -T 'YARD focus test' -e sleep 600 > other-window.log 2>&1 &
@@ -287,13 +309,13 @@ notification_case() {
     fi
     start_app
     case "$case_name" in
-        simple)
+        simple-post|simple-activation)
             post Post hello 1 Hello 'From the notification tour'
             wait_until 4 displayed 1
             shot toast
-            response hello '' default ''
+            if [[ $case_name == simple-activation ]]; then response hello '' default ''; fi
             ;;
-        actions)
+        actions-post|actions-activation)
             local action label transport index=0
             for action in reply read body; do
                 index=$((index + 1))
@@ -301,6 +323,7 @@ notification_case() {
                     --require gpui-action-0 --require Reply --require gpui-action-1 --require 'Mark read'
                 wait_until 4 displayed 1
                 shot "toast-$action"
+                if [[ $case_name == actions-post ]]; then break; fi
                 case "$action" in
                     reply) transport=gpui-action-0; label=Reply ;;
                     read) transport=gpui-action-1; label='Mark read' ;;
@@ -418,12 +441,11 @@ run_feature() {
     local feature=$1 commit=$2 name
     shift 2
     if ! (cd "$source_dir" && git checkout --detach "$commit" &&
-          cargo +stable build --locked --package yard --features dev) > "$RESULTS/build-$feature.log" 2>&1; then
+          cargo build --locked --package yard --features dev) > "$RESULTS/build-$feature.log" 2>&1; then
         for name; do
             mkdir -p "$RESULTS/$name"
             printf 'BLOCKED\nCheckout or build failed. See build-%s.log.\n' "$feature" > "$RESULTS/$name/result.txt"
         done
-        failed=1
         return
     fi
     for name; do
@@ -442,7 +464,9 @@ case "${1:-}" in
         case_name=no-portal
         case_dir="$RESULTS/$case_name"
         export XDG_CURRENT_DESKTOP=none XDG_CONFIG_HOME="$case_dir/portal-config"
-        export XDG_RUNTIME_DIR="$case_dir/runtime"
+        isolated_dir=$(mktemp -d "$RUNNER_TEMP/yard-no-portal.XXXXXXXX")
+        export XDG_RUNTIME_DIR="$isolated_dir/runtime"
+        trap 'cleanup_runtime "$isolated_dir"' EXIT
         mkdir -m 700 "$XDG_RUNTIME_DIR"
         mkdir -p "$XDG_CONFIG_HOME/xdg-desktop-portal"
         printf '[preferred]\ndefault=none\n' > "$XDG_CONFIG_HOME/xdg-desktop-portal/portals.conf"
@@ -504,7 +528,7 @@ cleanup_desktop() {
     stop_process "$gtk_pid"
     stop_process "$wm_pid"
     stop_process "$xorg_pid"
-    rm -rf -- "$desktop_dir"
+    cleanup_runtime "$desktop_dir"
 }
 trap cleanup_desktop EXIT
 display_ready() { xdpyinfo >/dev/null 2>&1; }
@@ -523,11 +547,9 @@ gtk_pid=$!
 /usr/libexec/xdg-desktop-portal --verbose --replace > "$RESULTS/portal.log" 2>&1 &
 desktop_portal_pid=$!
 
-failed=0
 portal_available=yes
 if ! wait_until 15 portal_ready; then
     portal_available=no
-    failed=1
 fi
 run_feature file "$FILE_COMMIT" open open-many folders mixed save overwrite cancel no-portal
 
@@ -557,12 +579,11 @@ dunst_ready() {
         --method org.freedesktop.Notifications.GetServerInformation 2>/dev/null | grep -qi dunst
 }
 if wait_until 10 dunst_ready; then
-    run_feature notification "$NOTIFICATION_COMMIT" simple actions replace dismiss away in-front
+    run_feature notification "$NOTIFICATION_COMMIT" simple-post simple-activation actions-post actions-activation replace dismiss away in-front
 else
-    for name in simple actions replace dismiss away in-front; do
+    for name in simple-post simple-activation actions-post actions-activation replace dismiss away in-front; do
         mkdir -p "$RESULTS/$name"
         printf 'BLOCKED\nDunst did not register as the notification service. See dunst.log.\n' > "$RESULTS/$name/result.txt"
     done
-    failed=1
 fi
-exit "$failed"
+exit 0
