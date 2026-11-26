@@ -512,17 +512,24 @@ function File-Case([string]$Name) {
             Read-Card card @('cancelled')
         }
         { $_ -in 'save', 'overwrite' } {
-            $profileDir = [Environment]::GetFolderPath('UserProfile')
+            $profileDir = $env:USERPROFILE.TrimEnd('\')
+            $profileName = Split-Path -Leaf $profileDir
             $value = Get-EditValue (File-Name $dialog)
             $explorer = Get-ItemProperty 'HKCU:\Software\Microsoft\Windows\CurrentVersion\Explorer\Advanced' -ErrorAction SilentlyContinue
             if ($value -cne 'Untitled.txt' -and ($value -cne 'Untitled' -or $explorer.HideFileExt -ne 1)) {
                 throw "Expected Untitled.txt, found '$value' (HideFileExt=$($explorer.HideFileExt))"
             }
-            $address = Get-EditValue (Address-Edit $dialog)
+            # ID 1001 also belongs to the filename Edit. The breadcrumb
+            # toolbar shows a folder name, which need not be an editable path.
+            $address = Wait-Observation 'native Save As breadcrumb toolbar' {
+                $bar = Find-Element $dialog @{
+                    AutomationId = '1001'; ClassName = 'ToolbarWindow32'; IsOffscreen = $false
+                }
+                if ($bar -and $bar.Current.Name -like 'Address: *') { $bar.Current.Name }
+            }
             Capture save-address
-            [System.Windows.Forms.SendKeys]::SendWait('{ESC}')
-            if ($address.TrimEnd('\') -ne $profileDir.TrimEnd('\')) {
-                throw "Expected profile folder $profileDir, found $address"
+            if ($address -ne "Address: $profileName") {
+                throw "Expected profile breadcrumb 'Address: $profileName', found '$address'"
             }
             Driver-Log "Initial folder '$address', displayed file name '$value' (HideFileExt=$($explorer.HideFileExt))"
             if ($Name -eq 'save') {
@@ -796,7 +803,7 @@ function Start-AwayWindow {
     Wait-Observation 'independent focus-test form' {
         $window = [DesktopInput]::FindWindow($script:other.Id, '', 'YARD focus test')
         if ($window -ne [IntPtr]::Zero) { $window }
-    }
+    } 4
 }
 
 function Post-ActionToast([int]$Count) {
@@ -809,7 +816,6 @@ function Post-ActionToast([int]$Count) {
 
 function Notification-Case([string]$Name) {
     $tour = if ($Name -eq 'in-front') { 'away' } else { $Name -replace '-activation$', '' }
-    $otherHandle = if ($Name -eq 'away') { Start-AwayWindow }
     Start-Yard notification $tour
     if (Test-Path -LiteralPath $yardRegistrationPath) {
         Clear-ToastHistory
@@ -864,7 +870,9 @@ function Notification-Case([string]$Name) {
             }
         }
         'away' {
+            Focus-Window ([IntPtr]$script:yardWindow.Current.NativeWindowHandle)
             Click-Yard 'Post in five seconds'
+            $otherHandle = Start-AwayWindow
             Focus-Window $otherHandle
             $foreground = [DesktopInput]::GetForegroundWindow()
             if ($foreground -ne $otherHandle -or $foreground -eq [IntPtr]$script:yardWindow.Current.NativeWindowHandle) {
