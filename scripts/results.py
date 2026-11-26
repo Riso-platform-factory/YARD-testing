@@ -138,7 +138,8 @@ def notification_box(args):
 
     with open(args.tsv, encoding="utf-8-sig", newline="") as source:
         groups = defaultdict(list)
-        for row in csv.DictReader(source, delimiter="\t"):
+        # Tesseract writes literal quotes in OCR text, including stray opening quotes.
+        for row in csv.DictReader(source, delimiter="\t", quoting=csv.QUOTE_NONE):
             if row["level"] == "5" and row["text"].strip():
                 key = tuple(row[field] for field in ("page_num", "block_num", "par_num", "line_num"))
                 groups[key].append(row)
@@ -212,9 +213,15 @@ def diagnostic_check(name, os_name):
     platform_restarts = 0
     checks = directory / "checks.txt"
     events = checks.read_text(encoding="utf-8-sig", errors="replace") if checks.is_file() else ""
-    # Also recognize the earlier harness's recorded click and verified off state.
+    # Also recognize per-case toggles from older runner artifacts.
     toggled_dnd = ("Do not disturb toggle applied in this case." in events
                    or ("Do not disturb toggle click at " in events and "Do not disturb verified off" in events))
+    probe_toggled = False
+    if os_name == "windows" and name in (*NOTIFICATIONS, *ACTIVATIONS):
+        probe_checks = ROOT / "toast-probe/checks.txt"
+        if probe_checks.is_file():
+            probe_events = probe_checks.read_text(encoding="utf-8-sig", errors="replace")
+            probe_toggled = "Do not disturb toggle applied in preflight." in probe_events
     post_seen = False
     closing = False
     post_messages = Counter()
@@ -252,7 +259,7 @@ def diagnostic_check(name, os_name):
                 environment += 1
                 continue
             if os_name == "windows":
-                if ("gpui_windows/src/platform.rs:" in target and toggled_dnd
+                if ("gpui_windows/src/platform.rs:" in target and (toggled_dnd or probe_toggled)
                         and message == "The notification platform is unavailable. (0x803E0105)"):
                     platform_restarts += 1
                     continue
@@ -270,8 +277,9 @@ def diagnostic_check(name, os_name):
             unexpected.append(f"{path.name}: {line}")
     parts = []
     if platform_restarts:
+        toggle_context = "in this case" if toggled_dnd else "in preflight"
         parts.append(f"BLOCKED: runner notification platform unavailable (0x803E0105) after a Do not disturb toggle "
-                     f"in this case ({platform_restarts} ERROR line(s)).")
+                     f"{toggle_context} ({platform_restarts} ERROR line(s)).")
     for issue, context in (("YARD#1", "during posting"), ("YARD#2", "at close")):
         if known[issue]:
             count = known[issue]
@@ -318,10 +326,8 @@ def read_case(name, os_name):
                             or f.name.endswith("-panel.tsv")
                             or (f.suffix == ".txt" and f.with_suffix(".png").is_file()))
     )
-    if status.strip() == "BLOCKED" and detail.startswith("Toast preflight:"):
+    if platform_restarts and (ROOT / "toast-probe/checks.txt").is_file():
         evidence.append("toast-probe/checks.txt")
-        if (ROOT / "toast-probe/probe-banner-center.png").is_file():
-            evidence.append("toast-probe/probe-banner-center.png")
     result = add_result(name, status.strip(), detail.strip(), evidence)
     result["interaction_status"] = interaction_status
     result["environment_error_count"] = environment
@@ -487,7 +493,7 @@ def render(os_name):
     if platform_restart_count:
         lines.extend([
             f"**Environment** — {platform_restart_count} notification-platform 0x803E0105 ERROR line(s) "
-            "in cases that applied a Do not disturb toggle.", "",
+            "after a Do not disturb toggle.", "",
         ])
     lines.extend(["| Case | Result | Observation and evidence |", "| --- | --- | --- |"])
     for result in results:
