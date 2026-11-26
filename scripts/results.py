@@ -137,11 +137,13 @@ def read_case(name):
         if f.is_file() and (f.name in {"checks.txt", "yard.log", "yard.log.old", "dbus.log",
                                      "lifecycle.jsonl", "stdout.log", "stderr.log", "portal.log",
                                      "portal-interfaces.txt"}
-                            or f.suffix in {".png", ".xml"}
+                            or f.suffix in {".png", ".xml"} or f.name.endswith("-uia.csv")
                             or (f.suffix == ".txt" and f.with_suffix(".png").is_file()))
     )
     if status.strip() == "BLOCKED" and detail.startswith("Toast preflight:"):
         evidence.append("toast-probe/checks.txt")
+        if (ROOT / "toast-probe/probe-banner-center.png").is_file():
+            evidence.append("toast-probe/probe-banner-center.png")
     return add_result(name, status.strip(), detail.strip(), evidence)
 
 

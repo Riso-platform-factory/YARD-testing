@@ -92,6 +92,7 @@ $descendants = [System.Windows.Automation.TreeScope]::Descendants
 $buttonType = [System.Windows.Automation.ControlType]::Button
 $editType = [System.Windows.Automation.ControlType]::Edit
 $yardId = 'vn.risotech.yard'
+$yardRegistrationPath = "HKCU:\Software\Classes\AppUserModelId\$yardId"
 $results = $env:RESULTS
 $source = Join-Path $env:GITHUB_WORKSPACE yard
 $exe = Join-Path $env:CARGO_TARGET_DIR 'debug/yard.exe'
@@ -282,21 +283,57 @@ function Native-Dialog([string]$Title) {
     }
 }
 
-function Dialog-Button($Dialog, [string]$Id) {
-    Wait-Observation "native dialog button ID $Id" {
-        Find-Element $Dialog @{ AutomationId = $Id; ControlType = $buttonType }
+function Write-DialogTree($Dialog, [string]$FileName) {
+    $path = Join-Path $caseDir $FileName
+    $all = [System.Windows.Automation.Condition]::TrueCondition
+    $scope = [System.Windows.Automation.TreeScope]::Subtree
+    $rows = foreach ($element in $Dialog.FindAll($scope, $all)) {
+        try {
+            $current = $element.Current
+            [pscustomobject]@{
+                ControlType = $current.ControlType.ProgrammaticName
+                Name = $current.Name
+                AutomationId = $current.AutomationId
+                ClassName = $current.ClassName
+                IsOffscreen = $current.IsOffscreen
+            }
+        } catch [System.Windows.Automation.ElementNotAvailableException] {
+            # Explorer can replace controls while populating the view.
+        }
+    }
+    $rows | Export-Csv -LiteralPath $path -NoTypeInformation -Encoding UTF8
+    Driver-Log "Native dialog HWND $($Dialog.Current.NativeWindowHandle) UIA subtree: $FileName"
+}
+
+function Dialog-Button($Dialog, [string]$Id, [string]$Label) {
+    Wait-Observation "native dialog button '$Label' (ID $Id)" {
+        $candidate = Find-Element $Dialog @{ AutomationId = $Id; ControlType = $buttonType; IsOffscreen = $false }
+        if ($candidate) { return $candidate }
+        Find-Element $Dialog @{ Name = $Label; ControlType = $buttonType; IsOffscreen = $false }
     }
 }
 
 function File-Name($Dialog) {
-    $edit = Wait-Observation 'native file name edit' {
-        foreach ($id in @('1148', '1001')) {
-            $candidate = Find-Element $Dialog @{ AutomationId = $id; ControlType = $editType }
-            if ($candidate) { return $candidate }
+    Wait-Observation 'writable native file name field' {
+        $fields = @(
+            foreach ($id in @('1148', '1001')) {
+                Find-Elements $Dialog $descendants @{ AutomationId = $id; IsOffscreen = $false }
+            }
+            foreach ($name in @('File name:', 'File name')) {
+                foreach ($type in @($editType, [System.Windows.Automation.ControlType]::ComboBox)) {
+                    Find-Elements $Dialog $descendants @{ Name = $name; ControlType = $type; IsOffscreen = $false }
+                }
+            }
+        )
+        foreach ($field in $fields) {
+            $edit = Find-Element $field @{ ControlType = $editType; IsOffscreen = $false }
+            foreach ($element in @($edit, $field)) {
+                if (-not $element) { continue }
+                $value = Get-Pattern $element ([System.Windows.Automation.ValuePattern]::Pattern)
+                if ($value -and -not $value.Current.IsReadOnly) { return $value }
+            }
         }
-        Find-Element $Dialog @{ Name = 'File name:'; ControlType = $editType }
     }
-    $edit.GetCurrentPattern([System.Windows.Automation.ValuePattern]::Pattern)
 }
 
 function Address-Edit($Dialog) {
@@ -361,9 +398,17 @@ function File-Case([string]$Name) {
     Click-Yard $label
     File-Trace --message shown
     $dialog = Wait-Observation "common item dialog for '$label'" { Native-Dialog }
-    $ok = Dialog-Button $dialog '1'
-    Driver-Log "Native #32770 dialog '$($dialog.Current.Name)', confirm button '$($ok.Current.Name)'"
     Capture chooser
+    Write-DialogTree $dialog chooser-uia.csv
+    if ($Name -ne 'cancel') {
+        $confirmLabel = switch ($Name) {
+            { $_ -in 'folders', 'mixed' } { 'Select Folder' }
+            { $_ -in 'save', 'overwrite' } { 'Save' }
+            default { 'Open' }
+        }
+        $ok = Dialog-Button $dialog '1' $confirmLabel
+        Driver-Log "Native #32770 dialog '$($dialog.Current.Name)', confirm button '$($ok.Current.Name)'"
+    }
     switch ($Name) {
         'open' {
             $file = Join-Path $fixtures alpha.txt
@@ -391,7 +436,7 @@ function File-Case([string]$Name) {
             Assert-Chosen $paths
         }
         'cancel' {
-            Invoke-Element (Dialog-Button $dialog '2')
+            Invoke-Element (Dialog-Button $dialog '2' Cancel)
             File-Trace --level INFO --message cancelled
             Read-Card card @('cancelled')
         }
@@ -426,6 +471,7 @@ function File-Case([string]$Name) {
                         Find-Element $dialog @{ ClassName = '#32770'; Name = 'Confirm Save As' }
                     }
                     Capture confirmation
+                    Write-DialogTree $confirm confirmation-uia.csv
                     $yes = Wait-Observation 'Confirm Save As Yes button' {
                         Find-Element $confirm @{ Name = 'Yes'; ControlType = $buttonType }
                     }
@@ -567,7 +613,10 @@ function Activate-Toast([string]$Title, [string]$Sender, [string]$Action, [strin
         Driver-Log "Activated '$Title' from Notification Center ($Image-center.png)"
     } catch {
         $reason = $_.Exception.Message
-        try { Capture "$Image-center" } catch { Driver-Log "Notification Center screenshot failed: $_" }
+        try {
+            Capture "$Image-center"
+            Driver-Log "Desktop after Win+N: $Image-center.png"
+        } catch { Driver-Log "Notification Center screenshot failed: $_" }
         try { [System.Windows.Forms.SendKeys]::SendWait('{ESC}') }
         catch { Driver-Log "Notification Center close failed: $_" }
         throw [ToastSurfaceUnavailableException]::new("Banner: $bannerReason. Notification Center: $reason")
@@ -641,11 +690,19 @@ function Toast-Probe {
     }
 }
 
+function Assert-ToastRegistration {
+    $registration = Get-ItemProperty -LiteralPath $yardRegistrationPath
+    if ($registration.DisplayName -cne 'yard') { throw "Registered display name is '$($registration.DisplayName)'" }
+    Driver-Log "AppUserModelId $yardId registered as yard after posting"
+}
+
 function Post-Toast([string]$Label, [string]$Tag, [int]$Count, [string]$Title, [string]$Body) {
     Click-Yard $Label
     $actionCount = if ($Tag -eq 'message') { 2 } else { 0 }
     Notify-Trace --field "tag=$Tag" --field kind=show --message posted --event-field "title=$Title" --event-field "actions=$actionCount" --minimum $Count
-    Wait-ToastHistory $yardId $Title $Body "post-$Count"
+    $history = Wait-ToastHistory $yardId $Title $Body "post-$Count"
+    if ($Count -eq 1) { Assert-ToastRegistration }
+    return ,$history
 }
 
 function Check-Response([string]$Tag, [string]$Action) {
@@ -680,11 +737,10 @@ function Notification-Case([string]$Name) {
     $tour = if ($Name -eq 'in-front') { 'away' } else { $Name -replace '-activation$', '' }
     $otherHandle = if ($Name -eq 'away') { Start-AwayWindow }
     Start-Yard notification $tour
-    $registration = Get-ItemProperty "HKCU:\Software\Classes\AppUserModelId\$yardId"
-    if ($registration.DisplayName -cne 'yard') { throw "Registered display name is '$($registration.DisplayName)'" }
-    Driver-Log "AppUserModelId $yardId registered as yard"
-    Clear-ToastHistory
-    [void](Wait-Observation 'empty YARD toast history before the case' { @(Toast-History $yardId).Count -eq 0 })
+    if (Test-Path -LiteralPath $yardRegistrationPath) {
+        Clear-ToastHistory
+        [void](Wait-Observation 'empty YARD toast history before the case' { @(Toast-History $yardId).Count -eq 0 })
+    }
     switch ($Name) {
         { $_ -in 'simple', 'simple-activation' } {
             [void](Post-Toast Post hello 1 Hello 'From the notification tour')
@@ -739,6 +795,7 @@ function Notification-Case([string]$Name) {
             Trace notification-tour-away --level INFO --message 'posted: no window is in front'
             Notify-Trace --field tag=away --field kind=show --message posted
             [void](Wait-ToastHistory $yardId 'While you were away' 'Posted from the tour' away)
+            Assert-ToastRegistration
             Capture away-toast
             Focus-Window ([IntPtr]$script:yardWindow.Current.NativeWindowHandle)
             Read-Card card @('posted')
