@@ -2,7 +2,7 @@
 
 import argparse
 import csv
-from collections import defaultdict
+from collections import Counter, defaultdict
 from functools import lru_cache
 import json
 import os
@@ -155,6 +155,13 @@ def notification_box(args):
                     yield box([word for _, word in window])
 
     point = None
+    if args.target == "header":
+        headings = list(matches("Notifications"))
+        if headings:
+            left, top, right, bottom = min(headings, key=lambda heading: heading[1])
+            point = ((left + right) // 2, (top + bottom) // 2)
+        print(json.dumps({"point": point, "observed": observed}))
+        return
     if list(matches("Notifications")):
         for title in matches(args.title):
             for body in matches(args.body):
@@ -164,12 +171,18 @@ def notification_box(args):
                     # The collapsed card's chevron is just past its timestamp.
                     for line in lines:
                         stamp = " ".join(word["text"] for word in line)
-                        timestamp = re.match(r"^\d{1,2}\s*:\s*\d{2}\s*[AP]M\b", stamp, re.I)
+                        # OCR sometimes reads “11:24 AM” as “124M”.
+                        timestamp = re.match(r"^[\d :]{2,8}[AP]?M\b", stamp, re.I)
                         if not timestamp:
                             continue
                         left, top, right, bottom = box(line[:len(timestamp[0].split())])
                         if 0 < title[1] - top <= 60 and abs(left - title[0]) <= 30:
-                            point = (right + max(12, bottom - top + 4), (top + bottom) // 2)
+                            chevron = next((word for word in line if re.fullmatch(r"[vV⌄∨]+", word["text"])), None)
+                            if chevron:
+                                x1, y1, x2, y2 = box([chevron])
+                                point = ((x1 + x2) // 2, (y1 + y2) // 2)
+                            else:
+                                point = (right + max(12, bottom - top + 4), (top + bottom) // 2)
                             break
                 else:
                     target = body if args.target == "body" else next(
@@ -189,11 +202,28 @@ def add_result(name, status, detail, evidence=None):
 
 
 def diagnostic_check(name, os_name):
-    directory = ROOT / name
-    logs = directory / "home/logs"
+    logs = ROOT / name / "home/logs"
     paths = [logs / filename for filename in ("yard.log.old", "yard.log")
              if (logs / filename).is_file()]
-    errors, issue_count = [], 0
+    unexpected = []
+    known = {"YARD#1": 0, "YARD#2": 0}
+    environment = 0
+    post_seen = False
+    closing = False
+    post_messages = Counter()
+    close_messages = Counter()
+    for _, (_, group), line in trace_lines(logs / "lifecycle.jsonl"):
+        if group["name"] == "notification" and group["fields"].get("kind") == "show":
+            post_seen = True
+        if group["name"] in {"window-close", "app-shutdown"}:
+            closing = True
+        if line and line["level"] == "ERROR" and line["target"] == "gpui::window":
+            message = line["message"]
+            if post_seen and "RefCell already borrowed" in message and "mutable App borrow" in message:
+                post_messages[message] += 1
+            if closing and re.fullmatch(r"handling active status change for window .+: window not found", message):
+                close_messages[message] += 1
+
     for path in paths:
         for line in path.read_text(encoding="utf-8-sig", errors="replace").splitlines():
             match = re.match(r"^\S+\s+ERROR\s+\[([^]]+)\]\s+(.*)$", line)
@@ -204,17 +234,35 @@ def diagnostic_check(name, os_name):
                     and target == "yard_shell::dev::file_dialog"
                     and message == "could not show file dialog: Couldn't open file picker due to missing xdg-desktop-portal implementation."):
                 continue
-            errors.append(f"{path.name}: {line}")
-            if (os_name == "windows" and "gpui/src/window.rs:" in target
-                    and "RefCell already borrowed" in message and "mutable App borrow" in message):
-                issue_count += 1
+            if (os_name == "linux" and target == "gpui_linux::linux::x11::client"
+                    and message == "Found no xinput mouse pointers."):
+                environment += 1
+                continue
+            if os_name == "windows" and "gpui/src/window.rs:" in target:
+                if post_messages[message]:
+                    post_messages[message] -= 1
+                    known["YARD#1"] += 1
+                    continue
+                if close_messages[message]:
+                    close_messages[message] -= 1
+                    known["YARD#2"] += 1
+                    continue
+            unexpected.append(f"{path.name}: {line}")
+    parts = []
+    for issue, context in (("YARD#1", "during posting"), ("YARD#2", "at close")):
+        if known[issue]:
+            count = known[issue]
+            parts.append(f"FAIL: known {issue} ({count} {'line' if count == 1 else 'lines'} {context}).")
+    if unexpected:
+        parts.append(f"FAIL: {len(unexpected)} unexpected yard.log ERROR line(s). First entries:\n"
+                     + "\n".join(unexpected[:3]))
     if not paths:
-        return ("No YARD diagnostic log available; YARD#1 not evaluated.", False)
-    issue = f"YARD#1: {issue_count} matching GPUI RefCell ERROR line(s)."
-    if not errors:
-        return ("No unexpected yard.log ERROR lines. " + issue, False)
-    excerpts = "\n".join(errors[:3])
-    return (f"{issue} {len(errors)} unexpected yard.log ERROR line(s). First entries:\n{excerpts}", True)
+        parts.append("No YARD diagnostic log available.")
+    elif not any(known.values()) and not unexpected:
+        parts.append("No failing yard.log ERROR lines.")
+    if paths and os_name == "windows":
+        parts.append(f"YARD#1: {known['YARD#1']} matching GPUI RefCell ERROR line(s).")
+    return " ".join(parts), bool(any(known.values()) or unexpected), environment
 
 
 @lru_cache(maxsize=None)
@@ -225,13 +273,15 @@ def read_case(name, os_name):
     except (OSError, ValueError):
         status, detail = "BLOCKED", "No case result was written. See setup and build logs."
     interaction_status = status.strip()
+    environment = 0
     has_log = (directory / "home/logs/yard.log").is_file()
     if name != "toast-probe" and ((directory / "result.txt").is_file() or has_log):
-        diagnostic, unexpected = diagnostic_check(name, os_name)
+        diagnostic, diagnostic_failed, environment = diagnostic_check(name, os_name)
         (directory / "diagnostic-check.txt").write_text(diagnostic + "\n", encoding="utf-8")
-        if unexpected or (status.strip() == "PASS" and not has_log):
+        if diagnostic_failed or (status.strip() == "PASS" and not has_log):
             status = "FAIL"
-            detail = diagnostic + "\nCase observation: " + detail.strip()
+            verdict = {"PASS": "passed", "FAIL": "failed", "BLOCKED": "blocked"}[interaction_status]
+            detail = f"Behaviour {verdict}. {diagnostic}\nCase observation: {detail.strip()}"
         elif os_name == "windows":
             detail = detail.strip() + " " + diagnostic
     evidence = sorted(
@@ -249,6 +299,7 @@ def read_case(name, os_name):
             evidence.append("toast-probe/probe-banner-center.png")
     result = add_result(name, status.strip(), detail.strip(), evidence)
     result["interaction_status"] = interaction_status
+    result["environment_error_count"] = environment
     return result
 
 
@@ -381,12 +432,14 @@ def render(os_name):
     setup_evidence = sorted(f.name for f in ROOT.glob("*.log"))
     harness_ref = os.getenv("GITHUB_REF", "unavailable")
     harness_sha = os.getenv("GITHUB_SHA", "unavailable")
+    environment_count = sum(result.get("environment_error_count", 0) for result in results)
     blocked_count = sum(result["status"] == "BLOCKED" for result in results)
     (ROOT / "results.json").write_text(json.dumps({
         "os": os_name, "runner_image": image, "image_version": os.getenv("ImageVersion"),
         "system": system, "commits": commits, "run_url": run_url, "results": results,
         "setup_evidence": setup_evidence,
         "harness_ref": harness_ref, "harness_sha": harness_sha, "blocked_count": blocked_count,
+        "environment_error_count": environment_count,
     }, indent=2) + "\n", encoding="utf-8")
     version = os.getenv("ImageVersion") or "unavailable"
     lines = [
@@ -397,8 +450,13 @@ def render(os_name):
         f"**{blocked_count} BLOCKED** of {len(results)} checks.",
         "Issue cases simple and actions each have a post row and an activation row.",
         "", f"[Workflow run and results-{os_name} artifact]({run_url})", "",
-        "| Case | Result | Observation and evidence |", "| --- | --- | --- |",
     ]
+    if environment_count:
+        lines.extend([
+            f"**Environment** — {environment_count} `Found no xinput mouse pointers` line(s). "
+            "The dummy X server has no pointer device.", "",
+        ])
+    lines.extend(["| Case | Result | Observation and evidence |", "| --- | --- | --- |"])
     for result in results:
         details = " ".join(result["detail"].split())
         if len(details) > 800:

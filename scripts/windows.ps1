@@ -116,11 +116,12 @@ public static class DesktopInput {
         mouse_event(2, 0, 0, 0, UIntPtr.Zero);
         mouse_event(4, 0, 0, 0, UIntPtr.Zero);
     }
-    public static void ClickWithSendInput(int x, int y) {
+    public static void ClickWithSendInput(int x, int y) { ClickWithSendInput(x, y, false); }
+    public static void ClickWithSendInput(int x, int y, bool right) {
         if (!SetCursorPos(x, y)) throw new InvalidOperationException("SetCursorPos failed");
         var input = new Input[] {
-            new Input { Mouse = new MouseInput { Flags = 2 } },
-            new Input { Mouse = new MouseInput { Flags = 4 } }
+            new Input { Mouse = new MouseInput { Flags = right ? 8u : 2u } },
+            new Input { Mouse = new MouseInput { Flags = right ? 16u : 4u } }
         };
         if (SendInput((uint)input.Length, input, Marshal.SizeOf(typeof(Input))) != input.Length)
             throw new System.ComponentModel.Win32Exception();
@@ -351,11 +352,12 @@ function Click-Yard([string]$Label, [switch]$Mouse) {
         if ($Mouse) {
             $bounds = $button.Current.BoundingRectangle
             if ($bounds.IsEmpty) { throw "Cannot send a mouse click to '$Label' without UIA bounds" }
-            $x = [int]($bounds.X + $bounds.Width / 2)
+            $scale = [DesktopInput]::GetDpiForWindow($handle) / 96.0
+            $x = [int]($bounds.Left + [Math]::Min(16 * $scale, $bounds.Width / 2))
             $y = [int]($bounds.Y + $bounds.Height / 2)
             Focus-Window $handle
             [DesktopInput]::ClickWithSendInput($x, $y)
-            Driver-Log "YARD button '$Label': SendInput mouse click at ($x, $y), from UIA bounds"
+            Driver-Log "YARD button '$Label': SendInput mouse click at ($x, $y), near the left-aligned label"
         } else {
             $invoke = Get-Pattern $button ([System.Windows.Automation.InvokePattern]::Pattern)
             if ($invoke) {
@@ -914,12 +916,12 @@ function Read-CenterScreen([string]$Image) {
     ($ocr -join ' ') -replace '\s+', ' '
 }
 
-function Center-DndPoint([string]$Image) {
+function Center-DndPoint([string]$Image, [int]$HeaderY) {
     # When enabled, the toggle is the blue button in the panel header.
     $bitmap = [Drawing.Bitmap]::new((Join-Path $caseDir "$Image.png"))
     try {
         $points = @(
-            for ($y = 12; $y -lt [Math]::Min(52, $bitmap.Height); $y++) {
+            for ($y = [Math]::Max(0, $HeaderY - 18); $y -lt [Math]::Min($HeaderY + 18, $bitmap.Height); $y++) {
                 for ($x = [Math]::Max(0, $bitmap.Width - 190); $x -lt $bitmap.Width - 30; $x++) {
                     $pixel = $bitmap.GetPixel($x, $y)
                     if ($pixel.B -gt 130 -and $pixel.B -gt $pixel.R + 65 -and $pixel.G -gt $pixel.R + 25) {
@@ -955,7 +957,11 @@ function Disable-DoNotDisturb([string]$Image) {
             if ($toggle -and $toggle.Current.ToggleState -eq [System.Windows.Automation.ToggleState]::On) {
                 $toggle.Toggle()
             } else {
-                $point = Center-DndPoint "$Image-before"
+                $header = Read-CenterPoint "$Image-before" 'Notifications' 'Notifications' 'header'
+                if (-not $header.Point) { throw "Notification Center heading not found in OCR: $($header.Observed)" }
+                $screen = [System.Windows.Forms.SystemInformation]::VirtualScreen
+                $point = Center-DndPoint "$Image-before" ($header.Point.Y - $screen.Top)
+                Driver-Log "Do not disturb toggle click at ($($point.X), $($point.Y)), anchored to heading at Y=$($header.Point.Y)"
                 [DesktopInput]::ClickWithSendInput($point.X, $point.Y)
             }
         }
@@ -1020,6 +1026,7 @@ function Activate-Toast([string]$Title, [string]$Body, [string]$Sender, [string]
         Start-Sleep -Milliseconds 300
         $reading = Read-CenterPoint "$Image-hover" $Title $Body $Action
         $observations.Add("hover: $($reading.Observed)")
+        Driver-Log $observations[$observations.Count - 1]
         if ($reading.Point) {
             Click-CenterPoint $reading.Point $Action "$Image-hover"
             return
@@ -1027,17 +1034,65 @@ function Activate-Toast([string]$Title, [string]$Body, [string]$Sender, [string]
 
         $expand = Read-CenterPoint "$Image-collapse" $Title $Body 'expand'
         $observations.Add("before expand: $($expand.Observed)")
-        if (-not $expand.Point) { throw "No OCR anchor for the '$Title' toast expansion control" }
-        Click-CenterPoint $expand.Point 'expand' "$Image-collapse"
-        $timer.Restart()
-        do {
-            $reading = Read-CenterPoint "$Image-expanded" $Title $Body $Action
-            if ($reading.Point) { break }
-            Start-Sleep -Milliseconds 150
-        } while ($timer.Elapsed.TotalSeconds -lt 3)
-        $observations.Add("expanded: $($reading.Observed)")
-        if (-not $reading.Point) { throw "No OCR bounding box for action '$Action' on '$Title'" }
-        Click-CenterPoint $reading.Point $Action "$Image-expanded"
+        Driver-Log $observations[$observations.Count - 1]
+        if ($expand.Point) {
+            Click-CenterPoint $expand.Point 'expand' "$Image-collapse"
+            $timer.Restart()
+            do {
+                $reading = Read-CenterPoint "$Image-expanded" $Title $Body $Action
+                if ($reading.Point) { break }
+                Start-Sleep -Milliseconds 150
+            } while ($timer.Elapsed.TotalSeconds -lt 3)
+            $observations.Add("expanded: $($reading.Observed)")
+            Driver-Log $observations[$observations.Count - 1]
+            if ($reading.Point) {
+                Click-CenterPoint $reading.Point $Action "$Image-expanded"
+                return
+            }
+        } else {
+            Driver-Log "No OCR anchor for the '$Title' toast expansion control."
+        }
+
+        for ($attempt = 1; $attempt -le 6; $attempt++) {
+            [System.Windows.Forms.SendKeys]::SendWait('{TAB}')
+            Start-Sleep -Milliseconds 175
+            $reading = Read-CenterPoint "$Image-tab-$attempt" $Title $Body $Action
+            $observations.Add("Tab $attempt : $($reading.Observed)")
+            Driver-Log $observations[$observations.Count - 1]
+            if ($reading.Point) {
+                $actionFocused = $false
+                try {
+                    $focused = [System.Windows.Automation.AutomationElement]::FocusedElement
+                    $actionFocused = $focused -and $focused.Current.Name -eq $Action -and
+                        $focused.Current.BoundingRectangle.Contains($reading.Point.X, $reading.Point.Y)
+                } catch [System.Windows.Automation.ElementNotAvailableException] {
+                    Driver-Log "UIA could not confirm keyboard focus on '$Action'; using its OCR bounds."
+                }
+                if ($actionFocused) {
+                    Driver-Log "Pressing Enter on focused '$Action' confirmed by OCR"
+                    [System.Windows.Forms.SendKeys]::SendWait('{ENTER}')
+                } else {
+                    Click-CenterPoint $reading.Point $Action "$Image-tab-$attempt"
+                }
+                return
+            }
+        }
+        $currentBody = Read-CenterPoint "$Image-before-context" $Title $Body 'body'
+        if ($currentBody.Point) {
+            [DesktopInput]::ClickWithSendInput($currentBody.Point.X, $currentBody.Point.Y, $true)
+            Driver-Log "Right-clicked '$Title' at ($($currentBody.Point.X), $($currentBody.Point.Y))"
+            Start-Sleep -Milliseconds 300
+            $reading = Read-CenterPoint "$Image-context" $Title $Body $Action
+            $observations.Add("context menu: $($reading.Observed)")
+            Driver-Log $observations[$observations.Count - 1]
+            if ($reading.Point) {
+                Click-CenterPoint $reading.Point $Action "$Image-context"
+                return
+            }
+        } else {
+            $observations.Add("before context menu: $($currentBody.Observed)")
+        }
+        throw "No OCR bounding box for action '$Action' on '$Title'"
     } catch {
         $reason = $_.Exception.Message
         try { Write-ShellTrees "$Image-center" } catch { Driver-Log "Shell UIA discovery failed: $_" }
@@ -1125,6 +1180,15 @@ function Assert-ToastRegistration {
 function Post-Toast([string]$Label, [string]$Tag, [int]$Count, [string]$Title, [string]$Body, [switch]$Mouse) {
     Disable-DoNotDisturb "post-$Count-dnd"
     Click-Yard $Label -Mouse:$Mouse
+    if ($Mouse) {
+        try { Trace button-click --field id=post --minimum $Count --timeout 2 }
+        catch {
+            if ($_.Exception.Message -notlike 'Expected * button-click *') { throw }
+            Driver-Log "Mouse click for '$Label' did not produce the expected button-click trace; retrying once."
+            Click-Yard $Label -Mouse
+            Trace button-click --field id=post --minimum $Count --timeout 2
+        }
+    }
     $actionCount = if ($Tag -eq 'message') { 2 } else { 0 }
     Notify-Trace --field "tag=$Tag" --field kind=show --message posted --event-field "title=$Title" --event-field "actions=$actionCount" --minimum $Count
     $history = Wait-ToastHistory $yardId $Title $Body "post-$Count"
