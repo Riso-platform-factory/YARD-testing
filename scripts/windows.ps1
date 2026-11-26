@@ -31,6 +31,12 @@ public static class DesktopInput {
         IntPtr lParam, uint flags, uint timeout, out UIntPtr result);
     [DllImport("user32.dll")] static extern bool SetCursorPos(int x, int y);
     [DllImport("user32.dll")] static extern void mouse_event(uint flags, uint x, uint y, uint data, UIntPtr extra);
+    [DllImport("user32.dll", SetLastError = true)]
+    static extern uint SendInput(uint count, Input[] input, int size);
+    [StructLayout(LayoutKind.Sequential)]
+    struct MouseInput { public int X, Y; public uint Data, Flags, Time; public UIntPtr Extra; }
+    [StructLayout(LayoutKind.Sequential)]
+    struct Input { public uint Type; public MouseInput Mouse; }
     [DllImport("shell32.dll", CharSet = CharSet.Unicode)]
     public static extern int SetCurrentProcessExplicitAppUserModelID(string appId);
     public static IntPtr FindWindow(uint processId, string windowClass, string title) {
@@ -98,6 +104,69 @@ public static class DesktopInput {
         if (!SetCursorPos(x, y)) throw new InvalidOperationException("SetCursorPos failed");
         mouse_event(2, 0, 0, 0, UIntPtr.Zero);
         mouse_event(4, 0, 0, 0, UIntPtr.Zero);
+    }
+    public static void ClickWithSendInput(int x, int y) {
+        if (!SetCursorPos(x, y)) throw new InvalidOperationException("SetCursorPos failed");
+        var input = new Input[] {
+            new Input { Mouse = new MouseInput { Flags = 2 } },
+            new Input { Mouse = new MouseInput { Flags = 4 } }
+        };
+        if (SendInput((uint)input.Length, input, Marshal.SizeOf(typeof(Input))) != input.Length)
+            throw new System.ComponentModel.Win32Exception();
+    }
+}
+
+// Windows PowerShell's managed UIA client does not expose the legacy control
+// pattern. These COM interface prefixes follow UIAutomationClient.h in order.
+public static class LegacyUia {
+    [StructLayout(LayoutKind.Sequential)]
+    struct Point { public int X, Y; }
+    [ComImport, Guid("30cbe57d-d9d0-452a-ab13-7ac5ac4825ee"), InterfaceType(ComInterfaceType.InterfaceIsIUnknown)]
+    interface IAutomation {
+        void CompareElements();
+        void CompareRuntimeIds();
+        void GetRootElement();
+        void ElementFromHandle();
+        IElement ElementFromPoint(Point point);
+    }
+    [ComImport, Guid("d22108aa-8ac5-49a5-837b-37bbb3d7591e"), InterfaceType(ComInterfaceType.InterfaceIsIUnknown)]
+    interface IElement {
+        void SetFocus();
+        void GetRuntimeId();
+        void FindFirst();
+        void FindAll();
+        void FindFirstBuildCache();
+        void FindAllBuildCache();
+        void BuildUpdatedCache();
+        [return: MarshalAs(UnmanagedType.Struct)]
+        object GetCurrentPropertyValue(int property);
+        void GetCurrentPropertyValueEx();
+        void GetCachedPropertyValue();
+        void GetCachedPropertyValueEx();
+        void GetCurrentPatternAs();
+        void GetCachedPatternAs();
+        [return: MarshalAs(UnmanagedType.IUnknown)]
+        object GetCurrentPattern(int pattern);
+    }
+    [ComImport, Guid("828055ad-355b-4435-86d5-3b51c14a9b1b"), InterfaceType(ComInterfaceType.InterfaceIsIUnknown)]
+    interface ILegacyPattern {
+        void Select(int flags);
+        void DoDefaultAction();
+    }
+    public static bool TryDefaultAction(int x, int y, int processId, string automationId) {
+        var type = Type.GetTypeFromCLSID(new Guid("ff48dba4-60ef-4201-aa87-54103eef594e"));
+        var client = (IAutomation)Activator.CreateInstance(type);
+        var element = client.ElementFromPoint(new Point { X = x, Y = y });
+        if (element == null || !Equals(element.GetCurrentPropertyValue(30002), processId))
+            return false;
+        if ((string)element.GetCurrentPropertyValue(30011) != automationId &&
+            !("CCPushButton".Equals(element.GetCurrentPropertyValue(30012)) &&
+              "Yes".Equals(element.GetCurrentPropertyValue(30005))))
+            return false;
+        var pattern = element.GetCurrentPattern(10018) as ILegacyPattern;
+        if (pattern == null) return false;
+        pattern.DoDefaultAction();
+        return true;
     }
 }
 
@@ -573,7 +642,38 @@ function File-Case([string]$Name) {
                     }
                     Capture confirmation
                     Write-DialogTree $confirm confirmation-uia.csv
-                    Invoke-DialogButton (Dialog-Button $confirm '6' Yes)
+                    $content = Wait-Observation 'Confirm Save As ContentText' {
+                        $text = Find-Element $confirm @{ AutomationId = 'ContentText'; IsOffscreen = $false }
+                        if ($text) { $text.Current.Name }
+                    }
+                    Driver-Log "Confirm Save As ContentText: $content"
+                    if (-not $content.Contains($fixtureName)) { throw "Overwrite prompt does not name '$fixtureName'" }
+                    $yes = Wait-Observation 'Confirm Save As Yes task button' {
+                        $button = Find-Element $confirm @{ AutomationId = 'CommandButton_6'; IsOffscreen = $false }
+                        if ($button) { return $button }
+                        Find-Element $confirm @{ ClassName = 'CCPushButton'; Name = 'Yes'; IsOffscreen = $false }
+                    }
+                    $invoke = Get-Pattern $yes ([System.Windows.Automation.InvokePattern]::Pattern)
+                    if ($invoke) {
+                        $invoke.Invoke()
+                        Driver-Log 'Confirmed Yes through InvokePattern'
+                    } else {
+                        Focus-Window ([IntPtr]$confirm.Current.NativeWindowHandle)
+                        $bounds = $yes.Current.BoundingRectangle
+                        if ($bounds.IsEmpty) { throw 'Confirm Save As Yes has no visible bounds' }
+                        $x = [int]($bounds.X + $bounds.Width / 2)
+                        $y = [int]($bounds.Y + $bounds.Height / 2)
+                        $activated = $false
+                        try {
+                            $activated = [LegacyUia]::TryDefaultAction($x, $y, $script:app.Id, 'CommandButton_6')
+                        } catch { Driver-Log "LegacyIAccessiblePattern unavailable: $_" }
+                        if ($activated) {
+                            Driver-Log 'Confirmed Yes through LegacyIAccessiblePattern'
+                        } else {
+                            [DesktopInput]::ClickWithSendInput($x, $y)
+                            Driver-Log 'Clicked Yes through SendInput'
+                        }
+                    }
                     Assert-Chosen @($file)
                     if ((Get-Content -LiteralPath $file -Raw).Trim() -cne 'fixture contents') {
                         throw "Existing file contents changed: $file"
