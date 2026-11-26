@@ -38,7 +38,11 @@ Before a person runs a feature by hand, the workflow **YARD desktop tours** (`.g
   - Actions → **YARD desktop tours** → *Run workflow*, with `features` (comma-separated slugs, default: the newest) and `record`.
   - `record` posts the results as a comment on each system's issue. It works only from `main`. It ticks nothing: a person ticks after looking at the evidence in the run's artifacts.
   - A push to a branch `runner-tests/**` runs the features listed in `features.txt`.
-- **A result row** is `PASS`, `FAIL`, or `BLOCKED`, the last with the reason the runner could not check it. A row that fails only on a known YARD defect says `Behaviour passed. FAIL: known YARD#n`.
+- **A result row** is `PASS`, `FAIL`, or `BLOCKED`, the last with the reason the runner could not check it.
+  - A case whose behaviour passed and whose only `yard.log` errors are **known YARD defects** is `PASS`, and its detail starts with `Behaviour passed. Known: YARD#n …`.
+  - The summary counts these rows as `PASS (known defects)`, and the run page shows one notice per known defect with its total count.
+  - The known defects are the ones YARD itself lists in `crates/yard_log/src/lifecycle_trace/known_errors.rs`, while it waits for an upstream fix.
+  - Failed behaviour, or any ERROR not in `scripts/diagnostics.json`, is `FAIL`.
 
 ### Adding a feature
 
