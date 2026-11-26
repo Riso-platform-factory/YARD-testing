@@ -1,6 +1,9 @@
 """Common trace assertions and report format for the desktop tour runners."""
 
 import argparse
+import csv
+from collections import defaultdict
+from functools import lru_cache
 import json
 import os
 from pathlib import Path
@@ -122,29 +125,131 @@ def ocr(args):
     print(f"{image.name} / {image.with_suffix('.txt').name}: OCR found {args.text}")
 
 
+def notification_box(args):
+    def tokens(text):
+        return re.findall(r"[\w]+", text.casefold())
+
+    def box(words):
+        left = min(int(word["left"]) for word in words)
+        top = min(int(word["top"]) for word in words)
+        right = max(int(word["left"]) + int(word["width"]) for word in words)
+        bottom = max(int(word["top"]) + int(word["height"]) for word in words)
+        return left, top, right, bottom
+
+    with open(args.tsv, encoding="utf-8-sig", newline="") as source:
+        groups = defaultdict(list)
+        for row in csv.DictReader(source, delimiter="\t"):
+            if row["level"] == "5" and row["text"].strip():
+                key = tuple(row[field] for field in ("page_num", "block_num", "par_num", "line_num"))
+                groups[key].append(row)
+    lines = list(groups.values())
+    observed = [" ".join(word["text"] for word in line) for line in lines]
+
+    def matches(text):
+        expected = tokens(text)
+        for line in lines:
+            normalized = [(token, word) for word in line for token in tokens(word["text"])]
+            for start in range(len(normalized) - len(expected) + 1):
+                window = normalized[start:start + len(expected)]
+                if [token for token, _ in window] == expected:
+                    yield box([word for _, word in window])
+
+    point = None
+    if list(matches("Notifications")):
+        for title in matches(args.title):
+            for body in matches(args.body):
+                if not (0 < body[1] - title[1] <= 65 and abs(body[0] - title[0]) <= 45):
+                    continue
+                if args.target == "expand":
+                    # The collapsed card's chevron is just past its timestamp.
+                    for line in lines:
+                        stamp = " ".join(word["text"] for word in line)
+                        timestamp = re.match(r"^\d{1,2}\s*:\s*\d{2}\s*[AP]M\b", stamp, re.I)
+                        if not timestamp:
+                            continue
+                        left, top, right, bottom = box(line[:len(timestamp[0].split())])
+                        if 0 < title[1] - top <= 60 and abs(left - title[0]) <= 30:
+                            point = (right + max(12, bottom - top + 4), (top + bottom) // 2)
+                            break
+                else:
+                    target = body if args.target == "body" else next(
+                        (candidate for candidate in matches(args.target)
+                         if 0 < candidate[1] - body[1] <= 140), None)
+                    if target:
+                        point = ((target[0] + target[2]) // 2, (target[1] + target[3]) // 2)
+                if point:
+                    break
+            if point:
+                break
+    print(json.dumps({"point": point, "observed": observed}))
+
+
 def add_result(name, status, detail, evidence=None):
     return {"case": name, "status": status, "detail": detail, "evidence": evidence or []}
 
 
-def read_case(name):
+def diagnostic_check(name, os_name):
+    directory = ROOT / name
+    logs = directory / "home/logs"
+    paths = [logs / filename for filename in ("yard.log.old", "yard.log")
+             if (logs / filename).is_file()]
+    errors, issue_count = [], 0
+    for path in paths:
+        for line in path.read_text(encoding="utf-8-sig", errors="replace").splitlines():
+            match = re.match(r"^\S+\s+ERROR\s+\[([^]]+)\]\s+(.*)$", line)
+            if not match:
+                continue
+            target, message = match.groups()
+            if (os_name == "linux" and name == "no-portal"
+                    and target == "yard_shell::dev::file_dialog"
+                    and message == "could not show file dialog: Couldn't open file picker due to missing xdg-desktop-portal implementation."):
+                continue
+            errors.append(f"{path.name}: {line}")
+            if (os_name == "windows" and "gpui/src/window.rs:" in target
+                    and "RefCell already borrowed" in message and "mutable App borrow" in message):
+                issue_count += 1
+    if not paths:
+        return ("No YARD diagnostic log available; YARD#1 not evaluated.", False)
+    issue = f"YARD#1: {issue_count} matching GPUI RefCell ERROR line(s)."
+    if not errors:
+        return ("No unexpected yard.log ERROR lines. " + issue, False)
+    excerpts = "\n".join(errors[:3])
+    return (f"{issue} {len(errors)} unexpected yard.log ERROR line(s). First entries:\n{excerpts}", True)
+
+
+@lru_cache(maxsize=None)
+def read_case(name, os_name):
     directory = ROOT / name
     try:
         status, detail = (directory / "result.txt").read_text(encoding="utf-8-sig").split("\n", 1)
     except (OSError, ValueError):
         status, detail = "BLOCKED", "No case result was written. See setup and build logs."
+    interaction_status = status.strip()
+    has_log = (directory / "home/logs/yard.log").is_file()
+    if name != "toast-probe" and ((directory / "result.txt").is_file() or has_log):
+        diagnostic, unexpected = diagnostic_check(name, os_name)
+        (directory / "diagnostic-check.txt").write_text(diagnostic + "\n", encoding="utf-8")
+        if unexpected or (status.strip() == "PASS" and not has_log):
+            status = "FAIL"
+            detail = diagnostic + "\nCase observation: " + detail.strip()
+        elif os_name == "windows":
+            detail = detail.strip() + " " + diagnostic
     evidence = sorted(
         f.relative_to(ROOT).as_posix() for f in directory.rglob("*")
         if f.is_file() and (f.name in {"checks.txt", "yard.log", "yard.log.old", "dbus.log",
                                      "lifecycle.jsonl", "stdout.log", "stderr.log", "portal.log",
-                                     "portal-interfaces.txt"}
+                                     "portal-interfaces.txt", "diagnostic-check.txt"}
                             or f.suffix in {".png", ".xml"} or f.name.endswith("-uia.csv")
+                            or f.name.endswith("-panel.tsv")
                             or (f.suffix == ".txt" and f.with_suffix(".png").is_file()))
     )
     if status.strip() == "BLOCKED" and detail.startswith("Toast preflight:"):
         evidence.append("toast-probe/checks.txt")
         if (ROOT / "toast-probe/probe-banner-center.png").is_file():
             evidence.append("toast-probe/probe-banner-center.png")
-    return add_result(name, status.strip(), detail.strip(), evidence)
+    result = add_result(name, status.strip(), detail.strip(), evidence)
+    result["interaction_status"] = interaction_status
+    return result
 
 
 def notification_expectation(name):
@@ -153,7 +258,7 @@ def notification_expectation(name):
     return tag, 1 if name == "actions-post" else count
 
 
-def trace_check(names, feature):
+def trace_check(names, feature, os_name):
     evidence, missing, blocked = [], [], []
     for name in names:
         path = ROOT / name / "home/logs/lifecycle.jsonl"
@@ -189,16 +294,16 @@ def trace_check(names, feature):
             key = (group["name"], line["level"], line["message"], data.get("action", ""))
             if key in found:
                 found[key].append(f"{start}/{number}")
-        case = read_case(name)
+        case = read_case(name, os_name)
         for key, lines in found.items():
             if lines:
                 evidence.append(f"{path.relative_to(ROOT).as_posix()} lines {', '.join(lines)}")
             if len(lines) != expected[key]:
                 detail = f"{name} {key[2]} {key[3]}: {len(lines)}/{expected[key]}"
-                if not path.is_file() or case["status"] == "BLOCKED":
+                if not path.is_file() or case["interaction_status"] == "BLOCKED":
                     evidence.extend(ref for ref in case["evidence"]
                                     if ref.startswith("toast-probe/") and ref not in evidence)
-                    if case["status"] == "BLOCKED" and case["detail"] not in blocked:
+                    if case["interaction_status"] == "BLOCKED" and case["detail"] not in blocked:
                         blocked.append(case["detail"])
                     blocked.append(detail)
                 else:
@@ -209,7 +314,7 @@ def trace_check(names, feature):
                       "Missing trace evidence: " + "; ".join(missing + blocked), evidence)
 
 
-def privacy():
+def privacy(os_name):
     logs, missing, leaks, covered, activation_coverage = [], [], [], [], []
     forbidden = {text for _, _, *messages in POSTS.values() for text in messages}
     for name in (*NOTIFICATIONS, *ACTIVATIONS):
@@ -217,7 +322,7 @@ def privacy():
         directory = ROOT / name / "home/logs"
         diagnostic = directory / "yard.log"
         if not diagnostic.is_file():
-            if not activation or read_case(name)["status"] != "BLOCKED":
+            if not activation or read_case(name, os_name)["interaction_status"] != "BLOCKED":
                 missing.append(f"{name} yard.log")
             continue
         for path in sorted(directory.glob("yard.log*")):
@@ -227,7 +332,7 @@ def privacy():
                 if any(text in line for text in forbidden):
                     leaks.append(f"{rel} line {number}")
         if name == "in-front":
-            if read_case(name)["status"] == "PASS":
+            if read_case(name, os_name)["interaction_status"] == "PASS":
                 covered.append(name)
             else:
                 missing.append(f"{name} suppression")
@@ -238,11 +343,11 @@ def privacy():
             and line is not None and line["message"] == "posted"
             for _, (_, group), line in trace_lines(directory / "lifecycle.jsonl")
         )
-        if posts >= count and (not activation or read_case(name)["status"] == "PASS"):
+        if posts >= count and (not activation or read_case(name, os_name)["interaction_status"] == "PASS"):
             covered.append(name)
             if activation:
                 activation_coverage.append(name)
-        elif not activation or read_case(name)["status"] == "PASS":
+        elif not activation or read_case(name, os_name)["interaction_status"] == "PASS":
             missing.append(f"{name} posted {posts}/{count}")
     coverage = "YARD_LOG=trace coverage: " + (", ".join(covered) or "none") + "."
     omitted = [name for name in ACTIVATIONS if name not in activation_coverage]
@@ -258,15 +363,15 @@ def privacy():
 def render(os_name):
     ROOT.mkdir(parents=True, exist_ok=True)
     files = (*FILES, "no-portal") if os_name == "linux" else FILES
-    probe = [read_case("toast-probe")] if os_name == "windows" else []
-    results = [read_case(n) for n in files]
-    results.append(trace_check(FILES, "file-dialog"))
+    probe = [read_case("toast-probe", os_name)] if os_name == "windows" else []
+    results = [read_case(n, os_name) for n in files]
+    results.append(trace_check(FILES, "file-dialog", os_name))
     results.extend(probe)
-    results.extend(read_case(n) for n in NOTIFICATIONS)
-    results.append(trace_check(NOTIFICATIONS[:-1], "notification"))
-    results.extend(read_case(n) for n in ACTIVATIONS)
-    results.append(trace_check(ACTIVATIONS, "notification-activation"))
-    results.append(privacy())
+    results.extend(read_case(n, os_name) for n in NOTIFICATIONS)
+    results.append(trace_check(NOTIFICATIONS[:-1], "notification", os_name))
+    results.extend(read_case(n, os_name) for n in ACTIVATIONS)
+    results.append(trace_check(ACTIVATIONS, "notification-activation", os_name))
+    results.append(privacy(os_name))
     image = "ubuntu-24.04" if os_name == "linux" else "windows-2025"
     commits = {key: os.environ[f"{key.upper()}_COMMIT"] for key in ("file", "notification")}
     run_url = "/".join((os.environ["GITHUB_SERVER_URL"], os.environ["GITHUB_REPOSITORY"],
@@ -330,6 +435,11 @@ recognize = commands.add_parser("ocr")
 recognize.add_argument("engine")
 recognize.add_argument("image")
 recognize.add_argument("text", nargs="+")
+locate = commands.add_parser("notification-box")
+locate.add_argument("tsv")
+locate.add_argument("title")
+locate.add_argument("body")
+locate.add_argument("target")
 report = commands.add_parser("render")
 report.add_argument("os", choices=["linux", "windows"])
 commands.add_parser("verify")
@@ -338,6 +448,8 @@ if arguments.command == "trace":
     check_trace(arguments)
 elif arguments.command == "ocr":
     ocr(arguments)
+elif arguments.command == "notification-box":
+    notification_box(arguments)
 elif arguments.command == "render":
     render(arguments.os)
 else:

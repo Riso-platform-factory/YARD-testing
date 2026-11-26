@@ -30,7 +30,7 @@ public static class DesktopInput {
     [DllImport("user32.dll", CharSet = CharSet.Unicode, SetLastError = true)]
     static extern IntPtr SendMessageTimeout(IntPtr window, uint message, UIntPtr wParam,
         IntPtr lParam, uint flags, uint timeout, out UIntPtr result);
-    [DllImport("user32.dll")] static extern bool SetCursorPos(int x, int y);
+    [DllImport("user32.dll")] public static extern bool SetCursorPos(int x, int y);
     [DllImport("user32.dll")] static extern void mouse_event(uint flags, uint x, uint y, uint data, UIntPtr extra);
     [DllImport("user32.dll", SetLastError = true)]
     static extern uint SendInput(uint count, Input[] input, int size);
@@ -331,7 +331,7 @@ function Find-YardButton($Window, [string]$Label, [switch]$AnyControlType) {
     } | Select-Object -First 1
 }
 
-function Click-Yard([string]$Label) {
+function Click-Yard([string]$Label, [switch]$Mouse) {
     $handle = $script:yardHandle
     Focus-Window $handle
     $button = $null
@@ -339,7 +339,7 @@ function Click-Yard([string]$Label) {
     do {
         try {
             $script:yardWindow = [System.Windows.Automation.AutomationElement]::FromHandle($handle)
-            $button = Find-YardButton $script:yardWindow $Label
+            $button = Find-YardButton $script:yardWindow $Label -AnyControlType:$Mouse
             if ($button) { break }
         } catch [System.Windows.Automation.ElementNotAvailableException] {
             # GPUI can rebuild its accessibility tree between queries.
@@ -348,8 +348,24 @@ function Click-Yard([string]$Label) {
         Start-Sleep -Milliseconds 150
     } while ($timer.Elapsed.TotalSeconds -lt 12)
     if ($button) {
-        Invoke-Element $button
-        Driver-Log "UI Automation invoked YARD button '$Label'"
+        if ($Mouse) {
+            $bounds = $button.Current.BoundingRectangle
+            if ($bounds.IsEmpty) { throw "Cannot send a mouse click to '$Label' without UIA bounds" }
+            $x = [int]($bounds.X + $bounds.Width / 2)
+            $y = [int]($bounds.Y + $bounds.Height / 2)
+            Focus-Window $handle
+            [DesktopInput]::ClickWithSendInput($x, $y)
+            Driver-Log "YARD button '$Label': SendInput mouse click at ($x, $y), from UIA bounds"
+        } else {
+            $invoke = Get-Pattern $button ([System.Windows.Automation.InvokePattern]::Pattern)
+            if ($invoke) {
+                $invoke.Invoke()
+                Driver-Log "UI Automation invoked YARD button '$Label'"
+            } else {
+                Click-Element $button
+                Driver-Log "YARD button '$Label': coordinate fallback because InvokePattern was unavailable"
+            }
+        }
         return
     }
 
@@ -362,6 +378,7 @@ function Click-Yard([string]$Label) {
         catch { Driver-Log "Could not dump YARD UIA tree: $_" }
     }
     Driver-Log "UIA did not expose the button '$Label' as a visible Button after 12 seconds (FindAll and RawView)."
+    if ($Mouse) { throw "Cannot compare mouse input for '$Label' without its UIA BoundingRectangle" }
     $uiaFallbacks.Add($Label)
 
     Focus-Window $handle
@@ -805,55 +822,26 @@ function Toast-Xml([string]$Name, [object[]]$Toasts) {
 
 function Wait-ToastHistory([string]$AppId, [string]$Title, [string]$Body, [string]$Name) {
     $timer = [Diagnostics.Stopwatch]::StartNew()
+    $samples = 0
+    $texts = @()
     do {
         $last = @(Toast-History $AppId)
+        $samples++
+        $texts = @()
         if ($last.Count -eq 1) {
             $xml = [xml]$last[0].Content.GetXml()
             $texts = @($xml.SelectNodes('//binding/text') | ForEach-Object { $_.InnerText })
             if ($texts -ccontains $Title -and $texts -ccontains $Body) {
+                Driver-Log "GetHistory matched '$Title' / '$Body' after $($timer.ElapsedMilliseconds) ms ($samples samples)"
                 return (Toast-Xml $Name $last)
             }
         }
         Start-Sleep -Milliseconds 100
     } while ($timer.Elapsed.TotalSeconds -lt 5)
     [void](Toast-Xml $Name $last)
-    throw "GetHistory expected one toast '$Title' / '$Body'; see $Name.xml ($($last.Count) toast(s))"
-}
-
-function Toast-View([string]$Title, [string]$Body) {
-    foreach ($shell in @(Get-Process ShellExperienceHost, ShellHost -ErrorAction SilentlyContinue)) {
-        foreach ($window in (Find-Elements $root $children @{ ProcessId = [int]$shell.Id })) {
-            $view = Find-Element $window @{ AutomationId = 'NormalToastView' }
-            if ($view) {
-                $names = @(Get-RawUiaDescendants $view | ForEach-Object { $_.Current.Name }) -join ' '
-                if ($names -like "*$Title*" -and $names -like "*$Body*") { return $view }
-            }
-        }
-    }
-}
-
-function Activate-Banner([string]$Title, [string]$Body, [string]$Sender, [string]$Action, [string]$Image) {
-    $view = Wait-Observation "interactive shell banner '$Title' / '$Body'" { Toast-View $Title $Body } 5
-    $senderNode = Find-Element $view @{ AutomationId = 'SenderName' }
-    if (-not $senderNode -or $senderNode.Current.Name -cne $Sender) {
-        throw "Toast sender expected '$Sender', observed '$($senderNode.Current.Name)'"
-    }
-    Capture $Image
-    if ($Action) {
-        $button = Find-Element $view @{ Name = $Action; ControlType = $buttonType }
-        if (-not $button) { throw "Toast '$Title' did not expose button '$Action'" }
-        Invoke-Element $button
-    } else {
-        $invoke = Get-Pattern $view ([System.Windows.Automation.InvokePattern]::Pattern)
-        if ($invoke) {
-            $invoke.Invoke()
-        } else {
-            $body = Find-Element $view @{ AutomationId = 'MessageText' }
-            if (-not $body) { throw "Toast '$Title' did not expose its message body" }
-            Click-Element $body
-        }
-    }
-    Driver-Log "Activated '$Title' toast from '$Sender' ($Image.png)"
+    $detail = "GetHistory expected one toast '$Title' / '$Body' after $($timer.ElapsedMilliseconds) ms ($samples samples); last snapshot $Name.xml has $($last.Count) toast(s), text: $($texts -join ' / ')"
+    Driver-Log $detail
+    throw $detail
 }
 
 function Shell-Windows {
@@ -902,17 +890,23 @@ function Write-ShellTrees([string]$Image) {
     }
 }
 
-function Read-CenterScreen([string]$Image) {
+function Capture-CenterPanel([string]$Image) {
     Capture $Image
     $path = Join-Path $caseDir "$Image.png"
-    $textPath = Join-Path $caseDir "$Image.txt"
     $bitmap = [Drawing.Bitmap]::new($path)
     try {
+        $left = [Math]::Max(0, $bitmap.Width - 420)
         $panel = $bitmap.Clone([Drawing.Rectangle]::new(
-            [Math]::Max(0, $bitmap.Width - 420), 0, [Math]::Min(420, $bitmap.Width), $bitmap.Height),
+            $left, 0, [Math]::Min(420, $bitmap.Width), $bitmap.Height),
             [Drawing.Imaging.PixelFormat]::Format24bppRgb)
         try { $panel.Save((Join-Path $caseDir "$Image-panel.png")) } finally { $panel.Dispose() }
     } finally { $bitmap.Dispose() }
+    return $left
+}
+
+function Read-CenterScreen([string]$Image) {
+    [void](Capture-CenterPanel $Image)
+    $textPath = Join-Path $caseDir "$Image.txt"
     $ErrorActionPreference = 'Continue'
     $ocr = & $tesseract (Join-Path $caseDir "$Image-panel.png") stdout --psm 11 2>$null
     if ($LASTEXITCODE -ne 0) { throw "Notification Center OCR failed for $Image.png" }
@@ -977,62 +971,80 @@ function Disable-DoNotDisturb([string]$Image) {
     } finally { [System.Windows.Forms.SendKeys]::SendWait('{ESC}') }
 }
 
-function Activate-Toast([string]$Title, [string]$Body, [string]$Sender, [string]$Action, [string]$Image) {
-    try {
-        Activate-Banner $Title $Body $Sender $Action $Image
-        return
-    } catch {
-        $bannerReason = $_.Exception.Message
-        Driver-Log "Banner unavailable: $bannerReason"
+function Read-CenterPoint([string]$Image, [string]$Title, [string]$Body, [string]$Target) {
+    $left = Capture-CenterPanel $Image
+    $tsv = Join-Path $caseDir "$Image-panel.tsv"
+    $ErrorActionPreference = 'Continue'
+    $rows = & $tesseract (Join-Path $caseDir "$Image-panel.png") stdout --psm 11 tsv 2>$null
+    if ($LASTEXITCODE -ne 0) { throw "Tesseract TSV failed for $Image-panel.png" }
+    Set-Content -LiteralPath $tsv -Value $rows -Encoding UTF8
+    $json = & python $report notification-box $tsv $Title $Body $Target
+    if ($LASTEXITCODE -ne 0) { throw "Could not read notification bounding boxes from $Image-panel.tsv" }
+    $reading = $json | ConvertFrom-Json
+    $point = $null
+    if ($reading.point) {
+        $screen = [System.Windows.Forms.SystemInformation]::VirtualScreen
+        $x = $screen.Left + $left + $reading.point[0]
+        $y = $screen.Top + $reading.point[1]
+        if ($screen.Contains([int]$x, [int]$y)) { $point = [Drawing.Point]::new([int]$x, [int]$y) }
     }
+    [pscustomobject]@{ Point = $point; Observed = ($reading.observed -join ' | ') }
+}
+
+function Click-CenterPoint($Point, [string]$Target, [string]$Image) {
+    Driver-Log "Notification Center SendInput '$Target' at ($($Point.X), $($Point.Y)); see $Image.png and $Image-panel.tsv"
+    [DesktopInput]::ClickWithSendInput($Point.X, $Point.Y)
+}
+
+function Activate-Toast([string]$Title, [string]$Body, [string]$Sender, [string]$Action, [string]$Image) {
+    $observations = [System.Collections.Generic.List[string]]::new()
     try {
-        Driver-Log 'Opening Notification Center with Win+N'
+        Driver-Log "Opening Notification Center with Win+N for '$Title' from '$Sender'"
         [DesktopInput]::OpenNotificationCenter()
-        $item = Wait-Observation "visible Notification Center entry '$Title' / '$Body'" { Center-Item $Title $Body } 5
-        Capture "$Image-center"
-        if ($Action) {
-            $walker = [System.Windows.Automation.TreeWalker]::RawViewWalker
-            $parent = $item
-            $button = $null
-            for ($depth = 0; $parent -and $depth -lt 5; $depth++) {
-                if ($parent.Current.ControlType -eq [System.Windows.Automation.ControlType]::Window) { break }
-                $button = Get-RawUiaDescendants $parent | Where-Object {
-                    $_.Current.Name -eq $Action -and -not $_.Current.IsOffscreen
-                } | Select-Object -First 1
-                if ($button) { break }
-                $expand = Get-Pattern $parent ([System.Windows.Automation.ExpandCollapsePattern]::Pattern)
-                if ($expand -and $expand.Current.ExpandCollapseState -eq [System.Windows.Automation.ExpandCollapseState]::Collapsed) {
-                    $expand.Expand()
-                    $button = Wait-Observation "expanded Notification Center action '$Action'" {
-                        Get-RawUiaDescendants $parent | Where-Object {
-                            $_.Current.Name -eq $Action -and -not $_.Current.IsOffscreen
-                        } | Select-Object -First 1
-                    } 3
-                    break
-                }
-                $parent = $walker.GetParent($parent)
-            }
-            if (-not $button) { throw "No visible '$Action' button for '$Title' in Notification Center" }
-            Invoke-Element $button
-        } else {
-            Invoke-Element $item
+        $timer = [Diagnostics.Stopwatch]::StartNew()
+        do {
+            $reading = Read-CenterPoint "$Image-center" $Title $Body 'body'
+            if ($reading.Point) { break }
+            Start-Sleep -Milliseconds 150
+        } while ($timer.Elapsed.TotalSeconds -lt 5)
+        $observations.Add("center: $($reading.Observed)")
+        if (-not $reading.Point) { throw "No OCR bounding box for toast '$Title' / '$Body'" }
+
+        if (-not $Action) {
+            Click-CenterPoint $reading.Point 'body' "$Image-center"
+            return
         }
-        Driver-Log "Activated '$Title' from Notification Center ($Image-center.png)"
+
+        [void][DesktopInput]::SetCursorPos($reading.Point.X, $reading.Point.Y)
+        Driver-Log "Hovered '$Title' body at ($($reading.Point.X), $($reading.Point.Y))"
+        Start-Sleep -Milliseconds 300
+        $reading = Read-CenterPoint "$Image-hover" $Title $Body $Action
+        $observations.Add("hover: $($reading.Observed)")
+        if ($reading.Point) {
+            Click-CenterPoint $reading.Point $Action "$Image-hover"
+            return
+        }
+
+        $expand = Read-CenterPoint "$Image-collapse" $Title $Body 'expand'
+        $observations.Add("before expand: $($expand.Observed)")
+        if (-not $expand.Point) { throw "No OCR anchor for the '$Title' toast expansion control" }
+        Click-CenterPoint $expand.Point 'expand' "$Image-collapse"
+        $timer.Restart()
+        do {
+            $reading = Read-CenterPoint "$Image-expanded" $Title $Body $Action
+            if ($reading.Point) { break }
+            Start-Sleep -Milliseconds 150
+        } while ($timer.Elapsed.TotalSeconds -lt 3)
+        $observations.Add("expanded: $($reading.Observed)")
+        if (-not $reading.Point) { throw "No OCR bounding box for action '$Action' on '$Title'" }
+        Click-CenterPoint $reading.Point $Action "$Image-expanded"
     } catch {
         $reason = $_.Exception.Message
-        $observed = 'Notification Center screenshot OCR unavailable'
-        try {
-            $ocr = Read-CenterScreen "$Image-center"
-            Driver-Log "Desktop after Win+N ($Image-center.png): $ocr"
-            $titleSeen = $ocr -like "*$Title*"
-            $bodySeen = $ocr -like "*$Body*"
-            $dndSeen = $ocr -match 'do\s*not\s*disturb\s*is\s*on'
-            $observed = "Win+N OCR matched title=$titleSeen, body=$bodySeen, 'Do not disturb is on'=$dndSeen ($Image-center.png)"
-        } catch { Driver-Log "Notification Center screenshot failed: $_" }
         try { Write-ShellTrees "$Image-center" } catch { Driver-Log "Shell UIA discovery failed: $_" }
         try { [System.Windows.Forms.SendKeys]::SendWait('{ESC}') }
         catch { Driver-Log "Notification Center close failed: $_" }
-        throw [ToastSurfaceUnavailableException]::new("Banner: $bannerReason. Notification Center: $reason. Screenshot OCR: $observed")
+        $seen = if ($observations.Count) { $observations -join '; ' } else { 'no OCR observation available' }
+        throw [ToastSurfaceUnavailableException]::new("Notification Center: $reason. OCR saw: $seen")
     }
 }
 
@@ -1110,9 +1122,9 @@ function Assert-ToastRegistration {
     Driver-Log "AppUserModelId $yardId registered as yard after posting"
 }
 
-function Post-Toast([string]$Label, [string]$Tag, [int]$Count, [string]$Title, [string]$Body) {
+function Post-Toast([string]$Label, [string]$Tag, [int]$Count, [string]$Title, [string]$Body, [switch]$Mouse) {
     Disable-DoNotDisturb "post-$Count-dnd"
-    Click-Yard $Label
+    Click-Yard $Label -Mouse:$Mouse
     $actionCount = if ($Tag -eq 'message') { 2 } else { 0 }
     Notify-Trace --field "tag=$Tag" --field kind=show --message posted --event-field "title=$Title" --event-field "actions=$actionCount" --minimum $Count
     $history = Wait-ToastHistory $yardId $Title $Body "post-$Count"
@@ -1160,7 +1172,7 @@ function Notification-Case([string]$Name) {
     }
     switch ($Name) {
         { $_ -in 'simple-post', 'simple-activation' } {
-            [void](Post-Toast Post hello 1 Hello 'From the notification tour')
+            [void](Post-Toast Post hello 1 Hello 'From the notification tour' -Mouse:($Name -eq 'simple-post'))
             if ($Name -eq 'simple-activation') {
                 Activate-Toast Hello 'From the notification tour' yard '' toast
                 Check-Response hello ''
@@ -1182,7 +1194,7 @@ function Notification-Case([string]$Name) {
         'replace' {
             $firstTag = $null
             foreach ($i in 1..3) {
-                $xml = Post-Toast 'Post count' counter $i Counter "Count $i"
+                $xml = Post-Toast 'Post count' counter $i Counter "Count $i" -Mouse
                 $tag = $xml.SelectSingleNode('/history/entry').GetAttribute('tag')
                 if (-not $tag -or ($firstTag -and $tag -cne $firstTag)) {
                     throw "Expected the tag '$firstTag' to persist across posts, found '$tag' in post-$i.xml"
