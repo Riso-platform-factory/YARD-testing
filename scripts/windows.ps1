@@ -942,16 +942,17 @@ function Center-DndPoint([string]$Image, [int]$HeaderY) {
     } finally { $bitmap.Dispose() }
 }
 
-function Disable-DoNotDisturb([string]$Image) {
-    $enabled = 'do\s*not\s*disturb\s*is\s*on|banners\s*for\s*priority\s*notifications'
+$dndEnabled = 'do\s*not\s*disturb\s*is\s*on|banners\s*for\s*priority\s*notifications'
+
+function Disable-DoNotDisturb([string]$Image, [switch]$CenterOpen) {
     $panelMarker = 'do\s*not\s*disturb|notification\s*settings|clear\s*all|no\s*new\s*notifications'
-    [DesktopInput]::OpenNotificationCenter()
+    if (-not $CenterOpen) { [DesktopInput]::OpenNotificationCenter() }
     try {
         $before = Wait-Observation 'Notification Center header before posting' {
             $observed = Read-CenterScreen "$Image-before"
             if ($observed -match '\bNotifications\b' -and $observed -match $panelMarker) { $observed }
         } 4
-        if ($before -match $enabled) {
+        if ($before -match $dndEnabled) {
             $dnd = Center-Item 'Do not disturb' ''
             $toggle = if ($dnd) { Get-Pattern $dnd ([System.Windows.Automation.TogglePattern]::Pattern) }
             if ($toggle -and $toggle.Current.ToggleState -eq [System.Windows.Automation.ToggleState]::On) {
@@ -964,16 +965,18 @@ function Disable-DoNotDisturb([string]$Image) {
                 Driver-Log "Do not disturb toggle click at ($($point.X), $($point.Y)), anchored to heading at Y=$($header.Point.Y)"
                 [DesktopInput]::ClickWithSendInput($point.X, $point.Y)
             }
+            Driver-Log 'Do not disturb toggle applied in this case.'
         }
         $after = Wait-Observation 'Notification Center open with Do not disturb off' {
             $observed = Read-CenterScreen "$Image-off"
-            if ($observed -match '\bNotifications\b' -and $observed -match $panelMarker -and $observed -notmatch $enabled) { $observed }
+            if ($observed -match '\bNotifications\b' -and $observed -match $panelMarker -and $observed -notmatch $dndEnabled) { $observed }
         } 4
         Driver-Log "Do not disturb verified off by Notification Center OCR ($Image-off.png): $after"
     } catch {
         $reason = $_.Exception.Message
         Driver-Log "Could not verify Do not disturb off before posting ($Image): $reason"
         try { Write-ShellTrees "$Image-diagnostic" } catch { Driver-Log "Shell UIA discovery failed: $_" }
+        throw "Could not verify Do not disturb off ($Image): $reason"
     } finally { [System.Windows.Forms.SendKeys]::SendWait('{ESC}') }
 }
 
@@ -1008,8 +1011,18 @@ function Activate-Toast([string]$Title, [string]$Body, [string]$Sender, [string]
         Driver-Log "Opening Notification Center with Win+N for '$Title' from '$Sender'"
         [DesktopInput]::OpenNotificationCenter()
         $timer = [Diagnostics.Stopwatch]::StartNew()
+        $recheckedDnd = $false
         do {
             $reading = Read-CenterPoint "$Image-center" $Title $Body 'body'
+            if (-not $recheckedDnd -and $Sender -eq 'yard' -and $reading.Observed.Replace(' | ', ' ') -match $dndEnabled) {
+                $recheckedDnd = $true
+                Driver-Log "Do not disturb returned in $Image-center.png; rechecking platform readiness."
+                Disable-DoNotDisturb "$Image-dnd-returned" -CenterOpen
+                Test-ToastPlatform "$Image-recovery-history"
+                [DesktopInput]::OpenNotificationCenter()
+                $timer.Restart()
+                continue
+            }
             if ($reading.Point) { break }
             Start-Sleep -Milliseconds 150
         } while ($timer.Elapsed.TotalSeconds -lt 5)
@@ -1103,6 +1116,47 @@ function Activate-Toast([string]$Title, [string]$Body, [string]$Sender, [string]
     }
 }
 
+$probeId = 'vn.risotech.yard.runner.probe'
+$probeTitle = 'YARD runner probe'
+$probeBody = 'Activation test'
+
+function New-ProbeToast {
+    $xml = [Windows.Data.Xml.Dom.XmlDocument]::new()
+    $xml.LoadXml("<toast><visual><binding template='ToastGeneric'><text>$probeTitle</text><text>$probeBody</text></binding></visual></toast>")
+    $toast = [Windows.UI.Notifications.ToastNotification]::new($xml)
+    $toast.Tag = 'platform-probe'
+    return $toast
+}
+
+function Show-ProbeToast($Notifier, $Toast, [string]$HistoryName) {
+    for ($attempt = 1; $attempt -le 3; $attempt++) {
+        try {
+            $Notifier.Show($Toast)
+            [void](Wait-ToastHistory $probeId $probeTitle $probeBody $HistoryName)
+            Driver-Log "Notification platform confirmed by probe history on attempt $attempt."
+            return
+        } catch {
+            Driver-Log "Probe delivery attempt $attempt failed: $($_.Exception.Message)"
+            if ($attempt -eq 3) { throw }
+            Start-Sleep -Seconds 1
+        }
+    }
+}
+
+function Test-ToastPlatform([string]$HistoryName) {
+    $key = "HKCU:\Software\Classes\AppUserModelId\$probeId"
+    try {
+        [void](New-Item $key -Force)
+        [void](New-ItemProperty $key -Name DisplayName -Value 'YARD probe' -PropertyType String -Force)
+        $notifier = [Windows.UI.Notifications.ToastNotificationManager]::CreateToastNotifier($probeId)
+        Show-ProbeToast $notifier (New-ProbeToast) $HistoryName
+    } finally {
+        try { [Windows.UI.Notifications.ToastNotificationManager]::History.Clear($probeId) }
+        catch { Driver-Log "Probe history cleanup failed: $_" }
+        Remove-Item $key -Force -ErrorAction SilentlyContinue
+    }
+}
+
 function Toast-Probe {
     [Windows.UI.Notifications.ToastNotificationManager, Windows.UI.Notifications, ContentType=WindowsRuntime] | Out-Null
     [Windows.UI.Notifications.ToastNotification, Windows.UI.Notifications, ContentType=WindowsRuntime] | Out-Null
@@ -1116,7 +1170,6 @@ function Toast-Probe {
                        'HKLM:\Software\Policies\Microsoft\Windows\CurrentVersion\PushNotifications')) {
         if (Test-Path $key) { Driver-Log (Get-ItemProperty $key | Out-String) }
     }
-    $probeId = 'vn.risotech.yard.runner.probe'
     $key = "HKCU:\Software\Classes\AppUserModelId\$probeId"
     $activation = $null
     $stage = 'check the runner toast preference'
@@ -1137,9 +1190,7 @@ function Toast-Probe {
         if ($hr -ne 0) { [Runtime.InteropServices.Marshal]::ThrowExceptionForHR($hr) }
         $stage = 'create probe toast and subscribe to Activated'
         Driver-Log "Toast probe: $stage"
-        $xml = [Windows.Data.Xml.Dom.XmlDocument]::new()
-        $xml.LoadXml('<toast><visual><binding template="ToastGeneric"><text>YARD runner probe</text><text>Activation test</text></binding></visual></toast>')
-        $toast = [Windows.UI.Notifications.ToastNotification]::new($xml)
+        $toast = New-ProbeToast
         $activation = [ToastActivation]::new([Windows.UI.Notifications.ToastNotification], $toast)
         $stage = 'create toast notifier'
         Driver-Log "Toast probe: $stage"
@@ -1147,13 +1198,13 @@ function Toast-Probe {
         if ($null -eq $notifier) { throw 'CreateToastNotifier returned null' }
         # PowerShell 5.1 returned null for Setting on the first hosted image.
         # The delivery, history and activation checks below test the capability directly.
-        $stage = 'show toast'
+        $stage = 'verify Do not disturb off'
         Driver-Log "Toast probe: $stage"
         Disable-DoNotDisturb 'probe-dnd'
-        $notifier.Show($toast)
-        $stage = 'read the probe toast in GetHistory'
+        $stage = 'confirm notification platform with probe toast history'
         Driver-Log "Toast probe: $stage"
-        [void](Wait-ToastHistory $probeId 'YARD runner probe' 'Activation test' probe-history)
+        Show-ProbeToast $notifier $toast probe-history
+        $script:notificationPlatformReady = $true
         $stage = 'find and activate the probe toast'
         Driver-Log "Toast probe: $stage"
         Activate-Toast 'YARD runner probe' 'Activation test' 'YARD probe' '' probe-banner
@@ -1178,7 +1229,6 @@ function Assert-ToastRegistration {
 }
 
 function Post-Toast([string]$Label, [string]$Tag, [int]$Count, [string]$Title, [string]$Body, [switch]$Mouse) {
-    Disable-DoNotDisturb "post-$Count-dnd"
     Click-Yard $Label -Mouse:$Mouse
     if ($Mouse) {
         try { Trace button-click --field id=post --minimum $Count --timeout 2 }
@@ -1282,7 +1332,6 @@ function Notification-Case([string]$Name) {
             }
         }
         'away' {
-            Disable-DoNotDisturb 'away-dnd'
             $otherHandle = Start-AwayWindow
             Focus-Window ([IntPtr]$script:yardWindow.Current.NativeWindowHandle)
             Click-Yard 'Post in five seconds'
@@ -1404,10 +1453,13 @@ if (Build-Feature file $env:FILE_COMMIT $fileCases) {
     foreach ($case in $fileCases) { [void](Run-Case $case { File-Case $case }) }
 }
 
-[void](Run-Case toast-probe { Toast-Probe } BLOCKED)
 if (Build-Feature notification $env:NOTIFICATION_COMMIT ($notificationCases + $activationCases)) {
-    foreach ($case in $notificationCases) { [void](Run-Case $case { Notification-Case $case }) }
-    foreach ($case in $activationCases) { [void](Run-Case $case { Notification-Case $case }) }
+    $script:notificationPlatformReady = $false
+    $probeIssue = Run-Case toast-probe { Toast-Probe } BLOCKED
+    foreach ($case in ($notificationCases + $activationCases)) {
+        if ($script:notificationPlatformReady) { [void](Run-Case $case { Notification-Case $case }) }
+        else { Write-Result (Join-Path $results $case) BLOCKED "Toast preflight: $probeIssue" }
+    }
     try { Clear-ToastHistory } catch { Write-Warning "Toast history cleanup failed: $_" }
 }
 exit 0

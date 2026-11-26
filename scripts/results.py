@@ -202,12 +202,19 @@ def add_result(name, status, detail, evidence=None):
 
 
 def diagnostic_check(name, os_name):
-    logs = ROOT / name / "home/logs"
+    directory = ROOT / name
+    logs = directory / "home/logs"
     paths = [logs / filename for filename in ("yard.log.old", "yard.log")
              if (logs / filename).is_file()]
     unexpected = []
     known = {"YARD#1": 0, "YARD#2": 0}
     environment = 0
+    platform_restarts = 0
+    checks = directory / "checks.txt"
+    events = checks.read_text(encoding="utf-8-sig", errors="replace") if checks.is_file() else ""
+    # Also recognize the earlier harness's recorded click and verified off state.
+    toggled_dnd = ("Do not disturb toggle applied in this case." in events
+                   or ("Do not disturb toggle click at " in events and "Do not disturb verified off" in events))
     post_seen = False
     closing = False
     post_messages = Counter()
@@ -217,11 +224,17 @@ def diagnostic_check(name, os_name):
             post_seen = True
         if group["name"] in {"window-close", "app-shutdown"}:
             closing = True
-        if line and line["level"] == "ERROR" and line["target"] == "gpui::window":
+        if line and line["level"] == "ERROR":
             message = line["message"]
-            if post_seen and "RefCell already borrowed" in message and "mutable App borrow" in message:
+            target = line["target"]
+            if (post_seen and target == "gpui::window"
+                    and "RefCell already borrowed" in message and "mutable App borrow" in message):
                 post_messages[message] += 1
-            if closing and re.fullmatch(r"handling active status change for window .+: window not found", message):
+            if closing and (
+                (target == "gpui::window"
+                 and re.fullmatch(r"handling active status change for window .+: window not found", message))
+                or (target == "gpui_windows::platform" and message == "Invalid window handle. (0x80070578)")
+            ):
                 close_messages[message] += 1
 
     for path in paths:
@@ -238,31 +251,42 @@ def diagnostic_check(name, os_name):
                     and message == "Found no xinput mouse pointers."):
                 environment += 1
                 continue
-            if os_name == "windows" and "gpui/src/window.rs:" in target:
-                if post_messages[message]:
+            if os_name == "windows":
+                if ("gpui_windows/src/platform.rs:" in target and toggled_dnd
+                        and message == "The notification platform is unavailable. (0x803E0105)"):
+                    platform_restarts += 1
+                    continue
+                if "gpui/src/window.rs:" in target and post_messages[message]:
                     post_messages[message] -= 1
                     known["YARD#1"] += 1
                     continue
-                if close_messages[message]:
+                close_source = (target.endswith("gpui_windows/src/platform.rs:480")
+                                if message == "Invalid window handle. (0x80070578)"
+                                else "gpui/src/window.rs:" in target)
+                if close_source and close_messages[message]:
                     close_messages[message] -= 1
                     known["YARD#2"] += 1
                     continue
             unexpected.append(f"{path.name}: {line}")
     parts = []
+    if platform_restarts:
+        parts.append(f"BLOCKED: runner notification platform unavailable (0x803E0105) after a Do not disturb toggle "
+                     f"in this case ({platform_restarts} ERROR line(s)).")
     for issue, context in (("YARD#1", "during posting"), ("YARD#2", "at close")):
         if known[issue]:
             count = known[issue]
-            parts.append(f"FAIL: known {issue} ({count} {'line' if count == 1 else 'lines'} {context}).")
+            prefix = "Also observed known" if platform_restarts else "FAIL: known"
+            parts.append(f"{prefix} {issue} ({count} {'line' if count == 1 else 'lines'} {context}).")
     if unexpected:
         parts.append(f"FAIL: {len(unexpected)} unexpected yard.log ERROR line(s). First entries:\n"
                      + "\n".join(unexpected[:3]))
     if not paths:
         parts.append("No YARD diagnostic log available.")
-    elif not any(known.values()) and not unexpected:
+    elif not any(known.values()) and not unexpected and not platform_restarts:
         parts.append("No failing yard.log ERROR lines.")
     if paths and os_name == "windows":
         parts.append(f"YARD#1: {known['YARD#1']} matching GPUI RefCell ERROR line(s).")
-    return " ".join(parts), bool(any(known.values()) or unexpected), environment
+    return " ".join(parts), bool(any(known.values()) or unexpected), environment, platform_restarts
 
 
 @lru_cache(maxsize=None)
@@ -274,12 +298,13 @@ def read_case(name, os_name):
         status, detail = "BLOCKED", "No case result was written. See setup and build logs."
     interaction_status = status.strip()
     environment = 0
+    platform_restarts = 0
     has_log = (directory / "home/logs/yard.log").is_file()
     if name != "toast-probe" and ((directory / "result.txt").is_file() or has_log):
-        diagnostic, diagnostic_failed, environment = diagnostic_check(name, os_name)
+        diagnostic, diagnostic_failed, environment, platform_restarts = diagnostic_check(name, os_name)
         (directory / "diagnostic-check.txt").write_text(diagnostic + "\n", encoding="utf-8")
-        if diagnostic_failed or (status.strip() == "PASS" and not has_log):
-            status = "FAIL"
+        if platform_restarts or diagnostic_failed or (status.strip() == "PASS" and not has_log):
+            status = "BLOCKED" if platform_restarts else "FAIL"
             verdict = {"PASS": "passed", "FAIL": "failed", "BLOCKED": "blocked"}[interaction_status]
             detail = f"Behaviour {verdict}. {diagnostic}\nCase observation: {detail.strip()}"
         elif os_name == "windows":
@@ -300,6 +325,7 @@ def read_case(name, os_name):
     result = add_result(name, status.strip(), detail.strip(), evidence)
     result["interaction_status"] = interaction_status
     result["environment_error_count"] = environment
+    result["platform_restart_count"] = platform_restarts
     return result
 
 
@@ -351,10 +377,10 @@ def trace_check(names, feature, os_name):
                 evidence.append(f"{path.relative_to(ROOT).as_posix()} lines {', '.join(lines)}")
             if len(lines) != expected[key]:
                 detail = f"{name} {key[2]} {key[3]}: {len(lines)}/{expected[key]}"
-                if not path.is_file() or case["interaction_status"] == "BLOCKED":
+                if not path.is_file() or case["interaction_status"] == "BLOCKED" or case["platform_restart_count"]:
                     evidence.extend(ref for ref in case["evidence"]
                                     if ref.startswith("toast-probe/") and ref not in evidence)
-                    if case["interaction_status"] == "BLOCKED" and case["detail"] not in blocked:
+                    if case["status"] == "BLOCKED" and case["detail"] not in blocked:
                         blocked.append(case["detail"])
                     blocked.append(detail)
                 else:
@@ -433,6 +459,7 @@ def render(os_name):
     harness_ref = os.getenv("GITHUB_REF", "unavailable")
     harness_sha = os.getenv("GITHUB_SHA", "unavailable")
     environment_count = sum(result.get("environment_error_count", 0) for result in results)
+    platform_restart_count = sum(result.get("platform_restart_count", 0) for result in results)
     blocked_count = sum(result["status"] == "BLOCKED" for result in results)
     (ROOT / "results.json").write_text(json.dumps({
         "os": os_name, "runner_image": image, "image_version": os.getenv("ImageVersion"),
@@ -440,6 +467,7 @@ def render(os_name):
         "setup_evidence": setup_evidence,
         "harness_ref": harness_ref, "harness_sha": harness_sha, "blocked_count": blocked_count,
         "environment_error_count": environment_count,
+        "platform_restart_count": platform_restart_count,
     }, indent=2) + "\n", encoding="utf-8")
     version = os.getenv("ImageVersion") or "unavailable"
     lines = [
@@ -455,6 +483,11 @@ def render(os_name):
         lines.extend([
             f"**Environment** — {environment_count} `Found no xinput mouse pointers` line(s). "
             "The dummy X server has no pointer device.", "",
+        ])
+    if platform_restart_count:
+        lines.extend([
+            f"**Environment** — {platform_restart_count} notification-platform 0x803E0105 ERROR line(s) "
+            "in cases that applied a Do not disturb toggle.", "",
         ])
     lines.extend(["| Case | Result | Observation and evidence |", "| --- | --- | --- |"])
     for result in results:
