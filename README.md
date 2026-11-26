@@ -23,6 +23,31 @@ YARD's workflow (`AGENTS.md`, step 6 of "The steps of one piece of work") adds e
 
 A change that a person does not need to see, because YARD's runner checks already build and test it on every system, gets no issue.
 
+## Automated runs on GitHub's runners
+
+Before a person runs a feature by hand, the workflow **YARD desktop tours** (`.github/workflows/runner-tests.yml`) runs its cases on `ubuntu-24.04` and `windows-2025`. It drives the real dialogs and notifications, and judges each case on YARD's lifecycle trace together with what the system shows: D-Bus and dunst, the portal, toast history, screenshots and OCR. A person still confirms on a real desktop. The runner is X11 with dunst and the GTK portal on Linux, and Windows Server rather than Windows 11.
+
+- **Frame** (`scripts/`): the desktop setup, building YARD at a commit, starting and stopping it, clicking its buttons (AT-SPI, UI Automation, mouse), driving dialogs and notifications, the trace and `yard.log` checks, and the report.
+  - `scripts/diagnostics.json` lists the `yard.log` errors that are known YARD defects (each with its YARD issue) and the ones that come from the runner's environment.
+  - Any other ERROR fails the case.
+- **Features** (`features/<slug>/`):
+  - `feature.json`: the YARD commit where the test extension is under review, its variable, its cases, and the issue number per system;
+  - `linux.sh` and `windows.ps1`: the cases, using the frame;
+  - `report.py`: the feature's summary rows.
+- **Running:**
+  - Actions → **YARD desktop tours** → *Run workflow*, with `features` (comma-separated slugs, default: the newest) and `record`.
+  - `record` posts the results as a comment on each system's issue. It works only from `main`. It ticks nothing: a person ticks after looking at the evidence in the run's artifacts.
+  - A push to a branch `runner-tests/**` runs the features listed in `features.txt`.
+- **A result row** is `PASS`, `FAIL`, or `BLOCKED`, the last with the reason the runner could not check it. A row that fails only on a known YARD defect says `Behaviour passed. FAIL: known YARD#n`.
+
+### Adding a feature
+
+1. Copy `features/_template/` to `features/<slug>/`. Fill in `feature.json` (commit, variable, cases, issue numbers), and write each case in `linux.sh` and `windows.ps1` with the frame's helpers. See `features/os-notifications/` and `features/file-dialogs/`.
+2. Open the system issues from the template **Hand test of a feature**, as above.
+3. Put the slug in `features.txt` on a `runner-tests/<slug>` branch and push it. Fix the cases until the results are true, not until they pass, then merge into `main`.
+4. Run the workflow on `main` with `features=<slug>` and `record` to post the results to the issues.
+5. A new known defect gets a YARD issue and an entry in `scripts/diagnostics.json`.
+
 ## How to run a feature's cases
 
 A feature's test extension is part of the application only while its part is under review. So run each tour from the commit where it was under review. The part's code at that commit is byte for byte the code now in production.
