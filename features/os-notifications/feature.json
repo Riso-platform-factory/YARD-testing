@@ -1,0 +1,37 @@
+{
+  "commit": "28800b35754e90b875f5acfa3eb2ae85c5f5dc7e",
+  "tour": "NOTIFICATION_TOUR",
+  "lifecycle": "notification_tour",
+  "build_log": "notification",
+  "label": "notifications",
+  "issues": {
+    "linux": 1,
+    "windows": 2
+  },
+  "cases": {
+    "linux": [
+      "simple-post",
+      "simple-activation",
+      "actions-post",
+      "actions-activation",
+      "replace",
+      "dismiss",
+      "away",
+      "in-front"
+    ],
+    "windows": [
+      "simple-post",
+      "actions-post",
+      "replace",
+      "dismiss",
+      "away",
+      "in-front",
+      "simple-activation",
+      "actions-activation"
+    ]
+  },
+  "preflight": {
+    "windows": "toast-probe"
+  },
+  "report_note": "Issue cases simple and actions each have a post row and an activation row."
+}

@@ -1,34 +1,20 @@
-"""Common trace assertions and report format for the desktop tour runners."""
-
 import argparse
 import csv
 from collections import Counter, defaultdict
 from functools import lru_cache
+import importlib.util
 import json
 import os
 from pathlib import Path
 import re
 import subprocess
+import sys
 import time
 
+from features import REPO, selected_features
+
 ROOT = Path(os.environ["RESULTS"])
-FILES = ("open", "open-many", "folders", "mixed", "save", "overwrite", "cancel")
-NOTIFICATIONS = ("simple-post", "actions-post", "replace", "dismiss", "away", "in-front")
-ACTIVATIONS = ("simple-activation", "actions-activation")
-POSTS = {
-    "simple": ("hello", 1, "Hello", "From the notification tour"),
-    "actions": ("message", 3, "New message", "Reply, or mark it read"),
-    "replace": ("counter", 3, "Counter", "Count 1", "Count 2", "Count 3"),
-    "dismiss": ("dismissable", 1, "Dismissable", "Dismiss me from the tour"),
-    "away": ("away", 1, "While you were away", "Posted from the tour"),
-}
-OPEN_FLAGS = {
-    "open": (True, False, False),
-    "open-many": (True, False, True),
-    "folders": (False, True, True),
-    "mixed": (True, True, True),
-    "cancel": (True, False, False),
-}
+DIAGNOSTICS = json.loads((REPO / "scripts/diagnostics.json").read_text(encoding="utf-8"))
 
 
 def trace_lines(path):
@@ -202,47 +188,44 @@ def add_result(name, status, detail, evidence=None):
     return {"case": name, "status": status, "detail": detail, "evidence": evidence or []}
 
 
-def diagnostic_check(name, os_name):
+def diagnostic_check(name, os_name, preflight, expected_errors):
     directory = ROOT / name
     logs = directory / "home/logs"
     paths = [logs / filename for filename in ("yard.log.old", "yard.log")
              if (logs / filename).is_file()]
+    rules = [rule for rule in DIAGNOSTICS["known_issues"] if rule["os"] == os_name]
+    environment_rules = [rule for rule in DIAGNOSTICS["environment"] if rule["os"] == os_name]
     unexpected = []
-    known = {"YARD#1": 0, "YARD#2": 0}
+    known = Counter()
     environment = 0
     platform_restarts = 0
+    platform_reason = ""
     checks = directory / "checks.txt"
     events = checks.read_text(encoding="utf-8-sig", errors="replace") if checks.is_file() else ""
     # Also recognize per-case toggles from older runner artifacts.
     toggled_dnd = ("Do not disturb toggle applied in this case." in events
                    or ("Do not disturb toggle click at " in events and "Do not disturb verified off" in events))
     probe_toggled = False
-    if os_name == "windows" and name in (*NOTIFICATIONS, *ACTIVATIONS):
-        probe_checks = ROOT / "toast-probe/checks.txt"
+    if preflight:
+        probe_checks = ROOT / preflight / "checks.txt"
         if probe_checks.is_file():
             probe_events = probe_checks.read_text(encoding="utf-8-sig", errors="replace")
             probe_toggled = "Do not disturb toggle applied in preflight." in probe_events
-    post_seen = False
-    closing = False
-    post_messages = Counter()
-    close_messages = Counter()
+
+    started = set()
+    messages = defaultdict(Counter)
     for _, (_, group), line in trace_lines(logs / "lifecycle.jsonl"):
-        if group["name"] == "notification" and group["fields"].get("kind") == "show":
-            post_seen = True
-        if group["name"] in {"window-close", "app-shutdown"}:
-            closing = True
-        if line and line["level"] == "ERROR":
-            message = line["message"]
-            target = line["target"]
-            if (post_seen and target == "gpui::window"
-                    and "RefCell already borrowed" in message and "mutable App borrow" in message):
-                post_messages[message] += 1
-            if closing and (
-                (target == "gpui::window"
-                 and re.fullmatch(r"handling active status change for window .+: window not found", message))
-                or (target == "gpui_windows::platform" and message == "Invalid window handle. (0x80070578)")
-            ):
-                close_messages[message] += 1
+        for rule in rules:
+            conditions = rule["after"].get(group["name"])
+            issue = rule["issue"]
+            if conditions is not None and all(group["fields"].get(k) == v for k, v in conditions.items()):
+                started.add(issue)
+            if issue not in started or not line or line["level"] != "ERROR":
+                continue
+            for index, pattern in enumerate(rule["patterns"]):
+                if line["target"] == pattern["target"] and re.fullmatch(pattern["message"], line["message"]):
+                    messages[issue][index, line["message"]] += 1
+                    break
 
     for path in paths:
         for line in path.read_text(encoding="utf-8-sig", errors="replace").splitlines():
@@ -250,37 +233,31 @@ def diagnostic_check(name, os_name):
             if not match:
                 continue
             target, message = match.groups()
-            if (os_name == "linux" and name == "no-portal"
-                    and target == "yard_shell::dev::file_dialog"
-                    and message == "could not show file dialog: Couldn't open file picker due to missing xdg-desktop-portal implementation."):
+            if any(rule["target"] == target and rule["message"] == message for rule in expected_errors):
                 continue
-            if (os_name == "linux" and target == "gpui_linux::linux::x11::client"
-                    and message == "Found no xinput mouse pointers."):
-                environment += 1
-                continue
-            if os_name == "windows":
-                if ("gpui_windows/src/platform.rs:" in target and (toggled_dnd or probe_toggled)
-                        and message == "The notification platform is unavailable. (0x803E0105)"):
+            for rule in environment_rules:
+                if not (re.search(rule["target"], target) and re.fullmatch(rule["message"], message)):
+                    continue
+                if rule.get("requires_dnd_toggle"):
+                    if not (toggled_dnd or probe_toggled):
+                        continue
                     platform_restarts += 1
-                    continue
-                if "gpui/src/window.rs:" in target and post_messages[message]:
-                    post_messages[message] -= 1
-                    known["YARD#1"] += 1
-                    continue
-                close_source = (target.endswith("gpui_windows/src/platform.rs:480")
-                                if message == "Invalid window handle. (0x80070578)"
-                                else "gpui/src/window.rs:" in target)
-                if close_source and close_messages[message]:
-                    close_messages[message] -= 1
-                    known["YARD#2"] += 1
-                    continue
-            unexpected.append(f"{path.name}: {line}")
+                    platform_reason = rule["blocked_detail"]
+                else:
+                    environment += 1
+                break
+            else:
+                issue = match_known(rules, messages, target, message)
+                if issue:
+                    known[issue] += 1
+                else:
+                    unexpected.append(f"{path.name}: {line}")
     parts = []
     if platform_restarts:
         toggle_context = "in this case" if toggled_dnd else "in preflight"
-        parts.append(f"BLOCKED: runner notification platform unavailable (0x803E0105) after a Do not disturb toggle "
-                     f"{toggle_context} ({platform_restarts} ERROR line(s)).")
-    for issue, context in (("YARD#1", "during posting"), ("YARD#2", "at close")):
+        parts.append(f"BLOCKED: {platform_reason} {toggle_context} ({platform_restarts} ERROR line(s)).")
+    for rule in rules:
+        issue, context = rule["issue"], rule["phase"]
         if known[issue]:
             count = known[issue]
             prefix = "Also observed known" if platform_restarts else "FAIL: known"
@@ -292,9 +269,21 @@ def diagnostic_check(name, os_name):
         parts.append("No YARD diagnostic log available.")
     elif not any(known.values()) and not unexpected and not platform_restarts:
         parts.append("No failing yard.log ERROR lines.")
-    if paths and os_name == "windows":
-        parts.append(f"YARD#1: {known['YARD#1']} matching GPUI RefCell ERROR line(s).")
+    if paths:
+        parts.extend(f"{rule['issue']}: {known[rule['issue']]} {rule['summary']}"
+                     for rule in rules if "summary" in rule)
     return " ".join(parts), bool(any(known.values()) or unexpected), environment, platform_restarts
+
+
+def match_known(rules, messages, target, message):
+    for rule in rules:
+        issue = rule["issue"]
+        for index, pattern in enumerate(rule["patterns"]):
+            key = (index, message)
+            if messages[issue][key] and re.search(pattern["source"], target):
+                messages[issue][key] -= 1
+                return issue
+    return None
 
 
 @lru_cache(maxsize=None)
@@ -308,8 +297,12 @@ def read_case(name, os_name):
     environment = 0
     platform_restarts = 0
     has_log = (directory / "home/logs/yard.log").is_file()
-    if name != "toast-probe" and ((directory / "result.txt").is_file() or has_log):
-        diagnostic, diagnostic_failed, environment, platform_restarts = diagnostic_check(name, os_name)
+    feature = next(f for f in report_features()
+                   if name in f["cases"][os_name] or name == f.get("preflight", {}).get(os_name))
+    preflight = feature.get("preflight", {}).get(os_name)
+    expected_errors = feature.get("expected_errors", {}).get(os_name, {}).get(name, [])
+    if name != preflight and ((directory / "result.txt").is_file() or has_log):
+        diagnostic, diagnostic_failed, environment, platform_restarts = diagnostic_check(name, os_name, preflight, expected_errors)
         (directory / "diagnostic-check.txt").write_text(diagnostic + "\n", encoding="utf-8")
         if platform_restarts or diagnostic_failed or (status.strip() == "PASS" and not has_log):
             status = "BLOCKED" if platform_restarts else "FAIL"
@@ -326,8 +319,8 @@ def read_case(name, os_name):
                             or f.name.endswith("-panel.tsv")
                             or (f.suffix == ".txt" and f.with_suffix(".png").is_file()))
     )
-    if platform_restarts and (ROOT / "toast-probe/checks.txt").is_file():
-        evidence.append("toast-probe/checks.txt")
+    if platform_restarts and preflight and (ROOT / preflight / "checks.txt").is_file():
+        evidence.append(f"{preflight}/checks.txt")
     result = add_result(name, status.strip(), detail.strip(), evidence)
     result["interaction_status"] = interaction_status
     result["environment_error_count"] = environment
@@ -335,36 +328,14 @@ def read_case(name, os_name):
     return result
 
 
-def notification_expectation(name):
-    tour = name.removesuffix("-activation").removesuffix("-post")
-    tag, count, *_ = POSTS[tour]
-    return tag, 1 if name == "actions-post" else count
-
-
-def trace_check(names, feature, os_name):
+def trace_check(names, label, feature, os_name, spec, group_fields=None):
+    extension = feature["lifecycle"]
+    preflight = feature.get("preflight", {}).get(os_name)
+    group_fields = group_fields or {}
     evidence, missing, blocked = [], [], []
     for name in names:
         path = ROOT / name / "home/logs/lifecycle.jsonl"
-        if feature == "file-dialog":
-            extension = "file_dialog_tour"
-            fields = {"kind": "save" if name in {"save", "overwrite"} else "open"}
-            if name in OPEN_FLAGS:
-                fields.update(zip(("files", "directories", "multiple"), OPEN_FLAGS[name]))
-            expected = {("file-dialog", "DEBUG", "shown", ""): 1}
-            if name == "cancel":
-                expected[("file-dialog", "INFO", "cancelled", "")] = 1
-            else:
-                expected[("file-dialog", "DEBUG", "chosen", "")] = 1
-        else:
-            extension = "notification_tour"
-            tag, count = notification_expectation(name)
-            fields = {"tag": tag}
-            expected = {("notification", "DEBUG", "posted", ""): count}
-            if name == "simple-activation":
-                expected[("notification-response", "DEBUG", "handled", "")] = 1
-            if name == "actions-activation":
-                for action in ("reply", "read", ""):
-                    expected[("notification-response", "DEBUG", "handled", action)] = 1
+        fields, expected = spec(name)
         found = {key: [] for key in expected}
         for number, (start, group), line in trace_lines(path):
             data = group["fields"]
@@ -372,7 +343,7 @@ def trace_check(names, feature, os_name):
                 continue
             if line is None:
                 continue
-            if group["name"] == "notification" and data.get("kind") != "show":
+            if any(data.get(k) != v for k, v in group_fields.get(group["name"], {}).items()):
                 continue
             key = (group["name"], line["level"], line["message"], data.get("action", ""))
             if key in found:
@@ -385,78 +356,40 @@ def trace_check(names, feature, os_name):
                 detail = f"{name} {key[2]} {key[3]}: {len(lines)}/{expected[key]}"
                 if not path.is_file() or case["interaction_status"] == "BLOCKED" or case["platform_restart_count"]:
                     evidence.extend(ref for ref in case["evidence"]
-                                    if ref.startswith("toast-probe/") and ref not in evidence)
+                                    if preflight and ref.startswith(f"{preflight}/") and ref not in evidence)
                     if case["status"] == "BLOCKED" and case["detail"] not in blocked:
                         blocked.append(case["detail"])
                     blocked.append(detail)
                 else:
                     missing.append(detail)
     if not missing and not blocked:
-        return add_result(f"{feature}-trace", "PASS", "All expected lifecycle groups and levels observed.", evidence)
-    return add_result(f"{feature}-trace", "FAIL" if missing else "BLOCKED",
+        return add_result(label, "PASS", "All expected lifecycle groups and levels observed.", evidence)
+    return add_result(label, "FAIL" if missing else "BLOCKED",
                       "Missing trace evidence: " + "; ".join(missing + blocked), evidence)
 
 
-def privacy(os_name):
-    logs, missing, leaks, covered, activation_coverage = [], [], [], [], []
-    forbidden = {text for _, _, *messages in POSTS.values() for text in messages}
-    for name in (*NOTIFICATIONS, *ACTIVATIONS):
-        activation = name in ACTIVATIONS
-        directory = ROOT / name / "home/logs"
-        diagnostic = directory / "yard.log"
-        if not diagnostic.is_file():
-            if not activation or read_case(name, os_name)["interaction_status"] != "BLOCKED":
-                missing.append(f"{name} yard.log")
-            continue
-        for path in sorted(directory.glob("yard.log*")):
-            rel = path.relative_to(ROOT).as_posix()
-            logs.append(rel)
-            for number, line in enumerate(path.read_text(encoding="utf-8", errors="replace").splitlines(), 1):
-                if any(text in line for text in forbidden):
-                    leaks.append(f"{rel} line {number}")
-        if name == "in-front":
-            if read_case(name, os_name)["interaction_status"] == "PASS":
-                covered.append(name)
-            else:
-                missing.append(f"{name} suppression")
-            continue
-        tag, count = notification_expectation(name)
-        posts = sum(
-            group["name"] == "notification" and group["fields"].get("tag") == tag
-            and line is not None and line["message"] == "posted"
-            for _, (_, group), line in trace_lines(directory / "lifecycle.jsonl")
-        )
-        if posts >= count and (not activation or read_case(name, os_name)["interaction_status"] == "PASS"):
-            covered.append(name)
-            if activation:
-                activation_coverage.append(name)
-        elif not activation or read_case(name, os_name)["interaction_status"] == "PASS":
-            missing.append(f"{name} posted {posts}/{count}")
-    coverage = "YARD_LOG=trace coverage: " + (", ".join(covered) or "none") + "."
-    omitted = [name for name in ACTIVATIONS if name not in activation_coverage]
-    if omitted:
-        coverage += " Activation coverage unavailable for " + ", ".join(omitted) + "."
-    if leaks:
-        return add_result("yard.log-privacy", "FAIL", "Notification text found in " + ", ".join(leaks) + ". " + coverage, logs)
-    if missing:
-        return add_result("yard.log-privacy", "BLOCKED", "Missing coverage: " + ", ".join(missing) + ". " + coverage, logs)
-    return add_result("yard.log-privacy", "PASS", "Posted titles and bodies absent from diagnostic logs. " + coverage, logs)
+@lru_cache(maxsize=1)
+def report_features():
+    return selected_features()
+
+
+def rows(feature, os_name):
+    path = REPO / "features" / feature["slug"] / "report.py"
+    if not path.is_file():
+        return [read_case(name, os_name) for name in feature["cases"][os_name]]
+    spec = importlib.util.spec_from_file_location(feature["slug"], path)
+    module = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(module)
+    return module.rows(sys.modules[__name__], feature, os_name)
 
 
 def render(os_name):
     ROOT.mkdir(parents=True, exist_ok=True)
-    files = (*FILES, "no-portal") if os_name == "linux" else FILES
-    probe = [read_case("toast-probe", os_name)] if os_name == "windows" else []
-    results = [read_case(n, os_name) for n in files]
-    results.append(trace_check(FILES, "file-dialog", os_name))
-    results.extend(probe)
-    results.extend(read_case(n, os_name) for n in NOTIFICATIONS)
-    results.append(trace_check(NOTIFICATIONS[:-1], "notification", os_name))
-    results.extend(read_case(n, os_name) for n in ACTIVATIONS)
-    results.append(trace_check(ACTIVATIONS, "notification-activation", os_name))
-    results.append(privacy(os_name))
+    plan = report_features()
+    feature_rows = [(feature, rows(feature, os_name)) for feature in plan]
+    results = [result for _, group in feature_rows for result in group]
     image = "ubuntu-24.04" if os_name == "linux" else "windows-2025"
-    commits = {key: os.environ[f"{key.upper()}_COMMIT"] for key in ("file", "notification")}
+    commits = {feature["build_log"]: feature["commit"] for feature in plan}
     run_url = "/".join((os.environ["GITHUB_SERVER_URL"], os.environ["GITHUB_REPOSITORY"],
                         "actions/runs", os.environ["GITHUB_RUN_ID"]))
     system_file = ROOT / "system.txt"
@@ -475,33 +408,52 @@ def render(os_name):
         "environment_error_count": environment_count,
         "platform_restart_count": platform_restart_count,
     }, indent=2) + "\n", encoding="utf-8")
+    markdown = render_markdown(os_name, image, system, run_url, harness_ref, harness_sha, plan, results, warn=True)
+    (ROOT / "results.md").write_text(markdown, encoding="utf-8")
+    with open(os.environ["GITHUB_STEP_SUMMARY"], "a", encoding="utf-8") as summary:
+        summary.write(markdown)
+    if os.getenv("RECORD_RESULTS") == "true":
+        issue_dir = ROOT / "issues"
+        issue_dir.mkdir(exist_ok=True)
+        for issue in dict.fromkeys(f["issues"][os_name] for f in plan):
+            groups = [(feature, group) for feature, group in feature_rows if feature["issues"][os_name] == issue]
+            issue_markdown = render_markdown(
+                os_name, image, system, run_url, harness_ref, harness_sha,
+                [feature for feature, _ in groups], [result for _, group in groups for result in group],
+            )
+            (issue_dir / f"{issue}.md").write_text(issue_markdown, encoding="utf-8")
+
+
+def render_markdown(os_name, image, system, run_url, harness_ref, harness_sha, plan, results, warn=False):
+    environment_count = sum(result.get("environment_error_count", 0) for result in results)
+    platform_restart_count = sum(result.get("platform_restart_count", 0) for result in results)
+    blocked_count = sum(result["status"] == "BLOCKED" for result in results)
+    commit_labels = [f"{feature['label']} commit `{feature['commit']}`" for feature in plan]
+    commit_labels[0] = commit_labels[0][0].upper() + commit_labels[0][1:]
+    commit_text = ", ".join(commit_labels[:-1]) + " and " + commit_labels[-1] if len(plan) > 1 else commit_labels[0]
     version = os.getenv("ImageVersion") or "unavailable"
     lines = [
         f"## YARD desktop tours on {image}", "",
         f"Runner image version {version}. {system}", "",
-        f"File dialogs commit `{commits['file']}` and notifications commit `{commits['notification']}`.",
+        f"{commit_text}.",
         f"Harness `{harness_ref}` at `{harness_sha}`.",
         f"**{blocked_count} BLOCKED** of {len(results)} checks.",
-        "Issue cases simple and actions each have a post row and an activation row.",
+        *(feature["report_note"] for feature in plan if feature.get("report_note")),
         "", f"[Workflow run and results-{os_name} artifact]({run_url})", "",
     ]
-    if environment_count:
-        lines.extend([
-            f"**Environment** — {environment_count} `Found no xinput mouse pointers` line(s). "
-            "The dummy X server has no pointer device.", "",
-        ])
-    if platform_restart_count:
-        lines.extend([
-            f"**Environment** — {platform_restart_count} notification-platform 0x803E0105 ERROR line(s) "
-            "after a Do not disturb toggle.", "",
-        ])
+    for rule in DIAGNOSTICS["environment"]:
+        if rule["os"] != os_name:
+            continue
+        count = platform_restart_count if rule.get("requires_dnd_toggle") else environment_count
+        if count:
+            lines.extend([f"**Environment** — {count} {rule['summary']}", ""])
     lines.extend(["| Case | Result | Observation and evidence |", "| --- | --- | --- |"])
     for result in results:
         details = " ".join(result["detail"].split())
         if len(details) > 800:
             details = details[:800] + "… See results.json for the full observation."
         details = details.replace("|", r"\|").replace("<", "&lt;")
-        if result["status"] == "BLOCKED":
+        if warn and result["status"] == "BLOCKED":
             message = f"{result['case']}: {result['detail']}".replace("%", "%25").replace("\r", "%0D").replace("\n", "%0A")
             print(f"::warning::{message}")
         references = result["evidence"]
@@ -510,45 +462,50 @@ def render(os_name):
         if len(references) > 4:
             evidence += f" and {len(references) - 4} more in results.json"
         lines.append(f"| {result['case']} | {result['status']} | {details} {evidence} |")
-    markdown = "\n".join(lines) + "\n"
-    (ROOT / "results.md").write_text(markdown, encoding="utf-8")
-    with open(os.environ["GITHUB_STEP_SUMMARY"], "a", encoding="utf-8") as summary:
-        summary.write(markdown)
+    return "\n".join(lines) + "\n"
 
 
-parser = argparse.ArgumentParser()
-commands = parser.add_subparsers(dest="command", required=True)
-trace = commands.add_parser("trace")
-trace.add_argument("directory")
-trace.add_argument("group")
-trace.add_argument("--message")
-trace.add_argument("--level", default="DEBUG")
-trace.add_argument("--minimum", type=int, default=1)
-trace.add_argument("--timeout", type=int, default=15)
-trace.add_argument("--field", action="append", default=[])
-trace.add_argument("--event-field", action="append", default=[])
-trace.add_argument("--path", action="append", default=[])
-recognize = commands.add_parser("ocr")
-recognize.add_argument("engine")
-recognize.add_argument("image")
-recognize.add_argument("text", nargs="+")
-locate = commands.add_parser("notification-box")
-locate.add_argument("tsv")
-locate.add_argument("title")
-locate.add_argument("body")
-locate.add_argument("target")
-report = commands.add_parser("render")
-report.add_argument("os", choices=["linux", "windows"])
-commands.add_parser("verify")
-arguments = parser.parse_args()
-if arguments.command == "trace":
-    check_trace(arguments)
-elif arguments.command == "ocr":
-    ocr(arguments)
-elif arguments.command == "notification-box":
-    notification_box(arguments)
-elif arguments.command == "render":
-    render(arguments.os)
-else:
-    data = json.loads((ROOT / "results.json").read_text(encoding="utf-8"))
-    raise SystemExit(any(case["status"] == "FAIL" for case in data["results"]))
+def main():
+    parser = argparse.ArgumentParser()
+    commands = parser.add_subparsers(dest="command", required=True)
+    trace = commands.add_parser("trace")
+    trace.add_argument("directory")
+    trace.add_argument("group")
+    trace.add_argument("--message")
+    trace.add_argument("--level", default="DEBUG")
+    trace.add_argument("--minimum", type=int, default=1)
+    trace.add_argument("--timeout", type=int, default=15)
+    trace.add_argument("--field", action="append", default=[])
+    trace.add_argument("--event-field", action="append", default=[])
+    trace.add_argument("--path", action="append", default=[])
+    recognize = commands.add_parser("ocr")
+    recognize.add_argument("engine")
+    recognize.add_argument("image")
+    recognize.add_argument("text", nargs="+")
+    locate = commands.add_parser("notification-box")
+    locate.add_argument("tsv")
+    locate.add_argument("title")
+    locate.add_argument("body")
+    locate.add_argument("target")
+    report = commands.add_parser("render")
+    report.add_argument("os", choices=["linux", "windows"])
+    commands.add_parser("verify")
+    arguments = parser.parse_args()
+    if arguments.command == "trace":
+        check_trace(arguments)
+    elif arguments.command == "ocr":
+        ocr(arguments)
+    elif arguments.command == "notification-box":
+        notification_box(arguments)
+    elif arguments.command == "render":
+        render(arguments.os)
+    else:
+        data = json.loads((ROOT / "results.json").read_text(encoding="utf-8"))
+        raise SystemExit(any(case["status"] == "FAIL" for case in data["results"]))
+
+
+if __name__ == "__main__":
+    import sys
+
+    sys.modules["results"] = sys.modules[__name__]
+    main()

@@ -1,0 +1,16 @@
+{
+  "_comment": "Replace the example commit, tour variable, lifecycle target, build log name, label, issue numbers, and case names.",
+  "commit": "0000000000000000000000000000000000000000",
+  "tour": "EXAMPLE_TOUR",
+  "lifecycle": "example_tour",
+  "build_log": "example",
+  "label": "example",
+  "issues": {
+    "linux": 0,
+    "windows": 0
+  },
+  "cases": {
+    "linux": ["example-case"],
+    "windows": ["example-case"]
+  }
+}

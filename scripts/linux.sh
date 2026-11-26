@@ -8,7 +8,6 @@ source_dir="$GITHUB_WORKSPACE/yard"
 export DISPLAY=:99 XDG_SESSION_TYPE=x11 XDG_CURRENT_DESKTOP=XFCE GDK_BACKEND=x11
 export LC_ALL=C.UTF-8
 unset WAYLAND_DISPLAY NO_AT_BRIDGE
-export YARD_LIFECYCLE=info,yard_shell=debug,yard_ui=debug,file_dialog_tour=debug,notification_tour=debug
 python=/usr/bin/python3
 
 wait_until() {
@@ -68,14 +67,6 @@ dbus_check() {
     "$python" "$scripts/linux-desktop.py" dbus "$case_dir/dbus.log" "$@"
 }
 
-file_trace() {
-    trace file-dialog --field extension=file_dialog_tour --field "kind=$dialog_kind" "$@"
-}
-
-notify_trace() {
-    trace notification --field extension=notification_tour "$@"
-}
-
 shot() {
     timeout 8s import -window root "$case_dir/$1.png"
 }
@@ -116,14 +107,22 @@ chooser() {
     [[ -n $dialog_window ]]
 }
 
-chosen() {
-    local path
-    local args=()
-    for path in "$@"; do
-        args+=(--path "$path")
-    done
-    file_trace --message chosen "${args[@]}"
-    card card "$@"
+observe_chooser() {
+    local dialog_title=$1 dialog_window
+    wait_until 12 chooser
+    timeout 6s xdotool windowactivate --sync "$dialog_window"
+    printf 'Observed native GTK chooser %s\n' "$dialog_title"
+    shot chooser
+}
+
+confirm_chooser_overwrite() {
+    local dialog_title=$1 previous=$2 replacement=$3
+    a11y entry "$previous" --window "$dialog_title" --set-text "$replacement"
+    a11y entry "$replacement" --window "$dialog_title"
+    a11y invoke Save --window "$dialog_title"
+    a11y name Replace --window "$dialog_title" --prompt-contains "$replacement"
+    shot confirmation
+    a11y invoke Replace --window "$dialog_title" --prompt-contains "$replacement"
 }
 
 portal_interface() {
@@ -135,112 +134,12 @@ portal_ready() {
     portal_interface | grep -F 'interface org.freedesktop.portal.FileChooser' > /dev/null
 }
 
+has_portal() { [[ $portal_available == yes ]]; }
+
 portal_without_chooser() {
     local interfaces
     interfaces=$(portal_interface) || return 1
     [[ $interfaces != *'interface org.freedesktop.portal.FileChooser'* ]]
-}
-
-file_case() {
-    local label dialog_kind=open dialog_title='Open File' dialog_window tour=$case_name
-    local fixture="$case_dir/fixtures"
-    mkdir -p "$fixture"
-    case "$case_name" in
-        open|cancel|no-portal) label='Open file'; tour=open ;;
-        open-many) label='Open files' ;;
-        folders) label='Open folders'; dialog_title='Open Folder' ;;
-        mixed) label='Open files and folders'; dialog_title='Open Folder' ;;
-        save|overwrite)
-            label='Choose save path'; tour=save; dialog_kind=save; dialog_title='Save File'
-            export HOME="$case_dir/yard-save-home"
-            mkdir -p "$HOME"
-            ;;
-    esac
-
-    export FILE_DIALOG_TOUR=$tour
-    monitor "interface='org.freedesktop.portal.FileChooser'" \
-        "interface='org.freedesktop.portal.Request'" "type='error'"
-    start_app
-    click "$label"
-    file_trace --message shown
-
-    if [[ $case_name == no-portal ]]; then
-        file_trace --level ERROR --message 'could not show file dialog:'
-        wait_until 5 grep -Ein 'error.*could not show file dialog:' home/logs/yard.log
-        card card cancelled
-        return
-    fi
-
-    wait_until 12 chooser
-    timeout 6s xdotool windowactivate --sync "$dialog_window"
-    printf 'Observed native GTK chooser %s\n' "$dialog_title"
-    shot chooser
-    case "$case_name" in
-        open)
-            touch "$fixture/alpha.txt"
-            a11y select 'YARD test open' --window "$dialog_title"
-            a11y select alpha.txt --window "$dialog_title"
-            shot selection
-            a11y invoke Select --window "$dialog_title"
-            chosen "$fixture/alpha.txt"
-            ;;
-        open-many|folders|mixed)
-            local first=alpha second=bravo
-            if [[ $case_name == open-many ]]; then
-                first=alpha.txt; second=bravo.txt
-                touch "$fixture/$first" "$fixture/$second"
-            else
-                mkdir "$fixture/$first" "$fixture/$second"
-            fi
-            if [[ $case_name == mixed ]]; then
-                file_trace --level WARN --message 'showing a folder chooser'
-            fi
-            # GTK's location entry stayed active after Return on the runner.
-            # A sidebar bookmark navigates without triggering chooser acceptance.
-            a11y select "YARD test $case_name" --window "$dialog_title"
-            a11y name "$first" --window "$dialog_title"
-            a11y name "$second" --window "$dialog_title"
-            shot fixture-folder
-            a11y select "$first" --window "$dialog_title"
-            a11y select "$second" --window "$dialog_title" --extend
-            shot selection
-            a11y invoke Open --window "$dialog_title"
-            chosen "$fixture/$first" "$fixture/$second"
-            ;;
-        cancel)
-            xdotool key --clearmodifiers Escape
-            file_trace --level INFO --message cancelled
-            card card cancelled
-            ;;
-        save|overwrite)
-            a11y entry Untitled.txt --window "$dialog_title"
-            a11y name "$(basename -- "$HOME")" --window "$dialog_title"
-            printf 'GTK chooser shows Untitled.txt in %s\n' "$HOME"
-            if [[ $case_name == save ]]; then
-                a11y invoke Save --window "$dialog_title"
-                chosen "$HOME/Untitled.txt"
-                [[ ! -e $HOME/Untitled.txt ]] || { echo 'Save unexpectedly wrote Untitled.txt'; return 1; }
-                printf 'No file exists at %s\n' "$HOME/Untitled.txt"
-            else
-                printf 'fixture contents\n' > "$HOME/existing.txt"
-                a11y entry Untitled.txt --window "$dialog_title" --set-text existing.txt
-                a11y entry existing.txt --window "$dialog_title"
-                a11y invoke Save --window "$dialog_title"
-                a11y name Replace --window "$dialog_title" --prompt-contains existing.txt
-                shot confirmation
-                a11y invoke Replace --window "$dialog_title" --prompt-contains existing.txt
-                chosen "$HOME/existing.txt"
-                [[ $(cat "$HOME/existing.txt") == 'fixture contents' ]] ||
-                    { echo 'Existing file contents changed'; return 1; }
-                printf 'Confirmed Replace and the fixture contents survived\n'
-            fi
-            ;;
-    esac
-    wait_until 5 test -f home/logs/yard.log
-    if grep -Ein 'error.*could not show file dialog:' home/logs/yard.log; then
-        return 1
-    fi
-    printf 'yard.log contains no chooser error\n'
 }
 
 monitor_ready() {
@@ -259,127 +158,24 @@ displayed() {
     [[ $actual == "$1" ]]
 }
 
-post() {
-    local label=$1 tag=$2 count=$3 title=$4 body=$5
-    shift 5
-    local actions=0
-    if [[ $tag == message ]]; then actions=2; fi
-    click "$label"
-    notify_trace --field "tag=$tag" --field kind=show --message posted \
-        --event-field "title=$title" --event-field "actions=$actions" --minimum "$count"
-    notification_id=$(dbus_check post "$title" "$body" --require default "$@")
-}
 
-response() {
-    local tag=$1 action=$2 transport=$3 label=$4
+activate_notification() {
+    local transport=$1 label=$2
     if [[ $transport == default ]]; then
         dunstctl action 0
     else
         printf '%s\n' "$label" > "$desktop_dir/want-action"
         dunstctl context
     fi
-    dbus_check action "$notification_id" "$transport"
-    trace notification-response --field extension=notification_tour --field "tag=$tag" \
-        --field "action=$action" --message handled
-    card "card-${action:-body}" "last response: ${action:-body}, tag $tag"
-    dunstctl close-all
-    wait_until 4 displayed 0
 }
 
-other_window_ready() {
-    other_window=$(xdotool search --onlyvisible --class '^YardFocusTest$' | sed -n '1p')
-    [[ -n $other_window ]]
-}
-
-notification_case() {
-    local notification_id other_window=
-    dunstctl close-all
-    wait_until 4 displayed 0
-    monitor "interface='org.freedesktop.Notifications'" "type='method_return'"
-    # zlog gives ZED_LOG and the CI default precedence over YARD_LOG.
-    export YARD_LOG=trace ZED_LOG=trace
-    export NOTIFICATION_TOUR=${case_name%-post}
-    NOTIFICATION_TOUR=${NOTIFICATION_TOUR%-activation}
-    if [[ $case_name == in-front ]]; then export NOTIFICATION_TOUR=away; fi
-    if [[ $case_name == away ]]; then
-        xterm -class YardFocusTest -T 'YARD focus test' -e sleep 600 > other-window.log 2>&1 &
-        other_pid=$!
-        wait_until 8 other_window_ready
-        printf 'Observed mapped focus-test xterm, X11 window %s\n' "$other_window"
-    fi
-    start_app
-    case "$case_name" in
-        simple-post|simple-activation)
-            post Post hello 1 Hello 'From the notification tour'
-            wait_until 4 displayed 1
-            shot toast
-            if [[ $case_name == simple-activation ]]; then response hello '' default ''; fi
-            ;;
-        actions-post|actions-activation)
-            local action label transport index=0
-            for action in reply read body; do
-                index=$((index + 1))
-                post 'Post with buttons' message "$index" 'New message' 'Reply, or mark it read' \
-                    --require gpui-action-0 --require Reply --require gpui-action-1 --require 'Mark read'
-                wait_until 4 displayed 1
-                shot "toast-$action"
-                if [[ $case_name == actions-post ]]; then break; fi
-                case "$action" in
-                    reply) transport=gpui-action-0; label=Reply ;;
-                    read) transport=gpui-action-1; label='Mark read' ;;
-                    body) transport=default; label=; action= ;;
-                esac
-                response message "$action" "$transport" "$label"
-            done
-            ;;
-        replace)
-            local i ids=()
-            for i in 1 2 3; do
-                post 'Post count' counter "$i" Counter "Count $i"
-                ids+=("$notification_id")
-                wait_until 4 displayed "$i"
-                shot "count-$i"
-            done
-            if [[ ${ids[0]} == "${ids[1]}" || ${ids[0]} == "${ids[2]}" || ${ids[1]} == "${ids[2]}" ]]; then
-                printf 'Dunst reused a notification id: %s\n' "${ids[*]}"
-                return 1
-            fi
-            printf 'Dunst displayed three distinct notification IDs: %s\n' "${ids[*]}"
-            ;;
-        dismiss)
-            post Post dismissable 1 Dismissable 'Dismiss me from the tour'
-            wait_until 4 displayed 1
-            shot before-dismiss
-            click Dismiss
-            notify_trace --field tag=dismissable --field kind=dismiss --message dismissed
-            dbus_check absent CloseNotification
-            [[ $(dunstctl count displayed) == 1 ]] || { echo 'Notification no longer displayed'; return 1; }
-            shot after-dismiss
-            printf 'Dunst still displays one notification after Dismiss\n'
-            dbus_check expired "$notification_id" --timeout 40
-            wait_until 4 displayed 0
-            ;;
-        away|in-front)
-            click 'Post in five seconds'
-            if [[ $case_name == away ]]; then
-                timeout 6s xdotool windowactivate --sync "$other_window"
-                [[ $(xdotool getactivewindow) == "$other_window" ]]
-                trace notification-tour-away --level INFO --message 'posted: no window is in front'
-                notify_trace --field tag=away --field kind=show --message posted
-                dbus_check post 'While you were away' 'Posted from the tour'
-                wait_until 4 displayed 1
-                shot toast
-                timeout 6s xdotool windowactivate --sync "$yard_window"
-                card card posted
-            else
-                trace notification-tour-away --level INFO --message 'not posted: a window is in front'
-                [[ $(xdotool getactivewindow) == "$yard_window" ]]
-                card card 'not posted: a window is in front'
-                dbus_check absent Notify
-                wait_until 4 displayed 0
-            fi
-            ;;
-    esac
+start_isolated_portal() {
+    configure_accessibility
+    /usr/libexec/xdg-desktop-portal --verbose --replace >portal.log 2>&1 &
+    portal_pid=$!
+    wait_until 10 portal_without_chooser
+    portal_interface >portal-interfaces.txt
+    printf 'Isolated portal has no FileChooser interface\n'
 }
 
 cleanup_case() {
@@ -398,35 +194,34 @@ configure_accessibility() {
         --method org.a11y.Bus.GetAddress
 }
 
+
 case_body() (
     set -Eeuo pipefail
-    local feature=$1
     app_pid='' monitor_pid='' other_pid='' portal_pid=''
     trap cleanup_case EXIT
-    trap 'printf "Failed at linux.sh line %s (exit %s)\n" "$LINENO" "$?" >&2' ERR
+    trap 'printf "Failed in case at line %s (exit %s)\n" "$LINENO" "$?" >&2' ERR
     cd "$case_dir"
-    if [[ $case_name == no-portal ]]; then
-        configure_accessibility
-        /usr/libexec/xdg-desktop-portal --verbose --replace >portal.log 2>&1 &
-        portal_pid=$!
-        wait_until 10 portal_without_chooser
-        portal_interface >portal-interfaces.txt
-        printf 'Isolated portal has no FileChooser interface\n'
-    fi
-    if [[ $feature == file ]]; then file_case; else notification_case; fi
+    if [[ -n ${2:-} ]]; then "$2"; fi
+    "$1"
 )
 
+block_case() {
+    mkdir -p "$RESULTS/$1"
+    printf 'BLOCKED\n%s\n' "$2" > "$RESULTS/$1/result.txt"
+}
+
 run_case() {
-    local feature=$1 case_name=$2 status
+    local case_name=$1 test=$2 isolated=${3:-} status
     local case_dir="$RESULTS/$case_name"
     mkdir -p "$case_dir"
-    echo "Running $feature / $case_name"
+    echo "Running $slug / $case_name"
     set +e
-    if [[ $case_name == no-portal ]]; then
-        dbus-run-session -- bash "$scripts/linux.sh" --no-portal > "$case_dir/checks.txt" 2>&1
+    if [[ -n $isolated ]]; then
+        dbus-run-session -- bash "$scripts/linux.sh" --isolated "$slug" "$tour_variable" "$case_name" "$isolated" "$test" \
+            > "$case_dir/checks.txt" 2>&1
         status=$?
     else
-        case_body "$feature" > "$case_dir/checks.txt" 2>&1
+        case_body "$test" > "$case_dir/checks.txt" 2>&1
         status=$?
     fi
     set -e
@@ -437,41 +232,86 @@ run_case() {
     fi
 }
 
-run_feature() {
-    local feature=$1 commit=$2 name
-    shift 2
-    if ! (cd "$source_dir" && git checkout --detach "$commit" &&
-          cargo build --locked --package yard --features dev) > "$RESULTS/build-$feature.log" 2>&1; then
-        for name; do
-            mkdir -p "$RESULTS/$name"
-            printf 'BLOCKED\nCheckout or build failed. See build-%s.log.\n' "$feature" > "$RESULTS/$name/result.txt"
-        done
-        return
-    fi
-    for name; do
-        if [[ $feature == file && $name != no-portal && $portal_available == no ]]; then
-            mkdir -p "$RESULTS/$name"
-            printf 'BLOCKED\nGTK FileChooser portal did not register. See portal.log and portal-gtk.log.\n' \
-                > "$RESULTS/$name/result.txt"
-        else
-            run_case "$feature" "$name"
-        fi
-    done
+
+isolated_portal_case() {
+    export XDG_CURRENT_DESKTOP=none XDG_CONFIG_HOME="$case_dir/portal-config"
+    isolated_dir=$(mktemp -d "$RUNNER_TEMP/yard-isolated-portal.XXXXXXXX")
+    export XDG_RUNTIME_DIR="$isolated_dir/runtime"
+    trap 'cleanup_runtime "$isolated_dir"' EXIT
+    mkdir -m 700 "$XDG_RUNTIME_DIR"
+    mkdir -p "$XDG_CONFIG_HOME/xdg-desktop-portal"
+    printf '[preferred]\ndefault=none\n' > "$XDG_CONFIG_HOME/xdg-desktop-portal/portals.conf"
+    dbus-update-activation-environment XDG_CONFIG_HOME XDG_CURRENT_DESKTOP XDG_RUNTIME_DIR
+    case_body "$1" start_isolated_portal
 }
 
+load_case_file() {
+    # shellcheck source=/dev/null
+    source "$feature_root/$slug/linux.sh"
+}
+
+run_feature() {
+    local slug=$1 commit=$2 build_log=$3 tour_variable=$4 case_name
+    # The sourced feature reads its tour variable through Bash dynamic scope.
+    : "$tour_variable"
+    shift 4
+    before_feature_build() { :; }
+    prepare_case() { return 1; }
+    load_case_file
+    if ! before_feature_build "$@"; then return; fi
+    if [[ $built_commit != "$commit" ]]; then
+        built_commit=''
+        if ! (cd "$source_dir" && git checkout --detach "$commit" &&
+              cargo build --locked --package yard --features dev) > "$RESULTS/build-$build_log.log" 2>&1; then
+            for case_name; do
+                block_case "$case_name" "Checkout or build failed. See build-$build_log.log."
+            done
+            return
+        fi
+        built_commit=$commit
+    fi
+    for case_name; do prepare_case; done
+}
+
+dunst_ready() {
+    gdbus call --session --dest org.freedesktop.Notifications \
+        --object-path /org/freedesktop/Notifications \
+        --method org.freedesktop.Notifications.GetServerInformation 2>/dev/null | grep -qi dunst
+}
+
+start_dunst() {
+    if [[ -z $dunst_pid ]]; then
+        cat > "$desktop_dir/dunst-menu" <<'MENU'
+#!/bin/sh
+label=$(cat "$(dirname "$0")/want-action")
+awk -v label="$label" 'index($0, "#" label " (") == 1 { print; exit }'
+MENU
+        chmod +x "$desktop_dir/dunst-menu"
+        cat > "$desktop_dir/dunstrc" <<CONF
+[global]
+    dmenu = $desktop_dir/dunst-menu
+    follow = none
+    format = "<b>%s</b>\n%b\n%a"
+    notification_limit = 5
+    stack_duplicates = false
+[urgency_low]
+    timeout = 30s
+[urgency_normal]
+    timeout = 30s
+CONF
+        dunst -conf "$desktop_dir/dunstrc" > "$RESULTS/dunst.log" 2>&1 &
+        dunst_pid=$!
+    fi
+    wait_until 10 dunst_ready
+}
+
+feature_root="$scripts/../features"
 case "${1:-}" in
-    --no-portal)
-        case_name=no-portal
+    --isolated)
+        slug=$2 tour_variable=$3 case_name=$4
         case_dir="$RESULTS/$case_name"
-        export XDG_CURRENT_DESKTOP=none XDG_CONFIG_HOME="$case_dir/portal-config"
-        isolated_dir=$(mktemp -d "$RUNNER_TEMP/yard-no-portal.XXXXXXXX")
-        export XDG_RUNTIME_DIR="$isolated_dir/runtime"
-        trap 'cleanup_runtime "$isolated_dir"' EXIT
-        mkdir -m 700 "$XDG_RUNTIME_DIR"
-        mkdir -p "$XDG_CONFIG_HOME/xdg-desktop-portal"
-        printf '[preferred]\ndefault=none\n' > "$XDG_CONFIG_HOME/xdg-desktop-portal/portals.conf"
-        dbus-update-activation-environment XDG_CONFIG_HOME XDG_CURRENT_DESKTOP XDG_RUNTIME_DIR
-        case_body file
+        load_case_file
+        "$5" "$6"
         exit
         ;;
     --session) ;;
@@ -481,16 +321,21 @@ case "${1:-}" in
         ;;
 esac
 
+plan=$("$python" "$scripts/features.py" linux)
+lifecycle=$("$python" "$scripts/features.py" lifecycle)
+export YARD_LIFECYCLE="info,yard_shell=debug,yard_ui=debug$lifecycle"
+
 desktop_dir=$(mktemp -d "$RUNNER_TEMP/yard-desktop.XXXXXXXX")
 export XDG_RUNTIME_DIR="$desktop_dir/runtime" XDG_CONFIG_HOME="$desktop_dir/config"
 mkdir -m 700 "$XDG_RUNTIME_DIR"
 mkdir -p "$XDG_CONFIG_HOME/xdg-desktop-portal"
 printf '[preferred]\ndefault=gtk\n' > "$XDG_CONFIG_HOME/xdg-desktop-portal/portals.conf"
-mkdir -p "$XDG_CONFIG_HOME/gtk-3.0"
-for fixture_case in open open-many folders mixed; do
-    mkdir -p "$RESULTS/$fixture_case/fixtures"
-    printf 'file://%s/%s/fixtures YARD test %s\n' "$RESULTS" "$fixture_case" "$fixture_case"
-done > "$XDG_CONFIG_HOME/gtk-3.0/bookmarks"
+# Prepare selected feature fixtures before opening any native dialog.
+while read -r slug _; do
+    prepare_feature() { :; }
+    load_case_file
+    prepare_feature
+done <<< "$plan"
 
 # Xorg dummy and xfwm4 mirror YARD's runner checks and support Mesa Vulkan on X11.
 cat > "$desktop_dir/xorg.conf" <<'CONF'
@@ -551,39 +396,10 @@ portal_available=yes
 if ! wait_until 15 portal_ready; then
     portal_available=no
 fi
-run_feature file "$FILE_COMMIT" open open-many folders mixed save overwrite cancel no-portal
 
-cat > "$desktop_dir/dunst-menu" <<'MENU'
-#!/bin/sh
-label=$(cat "$(dirname "$0")/want-action")
-awk -v label="$label" 'index($0, "#" label " (") == 1 { print; exit }'
-MENU
-chmod +x "$desktop_dir/dunst-menu"
-cat > "$desktop_dir/dunstrc" <<CONF
-[global]
-    dmenu = $desktop_dir/dunst-menu
-    follow = none
-    format = "<b>%s</b>\n%b\n%a"
-    notification_limit = 5
-    stack_duplicates = false
-[urgency_low]
-    timeout = 30s
-[urgency_normal]
-    timeout = 30s
-CONF
-dunst -conf "$desktop_dir/dunstrc" > "$RESULTS/dunst.log" 2>&1 &
-dunst_pid=$!
-dunst_ready() {
-    gdbus call --session --dest org.freedesktop.Notifications \
-        --object-path /org/freedesktop/Notifications \
-        --method org.freedesktop.Notifications.GetServerInformation 2>/dev/null | grep -qi dunst
-}
-if wait_until 10 dunst_ready; then
-    run_feature notification "$NOTIFICATION_COMMIT" simple-post simple-activation actions-post actions-activation replace dismiss away in-front
-else
-    for name in simple-post simple-activation actions-post actions-activation replace dismiss away in-front; do
-        mkdir -p "$RESULTS/$name"
-        printf 'BLOCKED\nDunst did not register as the notification service. See dunst.log.\n' > "$RESULTS/$name/result.txt"
-    done
-fi
+
+built_commit=''
+while read -r -a feature; do
+    run_feature "${feature[@]}"
+done <<< "$plan"
 exit 0

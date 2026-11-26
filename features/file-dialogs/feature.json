@@ -1,0 +1,42 @@
+{
+  "commit": "88c04e529e7d1c933c86e73b298dba691f0bf203",
+  "tour": "FILE_DIALOG_TOUR",
+  "lifecycle": "file_dialog_tour",
+  "build_log": "file",
+  "label": "File dialogs",
+  "issues": {
+    "linux": 1,
+    "windows": 2
+  },
+  "cases": {
+    "linux": [
+      "open",
+      "open-many",
+      "folders",
+      "mixed",
+      "save",
+      "overwrite",
+      "cancel",
+      "no-portal"
+    ],
+    "windows": [
+      "open",
+      "open-many",
+      "folders",
+      "mixed",
+      "save",
+      "overwrite",
+      "cancel"
+    ]
+  },
+  "expected_errors": {
+    "linux": {
+      "no-portal": [
+        {
+          "target": "yard_shell::dev::file_dialog",
+          "message": "could not show file dialog: Couldn't open file picker due to missing xdg-desktop-portal implementation."
+        }
+      ]
+    }
+  }
+}

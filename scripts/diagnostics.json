@@ -1,0 +1,59 @@
+{
+  "known_issues": [
+    {
+      "issue": "YARD#1",
+      "os": "windows",
+      "phase": "during posting",
+      "after": {
+        "notification": {
+          "kind": "show"
+        }
+      },
+      "patterns": [
+        {
+          "target": "gpui::window",
+          "message": "(?:.*RefCell already borrowed.*mutable App borrow.*|.*mutable App borrow.*RefCell already borrowed.*)",
+          "source": "gpui/src/window\\.rs:"
+        }
+      ],
+      "summary": "matching GPUI RefCell ERROR line(s)."
+    },
+    {
+      "issue": "YARD#2",
+      "os": "windows",
+      "phase": "at close",
+      "after": {
+        "window-close": {},
+        "app-shutdown": {}
+      },
+      "patterns": [
+        {
+          "target": "gpui::window",
+          "message": "handling active status change for window .+: window not found",
+          "source": "gpui/src/window\\.rs:"
+        },
+        {
+          "target": "gpui_windows::platform",
+          "message": "Invalid window handle\\. \\(0x80070578\\)",
+          "source": "gpui_windows/src/platform\\.rs:480$"
+        }
+      ]
+    }
+  ],
+  "environment": [
+    {
+      "os": "linux",
+      "target": "^gpui_linux::linux::x11::client$",
+      "message": "Found no xinput mouse pointers\\.",
+      "summary": "`Found no xinput mouse pointers` line(s). The dummy X server has no pointer device."
+    },
+    {
+      "os": "windows",
+      "target": "gpui_windows/src/platform\\.rs:",
+      "message": "The notification platform is unavailable\\. \\(0x803E0105\\)",
+      "requires_dnd_toggle": true,
+      "blocked_detail": "runner notification platform unavailable (0x803E0105) after a Do not disturb toggle",
+      "summary": "notification-platform 0x803E0105 ERROR line(s) after a Do not disturb toggle."
+    }
+  ]
+}

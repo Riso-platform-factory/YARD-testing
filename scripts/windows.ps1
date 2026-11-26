@@ -223,7 +223,6 @@ $exe = Join-Path $env:CARGO_TARGET_DIR 'debug/yard.exe'
 $report = Join-Path $PSScriptRoot results.py
 $tesseract = Join-Path $env:ProgramFiles 'Tesseract-OCR/tesseract.exe'
 if (-not (Test-Path $tesseract)) { $tesseract = (Get-Command tesseract.exe).Source }
-$env:YARD_LIFECYCLE = 'info,yard_shell=debug,yard_ui=debug,file_dialog_tour=debug,notification_tour=debug'
 
 function Wait-Observation([string]$Description, [scriptblock]$Read, [int]$Seconds = 12) {
     $timer = [Diagnostics.Stopwatch]::StartNew()
@@ -296,14 +295,6 @@ function Trace([string]$Group) {
     $output = & python $report trace $caseDir $Group @args 2>&1
     if ($LASTEXITCODE -ne 0) { throw ($output -join ' ') }
     Driver-Log ($output -join ' ')
-}
-
-function File-Trace {
-    Trace file-dialog --field extension=file_dialog_tour --field "kind=$dialogKind" @args
-}
-
-function Notify-Trace {
-    Trace notification --field extension=notification_tour @args
 }
 
 function Get-RawUiaDescendants($Window) {
@@ -450,16 +441,9 @@ function Read-Card([string]$Image, [string[]]$Expected) {
     throw ($output -join ' ')
 }
 
-function Start-Yard([string]$Feature, [string]$Tour) {
+function Start-Yard([string]$TourVariable, [string]$Tour) {
     $env:YARD_HOME = Join-Path $caseDir home
-    $env:FILE_DIALOG_TOUR = $null
-    $env:NOTIFICATION_TOUR = $null
-    if ($Feature -eq 'file') { $env:FILE_DIALOG_TOUR = $Tour } else {
-        $env:NOTIFICATION_TOUR = $Tour
-        $env:YARD_LOG = 'trace'
-        # zlog gives ZED_LOG and the CI default precedence over YARD_LOG.
-        $env:ZED_LOG = 'trace'
-    }
+    Set-Item -LiteralPath "Env:$TourVariable" -Value $Tour
     New-Item -Path $env:YARD_HOME -ItemType Directory -Force | Out-Null
     $options = @{
         ArgumentList = 'dev'; WorkingDirectory = $source; PassThru = $true
@@ -625,184 +609,71 @@ function Choose-Items($Dialog, [string]$Directory, [string[]]$Names) {
     }
 }
 
-function Assert-Chosen([string[]]$Paths) {
-    $options = @('--message', 'chosen')
-    foreach ($path in $Paths) { $options += @('--path', $path) }
-    File-Trace @options
-    Read-Card card $Paths
+
+function Enter-SaveName($Dialog, [string]$FixtureName) {
+    $edit = Wait-Observation 'native Save As filename Edit (ID 1001)' {
+        Find-Element $dialog @{ AutomationId = '1001'; ClassName = 'Edit'; IsOffscreen = $false }
+    }
+    $editHandle = [IntPtr]$edit.Current.NativeWindowHandle
+    if ($editHandle -eq [IntPtr]::Zero) { throw 'Save As filename Edit has no native HWND' }
+    # Real keystrokes also update the common dialog's filename state.
+    Focus-Window ([IntPtr]$dialog.Current.NativeWindowHandle)
+    Click-Element $edit
+    [System.Windows.Forms.SendKeys]::SendWait('^a')
+    [System.Windows.Forms.SendKeys]::SendWait($fixtureName)
+    try {
+        [void](Wait-Observation "filename Edit to contain '$fixtureName'" {
+            [DesktopInput]::ReadEdit($editHandle) -ceq $fixtureName
+        } 3)
+    } finally {
+        $actualName = [DesktopInput]::ReadEdit($editHandle)
+        Driver-Log "Filename Edit HWND $editHandle before Save: '$actualName'"
+    }
+    if ($actualName -cne $fixtureName) { throw "Expected filename '$fixtureName', found '$actualName'" }
+    Capture overwrite-filename
 }
 
-function File-Case([string]$Name) {
-    $dialogKind = 'open'
-    $tour = $Name
-    $label = switch ($Name) {
-        'open' { 'Open file' }
-        'open-many' { 'Open files' }
-        'folders' { 'Open folders' }
-        'mixed' { 'Open files and folders' }
-        'cancel' { $tour = 'open'; 'Open file' }
-        'save' { $dialogKind = 'save'; 'Choose save path' }
-        'overwrite' { $dialogKind = 'save'; $tour = 'save'; 'Choose save path' }
+function Confirm-SaveOverwrite($Dialog, $Ok, [string]$FixtureName) {
+    Invoke-DialogButton $ok
+    $confirm = Wait-Observation 'Confirm Save As prompt' {
+        $prompt = Native-Dialog 'Confirm Save As'
+        if ($prompt) { return $prompt }
+        Find-Element $dialog @{ ClassName = '#32770'; Name = 'Confirm Save As' }
     }
-    $fixtures = Join-Path $caseDir fixtures
-    New-Item -ItemType Directory -Path $fixtures -Force | Out-Null
-    Start-Yard file $tour
-    Click-Yard $label
-    File-Trace --message shown
-    $dialog = Wait-Observation "common item dialog for '$label'" { Native-Dialog }
-    Focus-Window ([IntPtr]$dialog.Current.NativeWindowHandle)
-    Capture chooser
-    Write-UiaTree $dialog chooser-uia.csv
-    if ($Name -ne 'cancel') {
-        $confirmLabel = switch ($Name) {
-            { $_ -in 'folders', 'mixed' } { 'Select Folder' }
-            { $_ -in 'save', 'overwrite' } { 'Save' }
-            default { 'Open' }
-        }
-        $ok = Dialog-Button $dialog '1' $confirmLabel
-        Driver-Log "Native #32770 dialog '$($dialog.Current.Name)', confirm button '$($ok.Current.Name)'"
+    Capture confirmation
+    Write-UiaTree $confirm confirmation-uia.csv
+    $content = Wait-Observation 'Confirm Save As ContentText' {
+        $text = Find-Element $confirm @{ AutomationId = 'ContentText'; IsOffscreen = $false }
+        if ($text) { $text.Current.Name }
     }
-    switch ($Name) {
-        'open' {
-            $file = Join-Path $fixtures alpha.txt
-            New-Item -ItemType File -Path $file | Out-Null
-            Set-EditValue (File-Name $dialog) $file
-            Invoke-DialogButton $ok
-            Assert-Chosen @($file)
-        }
-        { $_ -in 'open-many', 'folders', 'mixed' } {
-            $names = @('alpha.txt', 'bravo.txt')
-            $type = 'File'
-            if ($Name -ne 'open-many') {
-                $names = @('alpha', 'bravo')
-                $type = 'Directory'
-                if ($ok.Current.Name -ne 'Select Folder') {
-                    throw "Expected folder chooser, found confirm button '$($ok.Current.Name)'"
-                }
-            }
-            if ($Name -eq 'mixed') { File-Trace --level WARN --message 'showing a folder chooser' }
-            $paths = @($names | ForEach-Object { Join-Path $fixtures $_ })
-            foreach ($path in $paths) { New-Item -ItemType $type -Path $path | Out-Null }
-            Choose-Items $dialog $fixtures $names
-            Capture selection
-            Invoke-DialogButton $ok
-            Assert-Chosen $paths
-        }
-        'cancel' {
-            Invoke-DialogButton (Dialog-Button $dialog '2' Cancel)
-            File-Trace --level INFO --message cancelled
-            Read-Card card @('cancelled')
-        }
-        { $_ -in 'save', 'overwrite' } {
-            $profileDir = $env:USERPROFILE.TrimEnd('\')
-            $profileName = Split-Path -Leaf $profileDir
-            $value = Get-EditValue (File-Name $dialog)
-            $explorer = Get-ItemProperty 'HKCU:\Software\Microsoft\Windows\CurrentVersion\Explorer\Advanced' -ErrorAction SilentlyContinue
-            if ($value -cne 'Untitled.txt' -and ($value -cne 'Untitled' -or $explorer.HideFileExt -ne 1)) {
-                throw "Expected Untitled.txt, found '$value' (HideFileExt=$($explorer.HideFileExt))"
-            }
-            # ID 1001 also belongs to the filename Edit. The breadcrumb
-            # toolbar shows a folder name, which need not be an editable path.
-            $address = Wait-Observation 'native Save As breadcrumb toolbar' {
-                $bar = Find-Element $dialog @{
-                    AutomationId = '1001'; ClassName = 'ToolbarWindow32'; IsOffscreen = $false
-                }
-                if ($bar -and $bar.Current.Name -like 'Address: *') { $bar.Current.Name }
-            }
-            Capture save-address
-            if ($address -ne "Address: $profileName") {
-                throw "Expected profile breadcrumb 'Address: $profileName', found '$address'"
-            }
-            Driver-Log "Initial folder '$address', displayed file name '$value' (HideFileExt=$($explorer.HideFileExt))"
-            if ($Name -eq 'save') {
-                $file = Join-Path $profileDir Untitled.txt
-                if (Test-Path -LiteralPath $file) { throw "Unexpected pre-existing file $file" }
-                Invoke-DialogButton $ok
-                Assert-Chosen @($file)
-                if (Test-Path -LiteralPath $file) { throw "Save unexpectedly wrote $file" }
-                Driver-Log "No file exists at $file"
-            } else {
-                $file = Join-Path $profileDir "yard-overwrite-$($env:GITHUB_RUN_ID).txt"
-                if (Test-Path -LiteralPath $file) { throw "Unexpected pre-existing fixture $file" }
-                try {
-                    Set-Content -LiteralPath $file -Value 'fixture contents'
-                    $edit = Wait-Observation 'native Save As filename Edit (ID 1001)' {
-                        Find-Element $dialog @{ AutomationId = '1001'; ClassName = 'Edit'; IsOffscreen = $false }
-                    }
-                    $editHandle = [IntPtr]$edit.Current.NativeWindowHandle
-                    if ($editHandle -eq [IntPtr]::Zero) { throw 'Save As filename Edit has no native HWND' }
-                    $fixtureName = Split-Path -Leaf $file
-                    # Real keystrokes also update the common dialog's filename state.
-                    Focus-Window ([IntPtr]$dialog.Current.NativeWindowHandle)
-                    Click-Element $edit
-                    [System.Windows.Forms.SendKeys]::SendWait('^a')
-                    [System.Windows.Forms.SendKeys]::SendWait($fixtureName)
-                    try {
-                        [void](Wait-Observation "filename Edit to contain '$fixtureName'" {
-                            [DesktopInput]::ReadEdit($editHandle) -ceq $fixtureName
-                        } 3)
-                    } finally {
-                        $actualName = [DesktopInput]::ReadEdit($editHandle)
-                        Driver-Log "Filename Edit HWND $editHandle before Save: '$actualName'"
-                    }
-                    if ($actualName -cne $fixtureName) { throw "Expected filename '$fixtureName', found '$actualName'" }
-                    Capture overwrite-filename
-                    Invoke-DialogButton $ok
-                    $confirm = Wait-Observation 'Confirm Save As prompt' {
-                        $prompt = Native-Dialog 'Confirm Save As'
-                        if ($prompt) { return $prompt }
-                        Find-Element $dialog @{ ClassName = '#32770'; Name = 'Confirm Save As' }
-                    }
-                    Capture confirmation
-                    Write-UiaTree $confirm confirmation-uia.csv
-                    $content = Wait-Observation 'Confirm Save As ContentText' {
-                        $text = Find-Element $confirm @{ AutomationId = 'ContentText'; IsOffscreen = $false }
-                        if ($text) { $text.Current.Name }
-                    }
-                    Driver-Log "Confirm Save As ContentText: $content"
-                    if (-not $content.Contains($fixtureName)) { throw "Overwrite prompt does not name '$fixtureName'" }
-                    $yes = Wait-Observation 'Confirm Save As Yes task button' {
-                        $button = Find-Element $confirm @{ AutomationId = 'CommandButton_6'; IsOffscreen = $false }
-                        if ($button) { return $button }
-                        Find-Element $confirm @{ ClassName = 'CCPushButton'; Name = 'Yes'; IsOffscreen = $false }
-                    }
-                    $invoke = Get-Pattern $yes ([System.Windows.Automation.InvokePattern]::Pattern)
-                    if ($invoke) {
-                        $invoke.Invoke()
-                        Driver-Log 'Confirmed Yes through InvokePattern'
-                    } else {
-                        Focus-Window ([IntPtr]$confirm.Current.NativeWindowHandle)
-                        $bounds = $yes.Current.BoundingRectangle
-                        if ($bounds.IsEmpty) { throw 'Confirm Save As Yes has no visible bounds' }
-                        $x = [int]($bounds.X + $bounds.Width / 2)
-                        $y = [int]($bounds.Y + $bounds.Height / 2)
-                        $activated = $false
-                        try {
-                            $activated = [LegacyUia]::TryDefaultAction($x, $y, $script:app.Id, 'CommandButton_6')
-                        } catch { Driver-Log "LegacyIAccessiblePattern unavailable: $_" }
-                        if ($activated) {
-                            Driver-Log 'Confirmed Yes through LegacyIAccessiblePattern'
-                        } else {
-                            [DesktopInput]::ClickWithSendInput($x, $y)
-                            Driver-Log 'Clicked Yes through SendInput'
-                        }
-                    }
-                    Assert-Chosen @($file)
-                    if ((Get-Content -LiteralPath $file -Raw).Trim() -cne 'fixture contents') {
-                        throw "Existing file contents changed: $file"
-                    }
-                    Driver-Log 'Confirmed Yes and the fixture contents survived'
-                } finally {
-                    Remove-Item -LiteralPath $file -ErrorAction SilentlyContinue
-                }
-            }
+    Driver-Log "Confirm Save As ContentText: $content"
+    if (-not $content.Contains($fixtureName)) { throw "Overwrite prompt does not name '$fixtureName'" }
+    $yes = Wait-Observation 'Confirm Save As Yes task button' {
+        $button = Find-Element $confirm @{ AutomationId = 'CommandButton_6'; IsOffscreen = $false }
+        if ($button) { return $button }
+        Find-Element $confirm @{ ClassName = 'CCPushButton'; Name = 'Yes'; IsOffscreen = $false }
+    }
+    $invoke = Get-Pattern $yes ([System.Windows.Automation.InvokePattern]::Pattern)
+    if ($invoke) {
+        $invoke.Invoke()
+        Driver-Log 'Confirmed Yes through InvokePattern'
+    } else {
+        Focus-Window ([IntPtr]$confirm.Current.NativeWindowHandle)
+        $bounds = $yes.Current.BoundingRectangle
+        if ($bounds.IsEmpty) { throw 'Confirm Save As Yes has no visible bounds' }
+        $x = [int]($bounds.X + $bounds.Width / 2)
+        $y = [int]($bounds.Y + $bounds.Height / 2)
+        $activated = $false
+        try {
+            $activated = [LegacyUia]::TryDefaultAction($x, $y, $script:app.Id, 'CommandButton_6')
+        } catch { Driver-Log "LegacyIAccessiblePattern unavailable: $_" }
+        if ($activated) {
+            Driver-Log 'Confirmed Yes through LegacyIAccessiblePattern'
+        } else {
+            [DesktopInput]::ClickWithSendInput($x, $y)
+            Driver-Log 'Clicked Yes through SendInput'
         }
     }
-    $diagnostic = Join-Path $env:YARD_HOME 'logs/yard.log'
-    [void](Wait-Observation 'yard.log' { Test-Path -LiteralPath $diagnostic })
-    $errors = Select-String -LiteralPath $diagnostic -Pattern 'error.*could not show file dialog:'
-    if ($errors) { throw ($errors -join ' ') }
-    Driver-Log 'yard.log contains no chooser error'
 }
 
 function Toast-History([string]$AppId) {
@@ -1205,145 +1076,8 @@ function Toast-Probe {
     if ($dndIssue) { throw "$dndIssue. Probe delivery and activation passed." }
 }
 
-function Assert-ToastRegistration {
-    $registration = Get-ItemProperty -LiteralPath $yardRegistrationPath
-    if ($registration.DisplayName -cne 'yard') { throw "Registered display name is '$($registration.DisplayName)'" }
-    Driver-Log "AppUserModelId $yardId registered as yard after posting"
-}
-
-function Post-Toast([string]$Label, [string]$Tag, [int]$Count, [string]$Title, [string]$Body, [switch]$Mouse) {
-    Click-Yard $Label -Mouse:$Mouse
-    if ($Mouse) {
-        try { Trace button-click --field id=post --minimum $Count --timeout 2 }
-        catch {
-            if ($_.Exception.Message -notlike 'Expected * button-click *') { throw }
-            Driver-Log "Mouse click for '$Label' did not produce the expected button-click trace; retrying once."
-            Click-Yard $Label -Mouse
-            Trace button-click --field id=post --minimum $Count --timeout 2
-        }
-    }
-    $actionCount = if ($Tag -eq 'message') { 2 } else { 0 }
-    Notify-Trace --field "tag=$Tag" --field kind=show --message posted --event-field "title=$Title" --event-field "actions=$actionCount" --minimum $Count
-    $history = Wait-ToastHistory $yardId $Title $Body "post-$Count"
-    if ($Count -eq 1) { Assert-ToastRegistration }
-    return ,$history
-}
-
-function Check-Response([string]$Tag, [string]$Action) {
-    Trace notification-response --field extension=notification_tour --field "tag=$Tag" --field "action=$Action" --message handled
-    $response = if ($Action) { $Action } else { 'body' }
-    Focus-Window ([IntPtr]$script:yardWindow.Current.NativeWindowHandle)
-    Read-Card "card-$response" @("last response: $response, tag $Tag")
-}
-
 function Clear-ToastHistory {
     [Windows.UI.Notifications.ToastNotificationManager]::History.Clear($yardId)
-}
-
-function Start-AwayWindow {
-    $code = 'Add-Type -AssemblyName System.Windows.Forms; $form = New-Object Windows.Forms.Form; $form.Text = "YARD focus test"; $form.TopMost = $true; $form.ShowDialog()'
-    $encoded = [Convert]::ToBase64String([Text.Encoding]::Unicode.GetBytes($code))
-    $script:other = Start-Process (Join-Path $PSHOME powershell.exe) -ArgumentList @(
-        '-NoProfile', '-STA', '-EncodedCommand', $encoded
-    ) -PassThru
-    Wait-Observation 'independent focus-test form' {
-        $window = [DesktopInput]::FindWindow($script:other.Id, '', 'YARD focus test')
-        if ($window -ne [IntPtr]::Zero) { $window }
-    } 4
-}
-
-function Post-ActionToast([int]$Count) {
-    $xml = Post-Toast 'Post with buttons' message $Count 'New message' 'Reply, or mark it read'
-    if (-not $xml.SelectSingleNode('//action[@content="Reply" and @arguments="reply"]') -or
-        -not $xml.SelectSingleNode('//action[@content="Mark read" and @arguments="read"]')) {
-        throw "GetHistory post-$Count.xml is missing Reply/reply or Mark read/read"
-    }
-}
-
-function Notification-Case([string]$Name) {
-    $tour = if ($Name -eq 'in-front') { 'away' } else { $Name -replace '-(activation|post)$', '' }
-    Start-Yard notification $tour
-    if (Test-Path -LiteralPath $yardRegistrationPath) {
-        Clear-ToastHistory
-        [void](Wait-Observation 'empty YARD toast history before the case' { @(Toast-History $yardId).Count -eq 0 })
-    }
-    switch ($Name) {
-        { $_ -in 'simple-post', 'simple-activation' } {
-            [void](Post-Toast Post hello 1 Hello 'From the notification tour' -Mouse:($Name -eq 'simple-post'))
-            if ($Name -eq 'simple-activation') {
-                Activate-Toast Hello 'From the notification tour' yard '' toast
-                Check-Response hello ''
-            }
-        }
-        'actions-post' { Post-ActionToast 1 }
-        'actions-activation' {
-            $count = 0
-            foreach ($action in @('Reply', 'Mark read', '')) {
-                $count++
-                Post-ActionToast $count
-                Activate-Toast 'New message' 'Reply, or mark it read' yard $action "toast-$count"
-                $id = switch ($action) { 'Reply' { 'reply' } 'Mark read' { 'read' } default { '' } }
-                Check-Response message $id
-                Clear-ToastHistory
-                [void](Wait-Observation 'empty history after activation' { @(Toast-History $yardId).Count -eq 0 })
-            }
-        }
-        'replace' {
-            $firstTag = $null
-            foreach ($i in 1..3) {
-                $xml = Post-Toast 'Post count' counter $i Counter "Count $i" -Mouse
-                $tag = $xml.SelectSingleNode('/history/entry').GetAttribute('tag')
-                if (-not $tag -or ($firstTag -and $tag -cne $firstTag)) {
-                    throw "Expected the tag '$firstTag' to persist across posts, found '$tag' in post-$i.xml"
-                }
-                $firstTag = $tag
-            }
-            Capture count-3
-        }
-        'dismiss' {
-            [void](Post-Toast Post dismissable 1 Dismissable 'Dismiss me from the tour')
-            Capture before-dismiss
-            Click-Yard Dismiss
-            Notify-Trace --field tag=dismissable --field kind=dismiss --message dismissed
-            try {
-                [void](Wait-Observation 'empty YARD toast history after Dismiss' {
-                    @(Toast-History $yardId).Count -eq 0
-                } 5)
-            } finally {
-                [void](Toast-Xml after-dismiss @(Toast-History $yardId))
-                Capture after-dismiss
-            }
-        }
-        'away' {
-            $otherHandle = Start-AwayWindow
-            Focus-Window ([IntPtr]$script:yardWindow.Current.NativeWindowHandle)
-            Click-Yard 'Post in five seconds'
-            Focus-Window $otherHandle
-            $foreground = [DesktopInput]::GetForegroundWindow()
-            if ($foreground -ne $otherHandle -or $foreground -eq [IntPtr]$script:yardWindow.Current.NativeWindowHandle) {
-                throw "Expected focus-test HWND $otherHandle instead of YARD, found $foreground"
-            }
-            Driver-Log "Focus-test HWND $foreground is foreground and YARD is inactive"
-            Trace notification-tour-away --level INFO --message 'posted: no window is in front'
-            Notify-Trace --field tag=away --field kind=show --message posted
-            [void](Wait-ToastHistory $yardId 'While you were away' 'Posted from the tour' away)
-            Assert-ToastRegistration
-            Capture away-toast
-            Focus-Window ([IntPtr]$script:yardWindow.Current.NativeWindowHandle)
-            Read-Card card @('posted')
-        }
-        'in-front' {
-            Click-Yard 'Post in five seconds'
-            Trace notification-tour-away --level INFO --message 'not posted: a window is in front'
-            if ([DesktopInput]::GetForegroundWindow() -ne [IntPtr]$script:yardWindow.Current.NativeWindowHandle) {
-                throw 'YARD was not foreground when the timer completed'
-            }
-            Read-Card card @('not posted: a window is in front')
-            $history = @(Toast-History $yardId)
-            [void](Toast-Xml in-front $history)
-            if ($history.Count) { throw "Unexpected toast while YARD was foreground ($($history.Count))" }
-        }
-    }
 }
 
 function Write-Result([string]$Directory, [string]$Status, [string]$Detail) {
@@ -1351,7 +1085,7 @@ function Write-Result([string]$Directory, [string]$Status, [string]$Detail) {
     Set-Content -LiteralPath (Join-Path $Directory result.txt) -Encoding UTF8 -Value @($Status, $Detail)
 }
 
-function Run-Case([string]$Name, [scriptblock]$Test, [string]$FailureStatus = 'FAIL') {
+function Run-Case([string]$Name, [scriptblock]$Test, [string]$FailureStatus = 'FAIL', [string]$PassNote = '') {
     $caseDir = Join-Path $results $Name
     New-Item -ItemType Directory -Path $caseDir -Force | Out-Null
     Write-Host "Running $Name"
@@ -1390,13 +1124,12 @@ function Run-Case([string]$Name, [scriptblock]$Test, [string]$FailureStatus = 'F
         $script:yardWindow = $null
         $script:yardHandle = [IntPtr]::Zero
         $env:YARD_HOME = $null
-        $env:FILE_DIALOG_TOUR = $null
-        $env:NOTIFICATION_TOUR = $null
+        Remove-Item -LiteralPath "Env:$($feature.tour)" -ErrorAction SilentlyContinue
         $env:YARD_LOG = $null
         $env:ZED_LOG = $null
     }
-    if ($status -eq 'PASS' -and $Name -in @('simple-post', 'actions-post', 'replace', 'dismiss', 'away', 'in-front')) {
-        $detail += ' Notification delivery check: history only.'
+    if ($status -eq 'PASS') {
+        $detail += $PassNote
     }
     if ($status -eq 'PASS' -and $uiaFallbacks.Count) {
         $detail += " UIA did not expose the button: $($uiaFallbacks -join ', '). Coordinate fallback used."
@@ -1428,19 +1161,30 @@ $os = Get-CimInstance Win32_OperatingSystem
 Set-Content -LiteralPath (Join-Path $results system.txt) -Encoding UTF8 -Value (
     "$($os.Caption), version $($os.Version), build $($os.BuildNumber)."
 )
-$fileCases = @('open', 'open-many', 'folders', 'mixed', 'save', 'overwrite', 'cancel')
-$notificationCases = @('simple-post', 'actions-post', 'replace', 'dismiss', 'away', 'in-front')
-$activationCases = @('simple-activation', 'actions-activation')
+
+$plan = & python (Join-Path $PSScriptRoot features.py) windows
+if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+$plan = $plan | ConvertFrom-Json
+$lifecycle = @($plan | ForEach-Object { ",$($_.lifecycle)=debug" }) -join ''
+$env:YARD_LIFECYCLE = "info,yard_shell=debug,yard_ui=debug$lifecycle"
 $script:leftoverProcesses = [System.Collections.Generic.List[System.Diagnostics.Process]]::new()
-if (Build-Feature file $env:FILE_COMMIT $fileCases) {
-    foreach ($case in $fileCases) { [void](Run-Case $case { File-Case $case }) }
+
+function Invoke-Feature($Feature) {
+    $names = $feature.cases.windows
+    if ($script:builtCommit -ne $feature.commit) {
+        $script:builtCommit = ''
+        if (-not (Build-Feature $feature.build_log $feature.commit $names)) { return }
+        $script:builtCommit = $feature.commit
+    }
+    function Complete-Feature {}
+    . (Join-Path $PSScriptRoot "../features/$($feature.slug)/windows.ps1")
+    if ($feature.preflight.windows) {
+        [void](Run-Case $feature.preflight.windows { Toast-Probe } BLOCKED)
+    }
+    foreach ($name in $names) { Run-FeatureCase $name }
+    Complete-Feature
 }
 
-if (Build-Feature notification $env:NOTIFICATION_COMMIT ($notificationCases + $activationCases)) {
-    [void](Run-Case toast-probe { Toast-Probe } BLOCKED)
-    foreach ($case in ($notificationCases + $activationCases)) {
-        [void](Run-Case $case { Notification-Case $case })
-    }
-    try { Clear-ToastHistory } catch { Write-Warning "Toast history cleanup failed: $_" }
-}
+$script:builtCommit = ''
+foreach ($feature in $plan) { Invoke-Feature $feature }
 exit 0
