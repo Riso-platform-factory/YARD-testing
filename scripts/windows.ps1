@@ -22,6 +22,7 @@ public static class DesktopInput {
     [DllImport("user32.dll")] static extern void keybd_event(byte key, byte scan, uint flags, UIntPtr extra);
     [DllImport("user32.dll")] public static extern bool SetForegroundWindow(IntPtr window);
     [DllImport("user32.dll")] public static extern IntPtr GetForegroundWindow();
+    [DllImport("user32.dll")] public static extern uint GetDpiForWindow(IntPtr window);
     [DllImport("kernel32.dll")] static extern uint GetCurrentThreadId();
     [DllImport("user32.dll")] static extern bool AttachThreadInput(uint from, uint to, bool attach);
     [DllImport("user32.dll", SetLastError = true)]
@@ -294,12 +295,88 @@ function Notify-Trace {
     Trace notification --field extension=notification_tour @args
 }
 
-function Click-Yard([string]$Label) {
-    $button = Wait-Observation "YARD button '$Label'" {
-        Find-Element $script:yardWindow @{ Name = $Label; ControlType = $buttonType }
+function Get-RawUiaDescendants($Window) {
+    $walker = [System.Windows.Automation.TreeWalker]::RawViewWalker
+    $pending = [System.Collections.Generic.Stack[System.Windows.Automation.AutomationElement]]::new()
+    $first = $walker.GetFirstChild($Window)
+    if ($first) { $pending.Push($first) }
+    while ($pending.Count) {
+        $node = $pending.Pop()
+        $node
+        $sibling = $walker.GetNextSibling($node)
+        if ($sibling) { $pending.Push($sibling) }
+        $child = $walker.GetFirstChild($node)
+        if ($child) { $pending.Push($child) }
     }
-    Invoke-Element $button
-    Driver-Log "UI Automation invoked YARD button '$Label'"
+}
+
+function Find-YardButton($Window, [string]$Label, [switch]$AnyControlType) {
+    $properties = @{ Name = $Label; IsOffscreen = $false }
+    if (-not $AnyControlType) { $properties.ControlType = $buttonType }
+    $button = Find-Element $Window $properties
+    if ($button) { return $button }
+    Get-RawUiaDescendants $Window | Where-Object {
+        $_.Current.Name -ceq $Label -and -not $_.Current.IsOffscreen -and
+            ($AnyControlType -or $_.Current.ControlType -eq $buttonType)
+    } | Select-Object -First 1
+}
+
+function Click-Yard([string]$Label) {
+    $handle = $script:yardHandle
+    Focus-Window $handle
+    $button = $null
+    $timer = [Diagnostics.Stopwatch]::StartNew()
+    do {
+        try {
+            $script:yardWindow = [System.Windows.Automation.AutomationElement]::FromHandle($handle)
+            $button = Find-YardButton $script:yardWindow $Label
+            if ($button) { break }
+        } catch [System.Windows.Automation.ElementNotAvailableException] {
+            # GPUI can rebuild its accessibility tree between queries.
+        }
+        [System.Windows.Forms.Application]::DoEvents()
+        Start-Sleep -Milliseconds 150
+    } while ($timer.Elapsed.TotalSeconds -lt 12)
+    if ($button) {
+        Invoke-Element $button
+        Driver-Log "UI Automation invoked YARD button '$Label'"
+        return
+    }
+
+    $script:yardWindow = [System.Windows.Automation.AutomationElement]::FromHandle($handle)
+    $fileName = 'yard-' + ($Label -replace '[^A-Za-z0-9]+', '-').ToLowerInvariant() + '-uia.csv'
+    try { Write-UiaTree $script:yardWindow $fileName -Raw }
+    catch {
+        Driver-Log "Raw UIA dump failed: $_"
+        try { Write-UiaTree $script:yardWindow $fileName }
+        catch { Driver-Log "Could not dump YARD UIA tree: $_" }
+    }
+    Driver-Log "UIA did not expose the button '$Label' as a visible Button after 12 seconds (FindAll and RawView)."
+    $uiaFallbacks.Add($Label)
+
+    Focus-Window $handle
+    $hint = $null
+    try { $hint = Find-YardButton $script:yardWindow $Label -AnyControlType }
+    catch [System.Windows.Automation.ElementNotAvailableException] {
+        Driver-Log 'The provider replaced the UIA tree while checking fallback bounds.'
+    }
+    if ($hint -and -not $hint.Current.BoundingRectangle.IsEmpty) {
+        Driver-Log "Coordinate fallback: click '$Label' at the named UIA element's bounds."
+        Click-Element $hint
+        return
+    }
+    $bounds = $script:yardWindow.Current.BoundingRectangle
+    if ($bounds.IsEmpty) { throw "YARD HWND $handle has no visible bounds for '$Label'" }
+    # Both pinned tours stack the buttons at the upper-left. Dismiss is
+    # the only second button. Offsets are measured from the runner screenshots.
+    $scale = [DesktopInput]::GetDpiForWindow($handle) / 96.0
+    if ($scale -le 0) { throw "Could not read DPI for YARD HWND $handle" }
+    $row = if ($Label -eq 'Dismiss') { 74 } else { 48 }
+    $x = [int]($bounds.Left + 24 * $scale)
+    $y = [int]($bounds.Top + $row * $scale)
+    if ($x -ge $bounds.Right -or $y -ge $bounds.Bottom) { throw "Fallback point is outside YARD HWND $handle" }
+    Driver-Log "Coordinate fallback: no usable UIA bounds for '$Label'; click its card row at ($x, $y)."
+    [DesktopInput]::ClickWithSendInput($x, $y)
 }
 
 function Capture([string]$Name, $Window) {
@@ -367,6 +444,7 @@ function Start-Yard([string]$Feature, [string]$Tour) {
     } 20
     Driver-Log "Found YARD HWND $handle"
     Focus-Window $handle
+    $script:yardHandle = $handle
     $script:yardWindow = [System.Windows.Automation.AutomationElement]::FromHandle($handle)
 }
 
@@ -389,11 +467,12 @@ function Native-Dialog([string]$Title) {
     }
 }
 
-function Write-DialogTree($Dialog, [string]$FileName) {
+function Write-UiaTree($Window, [string]$FileName, [switch]$Raw) {
     $path = Join-Path $caseDir $FileName
     $all = [System.Windows.Automation.Condition]::TrueCondition
     $scope = [System.Windows.Automation.TreeScope]::Subtree
-    $rows = foreach ($element in $Dialog.FindAll($scope, $all)) {
+    $elements = if ($Raw) { $Window; Get-RawUiaDescendants $Window } else { $Window.FindAll($scope, $all) }
+    $rows = foreach ($element in $elements) {
         try {
             $current = $element.Current
             [pscustomobject]@{
@@ -408,7 +487,7 @@ function Write-DialogTree($Dialog, [string]$FileName) {
         }
     }
     $rows | Export-Csv -LiteralPath $path -NoTypeInformation -Encoding UTF8
-    Driver-Log "Native dialog HWND $($Dialog.Current.NativeWindowHandle) UIA subtree: $FileName"
+    Driver-Log "HWND $($Window.Current.NativeWindowHandle) UIA subtree: $FileName"
 }
 
 function Dialog-Button($Dialog, [string]$Id, [string]$Label) {
@@ -539,7 +618,7 @@ function File-Case([string]$Name) {
     $dialog = Wait-Observation "common item dialog for '$label'" { Native-Dialog }
     Focus-Window ([IntPtr]$dialog.Current.NativeWindowHandle)
     Capture chooser
-    Write-DialogTree $dialog chooser-uia.csv
+    Write-UiaTree $dialog chooser-uia.csv
     if ($Name -ne 'cancel') {
         $confirmLabel = switch ($Name) {
             { $_ -in 'folders', 'mixed' } { 'Select Folder' }
@@ -641,7 +720,7 @@ function File-Case([string]$Name) {
                         Find-Element $dialog @{ ClassName = '#32770'; Name = 'Confirm Save As' }
                     }
                     Capture confirmation
-                    Write-DialogTree $confirm confirmation-uia.csv
+                    Write-UiaTree $confirm confirmation-uia.csv
                     $content = Wait-Observation 'Confirm Save As ContentText' {
                         $text = Find-Element $confirm @{ AutomationId = 'ContentText'; IsOffscreen = $false }
                         if ($text) { $text.Current.Name }
@@ -1032,6 +1111,7 @@ function Run-Case([string]$Name, [scriptblock]$Test, [string]$FailureStatus = 'F
     Write-Host "Running $Name"
     $status = 'PASS'
     $detail = 'All checks passed. See checks.txt for trace and OS evidence.'
+    $uiaFallbacks = [System.Collections.Generic.List[string]]::new()
     try {
         & $Test
     } catch [ToastSurfaceUnavailableException] {
@@ -1055,9 +1135,13 @@ function Run-Case([string]$Name, [scriptblock]$Test, [string]$FailureStatus = 'F
         $script:app = $null
         $script:other = $null
         $script:yardWindow = $null
+        $script:yardHandle = [IntPtr]::Zero
         $env:YARD_HOME = $null
         $env:FILE_DIALOG_TOUR = $null
         $env:NOTIFICATION_TOUR = $null
+    }
+    if ($status -eq 'PASS' -and $uiaFallbacks.Count) {
+        $detail += " UIA did not expose the button: $($uiaFallbacks -join ', '). Coordinate fallback used."
     }
     Write-Result $caseDir $status $detail
     if ($status -ne 'PASS') { return $detail }
