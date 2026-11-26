@@ -17,31 +17,49 @@ public static class DesktopInput {
     [DllImport("user32.dll")] static extern bool IsWindowVisible(IntPtr window);
     [DllImport("user32.dll", CharSet = CharSet.Unicode)]
     static extern int GetClassName(IntPtr window, StringBuilder name, int capacity);
+    [DllImport("user32.dll", CharSet = CharSet.Unicode)]
+    static extern int GetWindowText(IntPtr window, StringBuilder text, int capacity);
+    [DllImport("user32.dll")] static extern void keybd_event(byte key, byte scan, uint flags, UIntPtr extra);
     [DllImport("user32.dll")] public static extern bool SetForegroundWindow(IntPtr window);
     [DllImport("user32.dll")] public static extern IntPtr GetForegroundWindow();
     [DllImport("user32.dll")] static extern bool SetCursorPos(int x, int y);
     [DllImport("user32.dll")] static extern void mouse_event(uint flags, uint x, uint y, uint data, UIntPtr extra);
     [DllImport("shell32.dll", CharSet = CharSet.Unicode)]
     public static extern int SetCurrentProcessExplicitAppUserModelID(string appId);
-    public static IntPtr FindYardWindow(uint processId) {
+    public static IntPtr FindWindow(uint processId, string windowClass, string title) {
         IntPtr result = IntPtr.Zero;
         EnumWindows(delegate(IntPtr window, IntPtr state) {
-            uint owner;
-            GetWindowThreadProcessId(window, out owner);
-            if (owner != processId || !IsWindowVisible(window)) return true;
+            uint windowProcess;
+            GetWindowThreadProcessId(window, out windowProcess);
+            if (windowProcess != processId || !IsWindowVisible(window)) return true;
             var name = new StringBuilder(256);
             GetClassName(window, name, name.Capacity);
-            if (name.ToString() != "Zed::Window") return true;
+            if (name.ToString() != windowClass) return true;
+            if (!String.IsNullOrEmpty(title)) {
+                var text = new StringBuilder(256);
+                GetWindowText(window, text, text.Capacity);
+                if (text.ToString() != title) return true;
+            }
             result = window;
             return false;
         }, IntPtr.Zero);
         return result;
+    }
+    public static void OpenNotificationCenter() {
+        keybd_event(0x5b, 0, 0, UIntPtr.Zero); // Left Windows
+        keybd_event(0x4e, 0, 0, UIntPtr.Zero); // N
+        keybd_event(0x4e, 0, 2, UIntPtr.Zero);
+        keybd_event(0x5b, 0, 2, UIntPtr.Zero);
     }
     public static void Click(int x, int y) {
         if (!SetCursorPos(x, y)) throw new InvalidOperationException("SetCursorPos failed");
         mouse_event(2, 0, 0, 0, UIntPtr.Zero);
         mouse_event(4, 0, 0, 0, UIntPtr.Zero);
     }
+}
+
+public sealed class ToastSurfaceUnavailableException : Exception {
+    public ToastSurfaceUnavailableException(string message) : base(message) {}
 }
 
 // Use the token-returning WinRT event accessors. The callback can run on a
@@ -237,7 +255,7 @@ function Start-Yard([string]$Feature, [string]$Tour) {
     $handle = Wait-Observation "visible Zed::Window for YARD PID $processId" {
         $script:app.Refresh()
         if ($script:app.HasExited) { throw "YARD exited with $($script:app.ExitCode)" }
-        $window = [DesktopInput]::FindYardWindow($processId)
+        $window = [DesktopInput]::FindWindow($processId, 'Zed::Window', '')
         if ($window -ne [IntPtr]::Zero) { $window }
     } 20
     Driver-Log "Found YARD HWND $handle"
@@ -258,9 +276,10 @@ function Stop-TestProcess($Process) {
 }
 
 function Native-Dialog([string]$Title) {
-    $properties = @{ ClassName = '#32770'; ProcessId = [int]$script:app.Id }
-    if ($Title) { $properties.Name = $Title }
-    Find-Element $root $properties $children
+    $handle = [DesktopInput]::FindWindow($script:app.Id, '#32770', $Title)
+    if ($handle -ne [IntPtr]::Zero) {
+        [System.Windows.Automation.AutomationElement]::FromHandle($handle)
+    }
 }
 
 function Dialog-Button($Dialog, [string]$Id) {
@@ -472,7 +491,7 @@ function Toast-View([string]$Title) {
     }
 }
 
-function Activate-Toast([string]$Title, [string]$Sender, [string]$Action, [string]$Image) {
+function Activate-Banner([string]$Title, [string]$Sender, [string]$Action, [string]$Image) {
     $view = Wait-Observation "interactive ShellExperienceHost toast '$Title'" { Toast-View $Title } 5
     $senderNode = Find-Element $view @{ AutomationId = 'SenderName' }
     if (-not $senderNode -or $senderNode.Current.Name -cne $Sender) {
@@ -496,6 +515,65 @@ function Activate-Toast([string]$Title, [string]$Sender, [string]$Action, [strin
     Driver-Log "Activated '$Title' toast from '$Sender' ($Image.png)"
 }
 
+function Center-Item([string]$Title) {
+    foreach ($shell in @(Get-Process ShellExperienceHost, ShellHost, explorer -ErrorAction SilentlyContinue)) {
+        foreach ($window in (Find-Elements $root $children @{ ProcessId = [int]$shell.Id })) {
+            $item = Find-Element $window @{ Name = $Title; IsOffscreen = $false }
+            if ($item) { return $item }
+        }
+    }
+}
+
+function Activate-Toast([string]$Title, [string]$Sender, [string]$Action, [string]$Image) {
+    try {
+        Activate-Banner $Title $Sender $Action $Image
+        return
+    } catch {
+        $bannerReason = $_.Exception.Message
+        Driver-Log "Banner unavailable: $bannerReason"
+    }
+    try {
+        Driver-Log 'Opening Notification Center with Win+N'
+        [DesktopInput]::OpenNotificationCenter()
+        $item = Wait-Observation "visible Notification Center entry '$Title'" { Center-Item $Title } 5
+        Capture "$Image-center"
+        $dnd = Center-Item 'Do not disturb'
+        if ($dnd) {
+            $toggle = Get-Pattern $dnd ([System.Windows.Automation.TogglePattern]::Pattern)
+            if ($toggle) {
+                $state = $toggle.Current.ToggleState
+                Driver-Log "Notification Center Do not disturb state: $state"
+                if ($state -eq [System.Windows.Automation.ToggleState]::On) {
+                    $toggle.Toggle()
+                    Driver-Log 'Turned off Do not disturb on the hosted runner'
+                }
+            }
+        }
+        if ($Action) {
+            $walker = [System.Windows.Automation.TreeWalker]::ControlViewWalker
+            $parent = $item
+            $button = $null
+            for ($depth = 0; $parent -and $depth -lt 5; $depth++) {
+                if ($parent.Current.ControlType -eq [System.Windows.Automation.ControlType]::Window) { break }
+                $button = Find-Element $parent @{ Name = $Action; ControlType = $buttonType; IsOffscreen = $false }
+                if ($button) { break }
+                $parent = $walker.GetParent($parent)
+            }
+            if (-not $button) { throw "No visible '$Action' button for '$Title' in Notification Center" }
+            Invoke-Element $button
+        } else {
+            Invoke-Element $item
+        }
+        Driver-Log "Activated '$Title' from Notification Center ($Image-center.png)"
+    } catch {
+        $reason = $_.Exception.Message
+        try { Capture "$Image-center" } catch { Driver-Log "Notification Center screenshot failed: $_" }
+        try { [System.Windows.Forms.SendKeys]::SendWait('{ESC}') }
+        catch { Driver-Log "Notification Center close failed: $_" }
+        throw [ToastSurfaceUnavailableException]::new("Banner: $bannerReason. Notification Center: $reason")
+    }
+}
+
 function Toast-Probe {
     [Windows.UI.Notifications.ToastNotificationManager, Windows.UI.Notifications, ContentType=WindowsRuntime] | Out-Null
     [Windows.UI.Notifications.ToastNotification, Windows.UI.Notifications, ContentType=WindowsRuntime] | Out-Null
@@ -504,14 +582,25 @@ function Toast-Probe {
     Driver-Log (Get-Process explorer, ShellExperienceHost, ShellHost -ErrorAction SilentlyContinue |
         Select-Object Name, Id, SessionId | Out-String)
     foreach ($key in @('HKCU:\Software\Microsoft\Windows\CurrentVersion\PushNotifications',
-                       'HKCU:\Software\Policies\Microsoft\Windows\Explorer')) {
+                       'HKCU:\Software\Policies\Microsoft\Windows\Explorer',
+                       'HKCU:\Software\Policies\Microsoft\Windows\CurrentVersion\PushNotifications',
+                       'HKLM:\Software\Policies\Microsoft\Windows\CurrentVersion\PushNotifications')) {
         if (Test-Path $key) { Driver-Log (Get-ItemProperty $key | Out-String) }
     }
     $probeId = 'vn.risotech.yard.runner.probe'
     $key = "HKCU:\Software\Classes\AppUserModelId\$probeId"
     $activation = $null
-    $stage = 'register probe AppUserModelID'
+    $stage = 'check the runner toast preference'
     try {
+        Driver-Log "Toast probe: $stage"
+        $preferences = 'HKCU:\Software\Microsoft\Windows\CurrentVersion\PushNotifications'
+        $setting = Get-ItemProperty -LiteralPath $preferences -Name ToastEnabled -ErrorAction SilentlyContinue
+        if ($null -eq $setting -or $setting.ToastEnabled -ne 1) {
+            if (-not (Test-Path $preferences)) { [void](New-Item -Path $preferences) }
+            [void](New-ItemProperty -LiteralPath $preferences -Name ToastEnabled -Value 1 -PropertyType DWord -Force)
+            Driver-Log "Set runner ToastEnabled=1 (previous value: '$($setting.ToastEnabled)')"
+        }
+        $stage = 'register probe AppUserModelID'
         Driver-Log "Toast probe: $stage"
         [void](New-Item $key -Force)
         [void](New-ItemProperty $key -Name DisplayName -Value 'YARD probe' -PropertyType String -Force)
@@ -535,7 +624,7 @@ function Toast-Probe {
         $stage = 'read the probe toast in GetHistory'
         Driver-Log "Toast probe: $stage"
         [void](Wait-ToastHistory $probeId 'YARD runner probe' 'Activation test' probe-history)
-        $stage = 'find and activate the probe toast banner'
+        $stage = 'find and activate the probe toast'
         Driver-Log "Toast probe: $stage"
         Activate-Toast 'YARD runner probe' 'YARD probe' '' probe-banner
         $stage = 'wait for the WinRT Activated callback'
@@ -579,8 +668,16 @@ function Start-AwayWindow {
     Wait-Observation 'independent focus-test window' { Main-Handle $script:other }
 }
 
+function Post-ActionToast([int]$Count) {
+    $xml = Post-Toast 'Post with buttons' message $Count 'New message' 'Reply, or mark it read'
+    if (-not $xml.SelectSingleNode('//action[@content="Reply" and @arguments="reply"]') -or
+        -not $xml.SelectSingleNode('//action[@content="Mark read" and @arguments="read"]')) {
+        throw "GetHistory post-$Count.xml is missing Reply/reply or Mark read/read"
+    }
+}
+
 function Notification-Case([string]$Name) {
-    $tour = if ($Name -eq 'in-front') { 'away' } else { $Name }
+    $tour = if ($Name -eq 'in-front') { 'away' } else { $Name -replace '-activation$', '' }
     $otherHandle = if ($Name -eq 'away') { Start-AwayWindow }
     Start-Yard notification $tour
     $registration = Get-ItemProperty "HKCU:\Software\Classes\AppUserModelId\$yardId"
@@ -589,20 +686,19 @@ function Notification-Case([string]$Name) {
     Clear-ToastHistory
     [void](Wait-Observation 'empty YARD toast history before the case' { @(Toast-History $yardId).Count -eq 0 })
     switch ($Name) {
-        'simple' {
+        { $_ -in 'simple', 'simple-activation' } {
             [void](Post-Toast Post hello 1 Hello 'From the notification tour')
-            Activate-Toast Hello yard '' toast
-            Check-Response hello ''
+            if ($Name -eq 'simple-activation') {
+                Activate-Toast Hello yard '' toast
+                Check-Response hello ''
+            }
         }
-        'actions' {
+        'actions' { Post-ActionToast 1 }
+        'actions-activation' {
             $count = 0
             foreach ($action in @('Reply', 'Mark read', '')) {
                 $count++
-                $xml = Post-Toast 'Post with buttons' message $count 'New message' 'Reply, or mark it read'
-                if (-not $xml.SelectSingleNode('//action[@content="Reply" and @arguments="reply"]') -or
-                    -not $xml.SelectSingleNode('//action[@content="Mark read" and @arguments="read"]')) {
-                    throw "GetHistory post-$count.xml is missing Reply/reply or Mark read/read"
-                }
+                Post-ActionToast $count
                 Activate-Toast 'New message' yard $action "toast-$count"
                 $id = switch ($action) { 'Reply' { 'reply' } 'Mark read' { 'read' } default { '' } }
                 Check-Response message $id
@@ -674,6 +770,10 @@ function Run-Case([string]$Name, [scriptblock]$Test, [string]$FailureStatus = 'F
     $detail = 'All checks passed. See checks.txt for trace and OS evidence.'
     try {
         & $Test
+    } catch [ToastSurfaceUnavailableException] {
+        $status = 'BLOCKED'
+        $detail = $_.Exception.Message
+        Driver-Log $detail
     } catch {
         $status = $FailureStatus
         $detail = $_.Exception.Message
@@ -724,21 +824,23 @@ Set-Content -LiteralPath (Join-Path $results system.txt) -Encoding UTF8 -Value (
 )
 $fileCases = @('open', 'open-many', 'folders', 'mixed', 'save', 'overwrite', 'cancel')
 $notificationCases = @('simple', 'actions', 'replace', 'dismiss', 'away', 'in-front')
+$activationCases = @('simple-activation', 'actions-activation')
 $buildFailed = $false
 if (Build-Feature file $env:FILE_COMMIT $fileCases) {
     foreach ($case in $fileCases) { [void](Run-Case $case { File-Case $case }) }
 } else { $buildFailed = $true }
 
 $probeReason = Run-Case toast-probe { Toast-Probe } BLOCKED
-if (Build-Feature notification $env:NOTIFICATION_COMMIT $notificationCases) {
+if (Build-Feature notification $env:NOTIFICATION_COMMIT ($notificationCases + $activationCases)) {
+    foreach ($case in $notificationCases) { [void](Run-Case $case { Notification-Case $case }) }
     if ($probeReason) {
-        foreach ($case in $notificationCases) {
+        foreach ($case in $activationCases) {
             Write-Result (Join-Path $results $case) BLOCKED "Toast preflight: $probeReason"
         }
     } else {
-        foreach ($case in $notificationCases) { [void](Run-Case $case { Notification-Case $case }) }
-        Clear-ToastHistory
+        foreach ($case in $activationCases) { [void](Run-Case $case { Notification-Case $case }) }
     }
+    try { Clear-ToastHistory } catch { Write-Warning "Toast history cleanup failed: $_" }
 } else { $buildFailed = $true }
 if ($buildFailed) { exit 1 }
 exit 0

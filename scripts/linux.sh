@@ -97,11 +97,6 @@ chooser() {
     [[ -n $dialog_window ]]
 }
 
-location() {
-    xdotool key --clearmodifiers ctrl+l
-    xdotool type --clearmodifiers -- "$1"
-}
-
 chosen() {
     local path
     local args=()
@@ -164,9 +159,9 @@ file_case() {
     case "$case_name" in
         open)
             touch "$fixture/alpha.txt"
-            location "$fixture/alpha.txt"
-            a11y entry "$fixture/alpha.txt" --window "$dialog_title"
-            shot location
+            a11y select 'YARD test open' --window "$dialog_title"
+            a11y select alpha.txt --window "$dialog_title"
+            shot selection
             a11y invoke Select --window "$dialog_title"
             chosen "$fixture/alpha.txt"
             ;;
@@ -273,7 +268,7 @@ response() {
 }
 
 other_window_ready() {
-    other_window=$(xdotool search --onlyvisible --name '^YARD focus test$' | sed -n '1p')
+    other_window=$(xdotool search --onlyvisible --class '^YardFocusTest$' | sed -n '1p')
     [[ -n $other_window ]]
 }
 
@@ -285,7 +280,7 @@ notification_case() {
     export NOTIFICATION_TOUR=$case_name
     if [[ $case_name == in-front ]]; then export NOTIFICATION_TOUR=away; fi
     if [[ $case_name == away ]]; then
-        xterm -T 'YARD focus test' > other-window.log 2>&1 &
+        xterm -class YardFocusTest -T 'YARD focus test' -e sleep 600 > other-window.log 2>&1 &
         other_pid=$!
         wait_until 8 other_window_ready
         printf 'Observed mapped focus-test xterm, X11 window %s\n' "$other_window"
@@ -468,7 +463,7 @@ mkdir -m 700 "$XDG_RUNTIME_DIR"
 mkdir -p "$XDG_CONFIG_HOME/xdg-desktop-portal"
 printf '[preferred]\ndefault=gtk\n' > "$XDG_CONFIG_HOME/xdg-desktop-portal/portals.conf"
 mkdir -p "$XDG_CONFIG_HOME/gtk-3.0"
-for fixture_case in open-many folders mixed; do
+for fixture_case in open open-many folders mixed; do
     mkdir -p "$RESULTS/$fixture_case/fixtures"
     printf 'file://%s/%s/fixtures YARD test %s\n' "$RESULTS" "$fixture_case" "$fixture_case"
 done > "$XDG_CONFIG_HOME/gtk-3.0/bookmarks"

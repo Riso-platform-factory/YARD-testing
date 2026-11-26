@@ -11,6 +11,7 @@ import time
 ROOT = Path(os.environ["RESULTS"])
 FILES = ("open", "open-many", "folders", "mixed", "save", "overwrite", "cancel")
 NOTIFICATIONS = ("simple", "actions", "replace", "dismiss", "away", "in-front")
+ACTIVATIONS = ("simple-activation", "actions-activation")
 POSTS = {
     "simple": ("hello", 1, "Hello", "From the notification tour"),
     "actions": ("message", 3, "New message", "Reply, or mark it read"),
@@ -144,8 +145,8 @@ def read_case(name):
     return add_result(name, status.strip(), detail.strip(), evidence)
 
 
-def trace_check(names, feature, probe_reason):
-    evidence, missing = [], []
+def trace_check(names, feature, split_activation=False):
+    evidence, missing, blocked = [], [], []
     for name in names:
         path = ROOT / name / "home/logs/lifecycle.jsonl"
         if feature == "file-dialog":
@@ -160,21 +161,22 @@ def trace_check(names, feature, probe_reason):
                 expected[("file-dialog", "DEBUG", "chosen", "")] = 1
         else:
             extension = "notification_tour"
-            tag, count, *_ = POSTS[name]
+            tour = name.removesuffix("-activation")
+            tag, count, *_ = POSTS[tour]
             fields = {"tag": tag}
+            if split_activation and name == "actions":
+                count = 1
             expected = {("notification", "DEBUG", "posted", ""): count}
-            if name == "simple":
+            if name == "simple-activation" or (name == "simple" and not split_activation):
                 expected[("notification-response", "DEBUG", "handled", "")] = 1
-            if name == "actions":
+            if name == "actions-activation" or (name == "actions" and not split_activation):
                 for action in ("reply", "read", ""):
                     expected[("notification-response", "DEBUG", "handled", action)] = 1
         found = {key: [] for key in expected}
-        matching_groups = set()
         for number, (start, group), line in trace_lines(path):
             data = group["fields"]
             if data.get("extension") != extension or any(data.get(k) != v for k, v in fields.items()):
                 continue
-            matching_groups.add(group["name"])
             if line is None:
                 continue
             if group["name"] == "notification" and data.get("kind") != "show":
@@ -182,24 +184,31 @@ def trace_check(names, feature, probe_reason):
             key = (group["name"], line["level"], line["message"], data.get("action", ""))
             if key in found:
                 found[key].append(f"{start}/{number}")
+        case = read_case(name)
         for key, lines in found.items():
             if lines:
                 evidence.append(f"{path.relative_to(ROOT).as_posix()} lines {', '.join(lines)}")
             if len(lines) != expected[key]:
-                missing.append(f"{name} {key[2]} {key[3]}: {len(lines)}/{expected[key]}")
-        if matching_groups:
-            probe_reason = None
-    if not missing:
+                detail = f"{name} {key[2]} {key[3]}: {len(lines)}/{expected[key]}"
+                if not path.is_file() or case["status"] == "BLOCKED":
+                    if case["status"] == "BLOCKED" and case["detail"] not in blocked:
+                        blocked.append(case["detail"])
+                    blocked.append(detail)
+                else:
+                    missing.append(detail)
+    if not missing and not blocked:
         return add_result(f"{feature}-trace", "PASS", "All expected lifecycle groups and levels observed.", evidence)
-    all_started = all((ROOT / n / "home/logs/lifecycle.jsonl").is_file() for n in names)
-    return add_result(f"{feature}-trace", "FAIL" if all_started and not probe_reason else "BLOCKED",
-                      (probe_reason or "Missing trace evidence") + ": " + "; ".join(missing), evidence)
+    return add_result(f"{feature}-trace", "FAIL" if missing else "BLOCKED",
+                      "Missing trace evidence: " + "; ".join(missing + blocked), evidence)
 
 
-def privacy(probe_reason):
+def privacy(split_activation):
     logs, missing, leaks = [], [], []
     forbidden = {text for _, _, *messages in POSTS.values() for text in messages}
-    for name in (*POSTS, "in-front"):
+    names = (*POSTS, "in-front")
+    if split_activation:
+        names += tuple(name for name in ACTIVATIONS if (ROOT / name / "home/logs/yard.log").is_file())
+    for name in names:
         directory = ROOT / name / "home/logs"
         diagnostic = directory / "yard.log"
         if not diagnostic.is_file():
@@ -211,9 +220,11 @@ def privacy(probe_reason):
             for number, line in enumerate(path.read_text(encoding="utf-8", errors="replace").splitlines(), 1):
                 if any(text in line for text in forbidden):
                     leaks.append(f"{rel} line {number}")
-        if name == "in-front":
+        if name not in POSTS:
             continue
         tag, count, *_ = POSTS[name]
+        if split_activation and name == "actions":
+            count = 1
         posts = sum(
             group["name"] == "notification" and group["fields"].get("tag") == tag
             and line is not None and line["message"] == "posted"
@@ -224,21 +235,24 @@ def privacy(probe_reason):
     if leaks:
         return add_result("yard.log-privacy", "FAIL", "Notification text found in " + ", ".join(leaks), logs)
     if missing:
-        return add_result("yard.log-privacy", "BLOCKED", (probe_reason or "Missing coverage") + ": " + ", ".join(missing), logs)
+        return add_result("yard.log-privacy", "BLOCKED", "Missing coverage: " + ", ".join(missing), logs)
     return add_result("yard.log-privacy", "PASS", "All posted titles and bodies absent from diagnostic logs.", logs)
 
 
 def render(os_name):
     ROOT.mkdir(parents=True, exist_ok=True)
     files = (*FILES, "no-portal") if os_name == "linux" else FILES
-    probe = [read_case("toast-probe")] if os_name == "windows" else []
-    probe_reason = probe[0]["detail"] if probe and probe[0]["status"] != "PASS" else None
+    split_activation = os_name == "windows"
+    probe = [read_case("toast-probe")] if split_activation else []
     results = [read_case(n) for n in files]
-    results.append(trace_check(FILES, "file-dialog", None))
+    results.append(trace_check(FILES, "file-dialog"))
     results.extend(probe)
     results.extend(read_case(n) for n in NOTIFICATIONS)
-    results.append(trace_check(POSTS, "notification", probe_reason))
-    results.append(privacy(probe_reason))
+    results.append(trace_check(POSTS, "notification", split_activation))
+    if split_activation:
+        results.extend(read_case(n) for n in ACTIVATIONS)
+        results.append(trace_check(ACTIVATIONS, "notification-activation", split_activation))
+    results.append(privacy(split_activation))
     image = "ubuntu-24.04" if os_name == "linux" else "windows-2025"
     commits = {key: os.environ[f"{key.upper()}_COMMIT"] for key in ("file", "notification")}
     run_url = "/".join((os.environ["GITHUB_SERVER_URL"], os.environ["GITHUB_REPOSITORY"],
