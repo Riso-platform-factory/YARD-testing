@@ -1,0 +1,145 @@
+name: YARD desktop tours
+
+on:
+  workflow_dispatch:
+    inputs:
+      record:
+        description: Post results to the Linux and Windows test issues
+        type: boolean
+        default: false
+  push:
+    branches: ['runner-tests/**']
+
+permissions:
+  contents: read
+
+env:
+  FILE_COMMIT: 88c04e529e7d1c933c86e73b298dba691f0bf203
+  NOTIFICATION_COMMIT: 28800b35754e90b875f5acfa3eb2ae85c5f5dc7e
+  CARGO_TARGET_DIR: ${{ github.workspace }}/target
+  CARGO_INCREMENTAL: '0'
+  CARGO_PROFILE_DEV_DEBUG: '0'
+  RESULTS: ${{ github.workspace }}/results
+
+jobs:
+  linux:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 120
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/checkout@v4
+        with:
+          repository: Riso-platform-factory/YARD
+          ref: ${{ env.NOTIFICATION_COMMIT }}
+          fetch-depth: 0
+          path: yard
+          persist-credentials: false
+      - name: Provision desktop and build dependencies
+        run: |
+          sudo rm -rf /usr/share/dotnet /usr/local/lib/android /opt/ghc /opt/hostedtoolcache/CodeQL
+          sudo apt-get update -q
+          sudo apt-get install -y -q --no-install-recommends \
+            gcc g++ clang lld cmake pkg-config libasound2-dev libfontconfig-dev libglib2.0-dev \
+            libssl-dev libvulkan1 mesa-vulkan-drivers libegl1 libegl-mesa0 libgl1-mesa-dri \
+            libwayland-dev libx11-xcb-dev libxkbcommon-x11-dev libzstd-dev \
+            imagemagick xdotool x11-utils x11-apps xfwm4 dbus-x11 xserver-xorg-video-dummy \
+            xserver-xorg-core desktop-file-utils xdg-utils binutils xdg-desktop-portal \
+            xdg-desktop-portal-gtk dunst at-spi2-core python3 python3-gi gir1.2-atspi-2.0 \
+            gsettings-desktop-schemas libglib2.0-bin tesseract-ocr tesseract-ocr-eng
+          rustup toolchain install stable --profile minimal
+      - uses: actions/cache@v4
+        with:
+          path: |
+            ~/.cargo/registry
+            ~/.cargo/git
+            target
+          key: tours-${{ runner.os }}-24.04-${{ hashFiles('yard/Cargo.lock') }}-${{ env.FILE_COMMIT }}
+      - name: Run tours
+        run: bash scripts/linux.sh
+      - name: Write result summary
+        if: always()
+        run: /usr/bin/python3 scripts/results.py render linux
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: results-linux
+          path: results/
+          if-no-files-found: error
+      - name: Fail on failed checks
+        if: always()
+        run: /usr/bin/python3 scripts/results.py verify
+
+  windows:
+    runs-on: windows-2025
+    timeout-minutes: 120
+    defaults:
+      run:
+        shell: powershell
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/checkout@v4
+        with:
+          repository: Riso-platform-factory/YARD
+          ref: ${{ env.NOTIFICATION_COMMIT }}
+          fetch-depth: 0
+          path: yard
+          persist-credentials: false
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+      - name: Install OCR and Rust
+        run: |
+          choco install tesseract --yes --no-progress
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          rustup toolchain install stable --profile minimal
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+      - uses: actions/cache@v4
+        with:
+          path: |
+            ~/.cargo/registry
+            ~/.cargo/git
+            target
+          key: tours-${{ runner.os }}-2025-${{ hashFiles('yard/Cargo.lock') }}-${{ env.FILE_COMMIT }}
+      - name: Run tours
+        run: ./scripts/windows.ps1
+      - name: Write result summary
+        if: always()
+        run: python scripts/results.py render windows
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: results-windows
+          path: results/
+          if-no-files-found: error
+      - name: Fail on failed checks
+        if: always()
+        run: python scripts/results.py verify
+
+  record:
+    if: always() && github.event_name == 'workflow_dispatch' && inputs.record
+    needs: [linux, windows]
+    runs-on: ubuntu-24.04
+    permissions:
+      issues: write
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - os: linux
+            issue: 1
+          - os: windows
+            issue: 2
+    steps:
+      - uses: actions/download-artifact@v4
+        with:
+          name: results-${{ matrix.os }}
+          path: report
+      - name: Comment on issue
+        env:
+          GH_TOKEN: ${{ github.token }}
+          ISSUE: ${{ matrix.issue }}
+        run: gh issue comment "$ISSUE" --repo "$GITHUB_REPOSITORY" --body-file report/results.md

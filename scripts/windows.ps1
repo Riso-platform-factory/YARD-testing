@@ -1,0 +1,697 @@
+# Windows PowerShell 5.1 projects the WinRT APIs used here.
+$ErrorActionPreference = 'Stop'
+Add-Type -AssemblyName UIAutomationClient, UIAutomationTypes, System.Drawing, System.Windows.Forms
+Add-Type -TypeDefinition @'
+using System;
+using System.Linq;
+using System.Linq.Expressions;
+using System.Reflection;
+using System.Runtime.InteropServices;
+using System.Threading;
+
+public static class DesktopInput {
+    [DllImport("user32.dll")] public static extern bool SetForegroundWindow(IntPtr window);
+    [DllImport("user32.dll")] public static extern IntPtr GetForegroundWindow();
+    [DllImport("user32.dll")] static extern bool SetCursorPos(int x, int y);
+    [DllImport("user32.dll")] static extern void mouse_event(uint flags, uint x, uint y, uint data, UIntPtr extra);
+    [DllImport("shell32.dll", CharSet = CharSet.Unicode)]
+    public static extern int SetCurrentProcessExplicitAppUserModelID(string appId);
+    public static void Click(int x, int y) {
+        if (!SetCursorPos(x, y)) throw new InvalidOperationException("SetCursorPos failed");
+        mouse_event(2, 0, 0, 0, UIntPtr.Zero);
+        mouse_event(4, 0, 0, 0, UIntPtr.Zero);
+    }
+}
+
+// Use the token-returning WinRT event accessors. The callback can run on a
+// COM thread without a PowerShell runspace.
+public sealed class ToastActivation : IDisposable {
+    readonly object toast;
+    readonly EventInfo activation;
+    readonly object token;
+    readonly Delegate handler;
+    int fired;
+    public ToastActivation(Type type, object toast) {
+        this.toast = toast;
+        activation = type.GetEvent("Activated");
+        var parameters = activation.EventHandlerType.GetMethod("Invoke").GetParameters()
+            .Select(p => Expression.Parameter(p.ParameterType)).ToArray();
+        handler = Expression.Lambda(activation.EventHandlerType,
+            Expression.Call(Expression.Constant(this), typeof(ToastActivation).GetMethod("Signal")),
+            parameters).Compile();
+        token = activation.GetAddMethod().Invoke(toast, new object[] { handler });
+    }
+    public void Signal() { Interlocked.Exchange(ref fired, 1); }
+    public bool Fired { get { return Volatile.Read(ref fired) == 1; } }
+    public void Dispose() { activation.GetRemoveMethod().Invoke(toast, new[] { token }); }
+}
+'@
+
+$root = [System.Windows.Automation.AutomationElement]::RootElement
+$children = [System.Windows.Automation.TreeScope]::Children
+$descendants = [System.Windows.Automation.TreeScope]::Descendants
+$buttonType = [System.Windows.Automation.ControlType]::Button
+$editType = [System.Windows.Automation.ControlType]::Edit
+$yardId = 'vn.risotech.yard'
+$results = $env:RESULTS
+$source = Join-Path $env:GITHUB_WORKSPACE yard
+$exe = Join-Path $env:CARGO_TARGET_DIR 'debug/yard.exe'
+$report = Join-Path $PSScriptRoot results.py
+$tesseract = Join-Path $env:ProgramFiles 'Tesseract-OCR/tesseract.exe'
+if (-not (Test-Path $tesseract)) { $tesseract = (Get-Command tesseract.exe).Source }
+$env:YARD_LIFECYCLE = 'info,yard_shell=debug,yard_ui=debug,file_dialog_tour=debug,notification_tour=debug'
+
+function Wait-Observation([string]$Description, [scriptblock]$Read, [int]$Seconds = 12) {
+    $timer = [Diagnostics.Stopwatch]::StartNew()
+    do {
+        try {
+            $value = & $Read
+            if ($value) { return $value }
+        } catch [System.Windows.Automation.ElementNotAvailableException] {
+            # Shell providers replace elements during layout.
+        }
+        [System.Windows.Forms.Application]::DoEvents()
+        Start-Sleep -Milliseconds 150
+    } while ($timer.Elapsed.TotalSeconds -lt $Seconds)
+    throw "Timed out observing $Description"
+}
+
+function Find-Elements($Parent, $Scope, [hashtable]$Properties) {
+    $conditions = @(
+        foreach ($key in $Properties.Keys) {
+            $property = [System.Windows.Automation.AutomationElement].GetField($key + 'Property').GetValue($null)
+            [System.Windows.Automation.PropertyCondition]::new($property, $Properties[$key])
+        }
+    )
+    $condition = if ($conditions.Count -eq 1) { $conditions[0] } else {
+        [System.Windows.Automation.AndCondition]::new([System.Windows.Automation.Condition[]]$conditions)
+    }
+    $Parent.FindAll($Scope, $condition)
+}
+
+function Find-Element($Parent, [hashtable]$Properties, $Scope = $descendants) {
+    Find-Elements $Parent $Scope $Properties | Select-Object -First 1
+}
+
+function Get-Pattern($Element, $Pattern) {
+    $value = $null
+    if ($Element.TryGetCurrentPattern($Pattern, [ref]$value)) { return $value }
+}
+
+function Click-Element($Element) {
+    $bounds = $Element.Current.BoundingRectangle
+    if ($bounds.IsEmpty -or $Element.Current.IsOffscreen) {
+        throw "No visible bounds for '$($Element.Current.Name)'"
+    }
+    [DesktopInput]::Click([int]($bounds.X + $bounds.Width / 2), [int]($bounds.Y + $bounds.Height / 2))
+}
+
+function Invoke-Element($Element) {
+    $invoke = Get-Pattern $Element ([System.Windows.Automation.InvokePattern]::Pattern)
+    if ($invoke) { $invoke.Invoke() } else { Click-Element $Element }
+}
+
+function Main-Handle($Process) {
+    $Process.Refresh()
+    if ($Process.HasExited) { throw "Process $($Process.Id) exited with $($Process.ExitCode)" }
+    if ($Process.MainWindowHandle -ne [IntPtr]::Zero) { $Process.MainWindowHandle }
+}
+
+function Focus-Window([IntPtr]$Handle) {
+    [void][DesktopInput]::SetForegroundWindow($Handle)
+    if ([DesktopInput]::GetForegroundWindow() -ne $Handle) {
+        $element = [System.Windows.Automation.AutomationElement]::FromHandle($Handle)
+        $bounds = $element.Current.BoundingRectangle
+        if (-not $bounds.IsEmpty) {
+            [DesktopInput]::Click([int]($bounds.X + $bounds.Width / 2), [int]($bounds.Y + 12))
+        }
+    }
+    [void](Wait-Observation "foreground window $Handle" { [DesktopInput]::GetForegroundWindow() -eq $Handle } 4)
+}
+
+function Driver-Log([string]$Message) {
+    Add-Content -LiteralPath (Join-Path $caseDir checks.txt) -Encoding UTF8 -Value $Message
+}
+
+function Trace([string]$Group) {
+    $ErrorActionPreference = 'Continue'
+    $output = & python $report trace $caseDir $Group @args 2>&1
+    if ($LASTEXITCODE -ne 0) { throw ($output -join ' ') }
+    Driver-Log ($output -join ' ')
+}
+
+function File-Trace {
+    Trace file-dialog --field extension=file_dialog_tour --field "kind=$dialogKind" @args
+}
+
+function Notify-Trace {
+    Trace notification --field extension=notification_tour @args
+}
+
+function Click-Yard([string]$Label) {
+    $button = Wait-Observation "YARD button '$Label'" {
+        Find-Element $script:yardWindow @{ Name = $Label; ControlType = $buttonType }
+    }
+    Invoke-Element $button
+    Driver-Log "UI Automation invoked YARD button '$Label'"
+}
+
+function Capture([string]$Name, $Window) {
+    $screen = [System.Windows.Forms.SystemInformation]::VirtualScreen
+    $bounds = $screen
+    if ($Window) {
+        $area = $Window.Current.BoundingRectangle
+        $pixels = [Drawing.Rectangle]::FromLTRB([int]$area.Left, [int]$area.Top, [int]$area.Right, [int]$area.Bottom)
+        $bounds = [Drawing.Rectangle]::Intersect($screen, $pixels)
+    }
+    if ($bounds.Width -le 0 -or $bounds.Height -le 0) { throw "Empty screenshot rectangle for $Name" }
+    $bitmap = [Drawing.Bitmap]::new($bounds.Width, $bounds.Height)
+    $graphics = [Drawing.Graphics]::FromImage($bitmap)
+    try {
+        $graphics.CopyFromScreen($bounds.Location, [Drawing.Point]::Empty, $bounds.Size)
+        $path = Join-Path $caseDir "$Name.png"
+        if ($Window) {
+            $scaled = [Drawing.Bitmap]::new($bitmap, (2 * $bounds.Width), (2 * $bounds.Height))
+            try { $scaled.Save($path, [Drawing.Imaging.ImageFormat]::Png) } finally { $scaled.Dispose() }
+        } else {
+            $bitmap.Save($path, [Drawing.Imaging.ImageFormat]::Png)
+        }
+    } finally {
+        $graphics.Dispose()
+        $bitmap.Dispose()
+    }
+}
+
+function Read-Card([string]$Image, [string[]]$Expected) {
+    $timer = [Diagnostics.Stopwatch]::StartNew()
+    do {
+        Capture $Image $script:yardWindow
+        $ErrorActionPreference = 'Continue'
+        $output = & python $report ocr $tesseract (Join-Path $caseDir "$Image.png") @Expected 2>&1
+        $ErrorActionPreference = 'Stop'
+        if ($LASTEXITCODE -eq 0) {
+            Driver-Log ($output -join ' ')
+            return
+        }
+        Start-Sleep -Milliseconds 200
+    } while ($timer.Elapsed.TotalSeconds -lt 6)
+    throw ($output -join ' ')
+}
+
+function Start-Yard([string]$Feature, [string]$Tour) {
+    $env:YARD_HOME = Join-Path $caseDir home
+    $env:FILE_DIALOG_TOUR = $null
+    $env:NOTIFICATION_TOUR = $null
+    if ($Feature -eq 'file') { $env:FILE_DIALOG_TOUR = $Tour } else { $env:NOTIFICATION_TOUR = $Tour }
+    New-Item -Path $env:YARD_HOME -ItemType Directory -Force | Out-Null
+    $options = @{
+        ArgumentList = 'dev'; WorkingDirectory = $source; PassThru = $true; WindowStyle = 'Hidden'
+        RedirectStandardOutput = (Join-Path $caseDir stdout.log)
+        RedirectStandardError = (Join-Path $caseDir stderr.log)
+    }
+    $script:app = Start-Process $exe @options
+    Trace window-open --timeout 45
+    $handle = Wait-Observation 'YARD main window' { Main-Handle $script:app } 20
+    Focus-Window $handle
+    $script:yardWindow = [System.Windows.Automation.AutomationElement]::FromHandle($handle)
+}
+
+function Stop-TestProcess($Process) {
+    if (-not $Process) { return }
+    $Process.Refresh()
+    if (-not $Process.HasExited) {
+        if (-not $Process.CloseMainWindow() -or -not $Process.WaitForExit(3000)) {
+            $Process.Kill()
+            if (-not $Process.WaitForExit(5000)) { throw "Process $($Process.Id) did not exit" }
+        }
+    }
+    $Process.Dispose()
+}
+
+function Native-Dialog([string]$Title) {
+    $properties = @{ ClassName = '#32770'; ProcessId = [int]$script:app.Id }
+    if ($Title) { $properties.Name = $Title }
+    Find-Element $root $properties $children
+}
+
+function Dialog-Button($Dialog, [string]$Id) {
+    Wait-Observation "native dialog button ID $Id" {
+        Find-Element $Dialog @{ AutomationId = $Id; ControlType = $buttonType }
+    }
+}
+
+function File-Name($Dialog) {
+    $edit = Wait-Observation 'native file name edit' {
+        foreach ($id in @('1148', '1001')) {
+            $candidate = Find-Element $Dialog @{ AutomationId = $id; ControlType = $editType }
+            if ($candidate) { return $candidate }
+        }
+        Find-Element $Dialog @{ Name = 'File name:'; ControlType = $editType }
+    }
+    $edit.GetCurrentPattern([System.Windows.Automation.ValuePattern]::Pattern)
+}
+
+function Address-Edit($Dialog) {
+    Focus-Window ([IntPtr]$Dialog.Current.NativeWindowHandle)
+    [System.Windows.Forms.SendKeys]::SendWait('%d')
+    Wait-Observation 'native dialog address bar path' {
+        $focused = [System.Windows.Automation.AutomationElement]::FocusedElement
+        if ($focused.Current.ProcessId -eq $script:app.Id) {
+            $value = Get-Pattern $focused ([System.Windows.Automation.ValuePattern]::Pattern)
+            if ($value -and $value.Current.Value -match '^[A-Za-z]:\\') { $value }
+        }
+    }
+}
+
+function Choose-Items($Dialog, [string]$Directory, [string[]]$Names) {
+    (Address-Edit $Dialog).SetValue($Directory)
+    [System.Windows.Forms.SendKeys]::SendWait('{ENTER}')
+    for ($index = 0; $index -lt $Names.Count; $index++) {
+        $name = $Names[$index]
+        $item = Wait-Observation "chooser list item '$name' in $Directory" {
+            $list = Find-Element $Dialog @{ Name = 'Items View' }
+            if ($list) {
+                $listType = [System.Windows.Automation.ControlType]::ListItem
+                $candidate = Find-Element $list @{ Name = $name; ControlType = $listType }
+                if ($candidate) { return $candidate }
+                $baseName = [IO.Path]::GetFileNameWithoutExtension($name)
+                if ($baseName -ne $name) {
+                    Find-Element $list @{ Name = $baseName; ControlType = $listType }
+                }
+            }
+        }
+        $scroll = Get-Pattern $item ([System.Windows.Automation.ScrollItemPattern]::Pattern)
+        if ($scroll) { $scroll.ScrollIntoView() }
+        $selection = $item.GetCurrentPattern([System.Windows.Automation.SelectionItemPattern]::Pattern)
+        if ($index -eq 0) { $selection.Select() } else { $selection.AddToSelection() }
+        if (-not $selection.Current.IsSelected) { throw "File dialog did not select $name" }
+    }
+}
+
+function Assert-Chosen([string[]]$Paths) {
+    $options = @('--message', 'chosen')
+    foreach ($path in $Paths) { $options += @('--path', $path) }
+    File-Trace @options
+    Read-Card card $Paths
+}
+
+function File-Case([string]$Name) {
+    $dialogKind = 'open'
+    $tour = $Name
+    $label = switch ($Name) {
+        'open' { 'Open file' }
+        'open-many' { 'Open files' }
+        'folders' { 'Open folders' }
+        'mixed' { 'Open files and folders' }
+        'cancel' { $tour = 'open'; 'Open file' }
+        'save' { $dialogKind = 'save'; 'Choose save path' }
+        'overwrite' { $dialogKind = 'save'; $tour = 'save'; 'Choose save path' }
+    }
+    $fixtures = Join-Path $caseDir fixtures
+    New-Item -ItemType Directory -Path $fixtures -Force | Out-Null
+    Start-Yard file $tour
+    Click-Yard $label
+    File-Trace --message shown
+    $dialog = Wait-Observation "common item dialog for '$label'" { Native-Dialog }
+    $ok = Dialog-Button $dialog '1'
+    Driver-Log "Native #32770 dialog '$($dialog.Current.Name)', confirm button '$($ok.Current.Name)'"
+    Capture chooser
+    switch ($Name) {
+        'open' {
+            $file = Join-Path $fixtures alpha.txt
+            New-Item -ItemType File -Path $file | Out-Null
+            (File-Name $dialog).SetValue($file)
+            Invoke-Element $ok
+            Assert-Chosen @($file)
+        }
+        { $_ -in 'open-many', 'folders', 'mixed' } {
+            $names = @('alpha.txt', 'bravo.txt')
+            $type = 'File'
+            if ($Name -ne 'open-many') {
+                $names = @('alpha', 'bravo')
+                $type = 'Directory'
+                if ($ok.Current.Name -ne 'Select Folder') {
+                    throw "Expected folder chooser, found confirm button '$($ok.Current.Name)'"
+                }
+            }
+            if ($Name -eq 'mixed') { File-Trace --level WARN --message 'showing a folder chooser' }
+            $paths = @($names | ForEach-Object { Join-Path $fixtures $_ })
+            foreach ($path in $paths) { New-Item -ItemType $type -Path $path | Out-Null }
+            Choose-Items $dialog $fixtures $names
+            Capture selection
+            Invoke-Element $ok
+            Assert-Chosen $paths
+        }
+        'cancel' {
+            Invoke-Element (Dialog-Button $dialog '2')
+            File-Trace --level INFO --message cancelled
+            Read-Card card @('cancelled')
+        }
+        { $_ -in 'save', 'overwrite' } {
+            $profileDir = [Environment]::GetFolderPath('UserProfile')
+            $value = (File-Name $dialog).Current.Value
+            if ($value -cne 'Untitled.txt') { throw "Expected Untitled.txt, found '$value'" }
+            $address = (Address-Edit $dialog).Current.Value
+            Capture save-address
+            [System.Windows.Forms.SendKeys]::SendWait('{ESC}')
+            if ($address.TrimEnd('\') -ne $profileDir.TrimEnd('\')) {
+                throw "Expected profile folder $profileDir, found $address"
+            }
+            Driver-Log "Initial folder '$address' and file name 'Untitled.txt'"
+            if ($Name -eq 'save') {
+                $file = Join-Path $profileDir Untitled.txt
+                if (Test-Path -LiteralPath $file) { throw "Unexpected pre-existing file $file" }
+                Invoke-Element $ok
+                Assert-Chosen @($file)
+                if (Test-Path -LiteralPath $file) { throw "Save unexpectedly wrote $file" }
+                Driver-Log "No file exists at $file"
+            } else {
+                $file = Join-Path $profileDir "yard-overwrite-$($env:GITHUB_RUN_ID).txt"
+                if (Test-Path -LiteralPath $file) { throw "Unexpected pre-existing fixture $file" }
+                try {
+                    Set-Content -LiteralPath $file -Value 'fixture contents'
+                    (File-Name $dialog).SetValue((Split-Path -Leaf $file))
+                    Click-Element $ok
+                    $confirm = Wait-Observation 'Confirm Save As prompt' {
+                        $prompt = Native-Dialog 'Confirm Save As'
+                        if ($prompt) { return $prompt }
+                        Find-Element $dialog @{ ClassName = '#32770'; Name = 'Confirm Save As' }
+                    }
+                    Capture confirmation
+                    $yes = Wait-Observation 'Confirm Save As Yes button' {
+                        Find-Element $confirm @{ Name = 'Yes'; ControlType = $buttonType }
+                    }
+                    Invoke-Element $yes
+                    Assert-Chosen @($file)
+                    if ((Get-Content -LiteralPath $file -Raw).Trim() -cne 'fixture contents') {
+                        throw "Existing file contents changed: $file"
+                    }
+                    Driver-Log 'Confirmed Yes and the fixture contents survived'
+                } finally {
+                    Remove-Item -LiteralPath $file -ErrorAction SilentlyContinue
+                }
+            }
+        }
+    }
+    $diagnostic = Join-Path $env:YARD_HOME 'logs/yard.log'
+    [void](Wait-Observation 'yard.log' { Test-Path -LiteralPath $diagnostic })
+    $errors = Select-String -LiteralPath $diagnostic -Pattern 'error.*could not show file dialog:'
+    if ($errors) { throw ($errors -join ' ') }
+    Driver-Log 'yard.log contains no chooser error'
+}
+
+function Toast-History([string]$AppId) {
+    [Windows.UI.Notifications.ToastNotificationManager]::History.GetHistory($AppId)
+}
+
+function Toast-Xml([string]$Name, [object[]]$Toasts) {
+    $document = [xml]"<history count='$($Toasts.Count)' />"
+    foreach ($toast in $Toasts) {
+        $entry = $document.CreateElement('entry')
+        $entry.SetAttribute('tag', $toast.Tag)
+        $entry.InnerXml = $toast.Content.GetXml()
+        [void]$document.DocumentElement.AppendChild($entry)
+    }
+    $document.Save((Join-Path $caseDir "$Name.xml"))
+    Driver-Log "GetHistory snapshot $Name.xml contains $($Toasts.Count) toast(s)"
+    return ,$document
+}
+
+function Wait-ToastHistory([string]$AppId, [string]$Title, [string]$Body, [string]$Name) {
+    $timer = [Diagnostics.Stopwatch]::StartNew()
+    do {
+        $last = @(Toast-History $AppId)
+        if ($last.Count -eq 1) {
+            $xml = [xml]$last[0].Content.GetXml()
+            $texts = @($xml.SelectNodes('//binding/text') | ForEach-Object { $_.InnerText })
+            if ($texts -ccontains $Title -and $texts -ccontains $Body) {
+                return (Toast-Xml $Name $last)
+            }
+        }
+        Start-Sleep -Milliseconds 100
+    } while ($timer.Elapsed.TotalSeconds -lt 5)
+    [void](Toast-Xml $Name $last)
+    throw "GetHistory expected one toast '$Title' / '$Body'; see $Name.xml ($($last.Count) toast(s))"
+}
+
+function Toast-View([string]$Title) {
+    foreach ($shell in @(Get-Process ShellExperienceHost, ShellHost -ErrorAction SilentlyContinue)) {
+        foreach ($window in (Find-Elements $root $children @{ ProcessId = [int]$shell.Id })) {
+            $view = Find-Element $window @{ AutomationId = 'NormalToastView' }
+            if ($view -and (Find-Element $view @{ Name = $Title })) { return $view }
+        }
+    }
+}
+
+function Activate-Toast([string]$Title, [string]$Sender, [string]$Action, [string]$Image) {
+    $view = Wait-Observation "interactive ShellExperienceHost toast '$Title'" { Toast-View $Title } 5
+    $senderNode = Find-Element $view @{ AutomationId = 'SenderName' }
+    if (-not $senderNode -or $senderNode.Current.Name -cne $Sender) {
+        throw "Toast sender expected '$Sender', observed '$($senderNode.Current.Name)'"
+    }
+    Capture $Image
+    if ($Action) {
+        $button = Find-Element $view @{ Name = $Action; ControlType = $buttonType }
+        if (-not $button) { throw "Toast '$Title' did not expose button '$Action'" }
+        Invoke-Element $button
+    } else {
+        $invoke = Get-Pattern $view ([System.Windows.Automation.InvokePattern]::Pattern)
+        if ($invoke) {
+            $invoke.Invoke()
+        } else {
+            $body = Find-Element $view @{ AutomationId = 'MessageText' }
+            if (-not $body) { throw "Toast '$Title' did not expose its message body" }
+            Click-Element $body
+        }
+    }
+    Driver-Log "Activated '$Title' toast from '$Sender' ($Image.png)"
+}
+
+function Toast-Probe {
+    [Windows.UI.Notifications.ToastNotificationManager, Windows.UI.Notifications, ContentType=WindowsRuntime] | Out-Null
+    [Windows.UI.Notifications.ToastNotification, Windows.UI.Notifications, ContentType=WindowsRuntime] | Out-Null
+    [Windows.Data.Xml.Dom.XmlDocument, Windows.Data.Xml.Dom.XmlDocument, ContentType=WindowsRuntime] | Out-Null
+    Driver-Log (Get-Service WpnService, WpnUserService* -ErrorAction SilentlyContinue | Out-String)
+    Driver-Log (Get-Process explorer, ShellExperienceHost, ShellHost -ErrorAction SilentlyContinue |
+        Select-Object Name, Id, SessionId | Out-String)
+    foreach ($key in @('HKCU:\Software\Microsoft\Windows\CurrentVersion\PushNotifications',
+                       'HKCU:\Software\Policies\Microsoft\Windows\Explorer')) {
+        if (Test-Path $key) { Driver-Log (Get-ItemProperty $key | Out-String) }
+    }
+    $probeId = 'vn.risotech.yard.runner.probe'
+    $key = "HKCU:\Software\Classes\AppUserModelId\$probeId"
+    $activation = $null
+    try {
+        [void](New-Item $key -Force)
+        [void](New-ItemProperty $key -Name DisplayName -Value 'YARD probe' -PropertyType String -Force)
+        $hr = [DesktopInput]::SetCurrentProcessExplicitAppUserModelID($probeId)
+        if ($hr -ne 0) { [Runtime.InteropServices.Marshal]::ThrowExceptionForHR($hr) }
+        $xml = [Windows.Data.Xml.Dom.XmlDocument]::new()
+        $xml.LoadXml('<toast><visual><binding template="ToastGeneric"><text>YARD runner probe</text><text>Activation test</text></binding></visual></toast>')
+        $toast = [Windows.UI.Notifications.ToastNotification]::new($xml)
+        $activation = [ToastActivation]::new([Windows.UI.Notifications.ToastNotification], $toast)
+        $notifier = [Windows.UI.Notifications.ToastNotificationManager]::CreateToastNotifier($probeId)
+        if ($notifier.Setting.ToString() -ne 'Enabled') { throw "Toast notifier setting is $($notifier.Setting)" }
+        $notifier.Show($toast)
+        [void](Wait-ToastHistory $probeId 'YARD runner probe' 'Activation test' probe-history)
+        Activate-Toast 'YARD runner probe' 'YARD probe' '' probe-banner
+        [void](Wait-Observation 'WinRT ToastNotification.Activated callback' { $activation.Fired } 5)
+        Driver-Log 'WinRT Activated callback received'
+    } finally {
+        try { if ($activation) { $activation.Dispose() } } catch { Driver-Log "Probe handler cleanup: $_" }
+        try { [Windows.UI.Notifications.ToastNotificationManager]::History.Clear($probeId) }
+        catch { Driver-Log "Probe history cleanup: $_" }
+        Remove-Item $key -Force -ErrorAction SilentlyContinue
+    }
+}
+
+function Post-Toast([string]$Label, [string]$Tag, [int]$Count, [string]$Title, [string]$Body) {
+    Click-Yard $Label
+    $actionCount = if ($Tag -eq 'message') { 2 } else { 0 }
+    Notify-Trace --field "tag=$Tag" --field kind=show --message posted --event-field "title=$Title" --event-field "actions=$actionCount" --minimum $Count
+    Wait-ToastHistory $yardId $Title $Body "post-$Count"
+}
+
+function Check-Response([string]$Tag, [string]$Action) {
+    Trace notification-response --field extension=notification_tour --field "tag=$Tag" --field "action=$Action" --message handled
+    $response = if ($Action) { $Action } else { 'body' }
+    Focus-Window ([IntPtr]$script:yardWindow.Current.NativeWindowHandle)
+    Read-Card "card-$response" @("last response: $response, tag $Tag")
+}
+
+function Clear-ToastHistory {
+    [Windows.UI.Notifications.ToastNotificationManager]::History.Clear($yardId)
+}
+
+function Start-AwayWindow {
+    $code = 'Add-Type -AssemblyName System.Windows.Forms; $form = New-Object Windows.Forms.Form; $form.Text = "YARD focus test"; $form.ShowDialog()'
+    $encoded = [Convert]::ToBase64String([Text.Encoding]::Unicode.GetBytes($code))
+    $script:other = Start-Process (Join-Path $PSHOME powershell.exe) -ArgumentList @(
+        '-NoProfile', '-STA', '-WindowStyle', 'Hidden', '-EncodedCommand', $encoded
+    ) -PassThru
+    Wait-Observation 'independent focus-test window' { Main-Handle $script:other }
+}
+
+function Notification-Case([string]$Name) {
+    $tour = if ($Name -eq 'in-front') { 'away' } else { $Name }
+    $otherHandle = if ($Name -eq 'away') { Start-AwayWindow }
+    Start-Yard notification $tour
+    $registration = Get-ItemProperty "HKCU:\Software\Classes\AppUserModelId\$yardId"
+    if ($registration.DisplayName -cne 'yard') { throw "Registered display name is '$($registration.DisplayName)'" }
+    Driver-Log "AppUserModelId $yardId registered as yard"
+    Clear-ToastHistory
+    [void](Wait-Observation 'empty YARD toast history before the case' { @(Toast-History $yardId).Count -eq 0 })
+    switch ($Name) {
+        'simple' {
+            [void](Post-Toast Post hello 1 Hello 'From the notification tour')
+            Activate-Toast Hello yard '' toast
+            Check-Response hello ''
+        }
+        'actions' {
+            $count = 0
+            foreach ($action in @('Reply', 'Mark read', '')) {
+                $count++
+                $xml = Post-Toast 'Post with buttons' message $count 'New message' 'Reply, or mark it read'
+                if (-not $xml.SelectSingleNode('//action[@content="Reply" and @arguments="reply"]') -or
+                    -not $xml.SelectSingleNode('//action[@content="Mark read" and @arguments="read"]')) {
+                    throw "GetHistory post-$count.xml is missing Reply/reply or Mark read/read"
+                }
+                Activate-Toast 'New message' yard $action "toast-$count"
+                $id = switch ($action) { 'Reply' { 'reply' } 'Mark read' { 'read' } default { '' } }
+                Check-Response message $id
+                Clear-ToastHistory
+                [void](Wait-Observation 'empty history after activation' { @(Toast-History $yardId).Count -eq 0 })
+            }
+        }
+        'replace' {
+            $firstTag = $null
+            foreach ($i in 1..3) {
+                $xml = Post-Toast 'Post count' counter $i Counter "Count $i"
+                $tag = $xml.SelectSingleNode('/history/entry').GetAttribute('tag')
+                if (-not $tag -or ($firstTag -and $tag -cne $firstTag)) {
+                    throw "Expected the tag '$firstTag' to persist across posts, found '$tag' in post-$i.xml"
+                }
+                $firstTag = $tag
+            }
+            Capture count-3
+        }
+        'dismiss' {
+            [void](Post-Toast Post dismissable 1 Dismissable 'Dismiss me from the tour')
+            Capture before-dismiss
+            Click-Yard Dismiss
+            Notify-Trace --field tag=dismissable --field kind=dismiss --message dismissed
+            try {
+                [void](Wait-Observation 'empty YARD toast history after Dismiss' {
+                    @(Toast-History $yardId).Count -eq 0
+                } 5)
+                [void](Wait-Observation 'Dismissable banner gone' { -not (Toast-View Dismissable) } 5)
+            } finally {
+                [void](Toast-Xml after-dismiss @(Toast-History $yardId))
+                Capture after-dismiss
+            }
+        }
+        'away' {
+            Click-Yard 'Post in five seconds'
+            Focus-Window $otherHandle
+            Trace notification-tour-away --level INFO --message 'posted: no window is in front'
+            Notify-Trace --field tag=away --field kind=show --message posted
+            [void](Wait-ToastHistory $yardId 'While you were away' 'Posted from the tour' away)
+            Capture away-toast
+            Focus-Window ([IntPtr]$script:yardWindow.Current.NativeWindowHandle)
+            Read-Card card @('posted')
+        }
+        'in-front' {
+            Click-Yard 'Post in five seconds'
+            Trace notification-tour-away --level INFO --message 'not posted: a window is in front'
+            if ([DesktopInput]::GetForegroundWindow() -ne [IntPtr]$script:yardWindow.Current.NativeWindowHandle) {
+                throw 'YARD was not foreground when the timer completed'
+            }
+            Read-Card card @('not posted: a window is in front')
+            $history = @(Toast-History $yardId)
+            [void](Toast-Xml in-front $history)
+            if ($history.Count) { throw "Unexpected toast while YARD was foreground ($($history.Count))" }
+        }
+    }
+}
+
+function Write-Result([string]$Directory, [string]$Status, [string]$Detail) {
+    New-Item -ItemType Directory -Path $Directory -Force | Out-Null
+    Set-Content -LiteralPath (Join-Path $Directory result.txt) -Encoding UTF8 -Value @($Status, $Detail)
+}
+
+function Run-Case([string]$Name, [scriptblock]$Test, [string]$FailureStatus = 'FAIL') {
+    $caseDir = Join-Path $results $Name
+    New-Item -ItemType Directory -Path $caseDir -Force | Out-Null
+    Write-Host "Running $Name"
+    $status = 'PASS'
+    $detail = 'All checks passed. See checks.txt for trace and OS evidence.'
+    try {
+        & $Test
+    } catch {
+        $status = $FailureStatus
+        $detail = $_.Exception.Message
+        Driver-Log ($_ | Out-String)
+        try { Capture failure } catch { Driver-Log "Screenshot failed: $_" }
+    } finally {
+        try {
+            Stop-TestProcess $script:app
+            Stop-TestProcess $script:other
+        } catch {
+            Driver-Log "Process cleanup failed: $_"
+            Write-Result $caseDir FAIL "Process cleanup failed: $_"
+            throw
+        }
+        $script:app = $null
+        $script:other = $null
+        $script:yardWindow = $null
+        $env:YARD_HOME = $null
+        $env:FILE_DIALOG_TOUR = $null
+        $env:NOTIFICATION_TOUR = $null
+    }
+    Write-Result $caseDir $status $detail
+    if ($status -ne 'PASS') { return $detail }
+}
+
+function Build-Feature([string]$Feature, [string]$Commit, [string[]]$Names) {
+    $log = Join-Path $results "build-$Feature.log"
+    Push-Location $source
+    try {
+        # PowerShell 5.1 wraps native stderr as errors when redirected.
+        $ErrorActionPreference = 'Continue'
+        & git checkout --detach $Commit *> $log
+        if ($LASTEXITCODE -eq 0) { & cargo +stable build --locked --package yard --features dev *>> $log }
+        if ($LASTEXITCODE -eq 0) { return $true }
+    } finally {
+        Pop-Location
+    }
+    foreach ($name in $Names) {
+        Write-Result (Join-Path $results $name) BLOCKED "Checkout or build failed. See build-$Feature.log."
+    }
+    return $false
+}
+
+New-Item -ItemType Directory -Path $results -Force | Out-Null
+$os = Get-CimInstance Win32_OperatingSystem
+Set-Content -LiteralPath (Join-Path $results system.txt) -Encoding UTF8 -Value (
+    "$($os.Caption), version $($os.Version), build $($os.BuildNumber)."
+)
+$fileCases = @('open', 'open-many', 'folders', 'mixed', 'save', 'overwrite', 'cancel')
+$notificationCases = @('simple', 'actions', 'replace', 'dismiss', 'away', 'in-front')
+$buildFailed = $false
+if (Build-Feature file $env:FILE_COMMIT $fileCases) {
+    foreach ($case in $fileCases) { [void](Run-Case $case { File-Case $case }) }
+} else { $buildFailed = $true }
+
+$probeReason = Run-Case toast-probe { Toast-Probe } BLOCKED
+if (Build-Feature notification $env:NOTIFICATION_COMMIT $notificationCases) {
+    if ($probeReason) {
+        foreach ($case in $notificationCases) {
+            Write-Result (Join-Path $results $case) BLOCKED "Toast preflight: $probeReason"
+        }
+    } else {
+        foreach ($case in $notificationCases) { [void](Run-Case $case { Notification-Case $case }) }
+        Clear-ToastHistory
+    }
+} else { $buildFailed = $true }
+if ($buildFailed) { exit 1 }
+exit 0
