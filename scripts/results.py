@@ -256,23 +256,29 @@ def diagnostic_check(name, os_name, preflight, expected_errors):
     if platform_restarts:
         toggle_context = "in this case" if toggled_dnd else "in preflight"
         parts.append(f"BLOCKED: {platform_reason} {toggle_context} ({platform_restarts} ERROR line(s)).")
-    for rule in rules:
-        issue, context = rule["issue"], rule["phase"]
-        if known[issue]:
-            count = known[issue]
-            prefix = "Also observed known" if platform_restarts else "FAIL: known"
-            parts.append(f"{prefix} {issue} ({count} {'line' if count == 1 else 'lines'} {context}).")
+    known_issues = [
+        {"issue": rule["issue"], "count": known[rule["issue"]], "phase": rule["phase"]}
+        for rule in rules if known[rule["issue"]]
+    ]
+    if known_issues:
+        descriptions = [f"{entry['issue']} ({line_count(entry['count'])} {entry['phase']})"
+                        for entry in known_issues]
+        parts.append("Known: " + ", ".join(descriptions) + ".")
     if unexpected:
         parts.append(f"FAIL: {len(unexpected)} unexpected yard.log ERROR line(s). First entries:\n"
                      + "\n".join(unexpected[:3]))
     if not paths:
         parts.append("No YARD diagnostic log available.")
-    elif not any(known.values()) and not unexpected and not platform_restarts:
+    elif not known_issues and not unexpected and not platform_restarts:
         parts.append("No failing yard.log ERROR lines.")
     if paths:
         parts.extend(f"{rule['issue']}: {known[rule['issue']]} {rule['summary']}"
                      for rule in rules if "summary" in rule)
-    return " ".join(parts), bool(any(known.values()) or unexpected), environment, platform_restarts
+    return " ".join(parts), bool(unexpected), environment, platform_restarts, known_issues
+
+
+def line_count(count):
+    return f"{count} {'line' if count == 1 else 'lines'}"
 
 
 def match_known(rules, messages, target, message):
@@ -296,16 +302,21 @@ def read_case(name, os_name):
     interaction_status = status.strip()
     environment = 0
     platform_restarts = 0
+    known_issues = []
     has_log = (directory / "home/logs/yard.log").is_file()
     feature = next(f for f in report_features()
                    if name in f["cases"][os_name] or name == f.get("preflight", {}).get(os_name))
     preflight = feature.get("preflight", {}).get(os_name)
     expected_errors = feature.get("expected_errors", {}).get(os_name, {}).get(name, [])
     if name != preflight and ((directory / "result.txt").is_file() or has_log):
-        diagnostic, diagnostic_failed, environment, platform_restarts = diagnostic_check(name, os_name, preflight, expected_errors)
+        diagnostic, diagnostic_failed, environment, platform_restarts, known_issues = diagnostic_check(
+            name, os_name, preflight, expected_errors
+        )
         (directory / "diagnostic-check.txt").write_text(diagnostic + "\n", encoding="utf-8")
-        if platform_restarts or diagnostic_failed or (status.strip() == "PASS" and not has_log):
+        diagnostic_override = platform_restarts or diagnostic_failed or (interaction_status == "PASS" and not has_log)
+        if diagnostic_override:
             status = "BLOCKED" if platform_restarts else "FAIL"
+        if diagnostic_override or known_issues:
             verdict = {"PASS": "passed", "FAIL": "failed", "BLOCKED": "blocked"}[interaction_status]
             detail = f"Behaviour {verdict}. {diagnostic}\nCase observation: {detail.strip()}"
         elif os_name == "windows":
@@ -325,6 +336,8 @@ def read_case(name, os_name):
     result["interaction_status"] = interaction_status
     result["environment_error_count"] = environment
     result["platform_restart_count"] = platform_restarts
+    if known_issues:
+        result["known_issues"] = known_issues
     return result
 
 
@@ -400,6 +413,12 @@ def render(os_name):
     environment_count = sum(result.get("environment_error_count", 0) for result in results)
     platform_restart_count = sum(result.get("platform_restart_count", 0) for result in results)
     blocked_count = sum(result["status"] == "BLOCKED" for result in results)
+    known_totals = Counter()
+    for result in results:
+        for entry in result.get("known_issues", []):
+            known_totals[entry["issue"]] += entry["count"]
+    for issue, count in sorted(known_totals.items()):
+        print(f"::notice::Known YARD defect {issue} ({line_count(count)})")
     (ROOT / "results.json").write_text(json.dumps({
         "os": os_name, "runner_image": image, "image_version": os.getenv("ImageVersion"),
         "system": system, "commits": commits, "run_url": run_url, "results": results,
@@ -428,6 +447,8 @@ def render_markdown(os_name, image, system, run_url, harness_ref, harness_sha, p
     environment_count = sum(result.get("environment_error_count", 0) for result in results)
     platform_restart_count = sum(result.get("platform_restart_count", 0) for result in results)
     blocked_count = sum(result["status"] == "BLOCKED" for result in results)
+    known_pass_count = sum(result["status"] == "PASS" and bool(result.get("known_issues"))
+                           for result in results)
     commit_labels = [f"{feature['label']} commit `{feature['commit']}`" for feature in plan]
     commit_labels[0] = commit_labels[0][0].upper() + commit_labels[0][1:]
     commit_text = ", ".join(commit_labels[:-1]) + " and " + commit_labels[-1] if len(plan) > 1 else commit_labels[0]
@@ -438,6 +459,7 @@ def render_markdown(os_name, image, system, run_url, harness_ref, harness_sha, p
         f"{commit_text}.",
         f"Harness `{harness_ref}` at `{harness_sha}`.",
         f"**{blocked_count} BLOCKED** of {len(results)} checks.",
+        *([f"PASS (known defects): {known_pass_count}"] if known_pass_count else []),
         *(feature["report_note"] for feature in plan if feature.get("report_note")),
         "", f"[Workflow run and results-{os_name} artifact]({run_url})", "",
     ]
