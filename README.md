@@ -12,6 +12,7 @@ YARD is developed and run by hand on macOS. On Linux and Windows, YARD's runner 
 | #11 `os-notifications`: notification centre (`ext.show_notification`, `dismiss_notification`, `on_notification_response`) | `notification_tour` | [#1](../../issues/1) | [#2](../../issues/2) |
 | #14 `extension-toggle`: turning a compiled-in extension off in `settings.json`, keeping the user's layout around it | `toggle_tour` | [#3](../../issues/3) | [#4](../../issues/4) |
 | #24 `data-store`: an SQLite database per application, each extension on its own tables (`ext.migrate_data`, `read_data`, `write_data`) | `data_tour` | [#5](../../issues/5) | [#6](../../issues/6) |
+| #25 `close-guard`: asking before a window closes or the application quits (`ext.on_close_request`, `set_window_edited`) | `close_tour` | [#7](../../issues/7) | [#8](../../issues/8) |
 
 ## How a feature gets here
 
@@ -64,6 +65,7 @@ A feature's test extension is part of the application only while its part is und
 | `os-notifications` | `28800b3` | `NOTIFICATION_TOUR` |
 | `extension-toggle` | `23fa1d7` | `TOGGLE_TOUR` (`on`; the cases are settings, not values) |
 | `data-store` | `9451f27` | `DATA_TOUR` (`on`, `old`, `peek`) |
+| `close-guard` | `b791242` | `CLOSE_TOUR` (`on`, `cancel`) |
 
 Linux (bash):
 
