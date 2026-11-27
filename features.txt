@@ -1,1 +1,1 @@
-data-store,extension-toggle,file-dialogs,os-notifications
+data-store
