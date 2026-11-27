@@ -116,6 +116,24 @@ public static class DesktopInput {
         mouse_event(2, 0, 0, 0, UIntPtr.Zero);
         mouse_event(4, 0, 0, 0, UIntPtr.Zero);
     }
+    public static void Drag(int fromX, int fromY, int toX, int toY) {
+        if (!SetCursorPos(fromX, fromY)) throw new InvalidOperationException("SetCursorPos failed");
+        Thread.Sleep(150);
+        SendMouseButton(2);
+        try {
+            for (int step = 1; step <= 12; step++) {
+                Thread.Sleep(70);
+                if (!SetCursorPos(fromX + (toX - fromX) * step / 12, fromY + (toY - fromY) * step / 12))
+                    throw new InvalidOperationException("SetCursorPos failed during drag");
+            }
+            Thread.Sleep(200);
+        } finally { SendMouseButton(4); }
+    }
+    static void SendMouseButton(uint flag) {
+        var input = new Input[] { new Input { Mouse = new MouseInput { Flags = flag } } };
+        if (SendInput(1, input, Marshal.SizeOf(typeof(Input))) != 1)
+            throw new System.ComponentModel.Win32Exception();
+    }
     public static void ClickWithSendInput(int x, int y) { ClickWithSendInput(x, y, false); }
     public static void ClickWithSendInput(int x, int y, bool right) {
         if (!SetCursorPos(x, y)) throw new InvalidOperationException("SetCursorPos failed");
@@ -180,6 +198,10 @@ public static class LegacyUia {
         pattern.DoDefaultAction();
         return true;
     }
+}
+
+public sealed class DesktopInputUnavailableException : Exception {
+    public DesktopInputUnavailableException(string message) : base(message) {}
 }
 
 public sealed class ToastSurfaceUnavailableException : Exception {
@@ -292,7 +314,9 @@ function Driver-Log([string]$Message) {
 
 function Trace([string]$Group) {
     $ErrorActionPreference = 'Continue'
-    $output = & python $report trace $caseDir $Group @args 2>&1
+    $traceOptions = @()
+    if ($caseHome) { $traceOptions = @("--home", $caseHome) }
+    $output = & python $report trace $caseDir $Group @traceOptions @args 2>&1
     if ($LASTEXITCODE -ne 0) { throw ($output -join ' ') }
     Driver-Log ($output -join ' ')
 }
@@ -442,7 +466,7 @@ function Read-Card([string]$Image, [string[]]$Expected) {
 }
 
 function Start-Yard([string]$TourVariable, [string]$Tour) {
-    $env:YARD_HOME = Join-Path $caseDir home
+    $env:YARD_HOME = if ($caseHome) { $caseHome } else { Join-Path $caseDir home }
     Set-Item -LiteralPath "Env:$TourVariable" -Value $Tour
     New-Item -Path $env:YARD_HOME -ItemType Directory -Force | Out-Null
     $options = @{
@@ -451,6 +475,8 @@ function Start-Yard([string]$TourVariable, [string]$Tour) {
         RedirectStandardError = (Join-Path $caseDir stderr.log)
     }
     $script:app = Start-Process $exe @options
+    # Keep the native process handle before PowerShell projects process properties.
+    $null = $script:app.Handle
     Trace window-open --timeout 45
     $processId = $script:app.Id
     Driver-Log "YARD PID $processId in session $($script:app.SessionId), harness session $((Get-Process -Id $PID).SessionId)"
@@ -1098,7 +1124,7 @@ function Run-Case([string]$Name, [scriptblock]$Test, [string]$FailureStatus = 'F
             [void]$script:leftoverProcesses.Remove($process)
         }
         & $Test
-    } catch [ToastSurfaceUnavailableException] {
+    } catch [ToastSurfaceUnavailableException], [DesktopInputUnavailableException] {
         $status = 'BLOCKED'
         $detail = $_.Exception.Message
         Driver-Log $detail

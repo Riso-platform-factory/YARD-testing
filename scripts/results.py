@@ -39,7 +39,8 @@ def pairs(items):
 
 
 def check_trace(args):
-    path = Path(args.directory) / "home/logs/lifecycle.jsonl"
+    home = args.home or Path(args.directory) / "home"
+    path = home / "logs/lifecycle.jsonl"
     deadline = time.monotonic() + args.timeout
     wanted_group = pairs(args.field)
     wanted_line = pairs(args.event_field)
@@ -188,7 +189,7 @@ def add_result(name, status, detail, evidence=None):
     return {"case": name, "status": status, "detail": detail, "evidence": evidence or []}
 
 
-def diagnostic_check(name, os_name, preflight, expected_errors):
+def diagnostic_check(name, os_name, preflight, expected_errors, check_trace_errors=False):
     directory = ROOT / name
     logs = directory / "home/logs"
     paths = [logs / filename for filename in ("yard.log.old", "yard.log")
@@ -212,9 +213,11 @@ def diagnostic_check(name, os_name, preflight, expected_errors):
             probe_events = probe_checks.read_text(encoding="utf-8-sig", errors="replace")
             probe_toggled = "Do not disturb toggle applied in preflight." in probe_events
 
+    unexpected_trace = []
     started = set()
     messages = defaultdict(Counter)
-    for _, (_, group), line in trace_lines(logs / "lifecycle.jsonl"):
+    for number, (_, group), line in trace_lines(logs / "lifecycle.jsonl"):
+        known_trace = False
         for rule in rules:
             conditions = rule["after"].get(group["name"])
             issue = rule["issue"]
@@ -225,7 +228,17 @@ def diagnostic_check(name, os_name, preflight, expected_errors):
             for index, pattern in enumerate(rule["patterns"]):
                 if line["target"] == pattern["target"] and re.fullmatch(pattern["message"], line["message"]):
                     messages[issue][index, line["message"]] += 1
+                    known_trace = True
                     break
+        if check_trace_errors and line and line["level"] == "ERROR" and not known_trace:
+            allowed = any(
+                re.search(rule["target"], line["target"])
+                and re.fullmatch(rule["message"], line["message"])
+                and (not rule.get("requires_dnd_toggle") or toggled_dnd or probe_toggled)
+                for rule in environment_rules
+            )
+            if not allowed:
+                unexpected_trace.append(f"line {number} [{line['target']}] {line['message']}")
 
     for path in paths:
         for line in path.read_text(encoding="utf-8-sig", errors="replace").splitlines():
@@ -267,6 +280,9 @@ def diagnostic_check(name, os_name, preflight, expected_errors):
     if unexpected:
         parts.append(f"FAIL: {len(unexpected)} unexpected yard.log ERROR line(s). First entries:\n"
                      + "\n".join(unexpected[:3]))
+    if unexpected_trace:
+        parts.append(f"FAIL: {len(unexpected_trace)} unexpected lifecycle ERROR lines. First entries:\n"
+                     + "\n".join(unexpected_trace[:3]))
     if not paths:
         parts.append("No YARD diagnostic log available.")
     elif not known_issues and not unexpected and not platform_restarts:
@@ -274,7 +290,7 @@ def diagnostic_check(name, os_name, preflight, expected_errors):
     if paths:
         parts.extend(f"{rule['issue']}: {known[rule['issue']]} {rule['summary']}"
                      for rule in rules if "summary" in rule)
-    return " ".join(parts), bool(unexpected), environment, platform_restarts, known_issues
+    return " ".join(parts), bool(unexpected or unexpected_trace), environment, platform_restarts, known_issues
 
 
 def line_count(count):
@@ -310,7 +326,7 @@ def read_case(name, os_name):
     expected_errors = feature.get("expected_errors", {}).get(os_name, {}).get(name, [])
     if name != preflight and ((directory / "result.txt").is_file() or has_log):
         diagnostic, diagnostic_failed, environment, platform_restarts, known_issues = diagnostic_check(
-            name, os_name, preflight, expected_errors
+            name, os_name, preflight, expected_errors, feature.get("check_trace_errors", False)
         )
         (directory / "diagnostic-check.txt").write_text(diagnostic + "\n", encoding="utf-8")
         diagnostic_override = platform_restarts or diagnostic_failed or (interaction_status == "PASS" and not has_log)
@@ -325,9 +341,11 @@ def read_case(name, os_name):
         f.relative_to(ROOT).as_posix() for f in directory.rglob("*")
         if f.is_file() and (f.name in {"checks.txt", "yard.log", "yard.log.old", "dbus.log",
                                      "lifecycle.jsonl", "stdout.log", "stderr.log", "portal.log",
-                                     "portal-interfaces.txt", "diagnostic-check.txt"}
+                                     "second-stdout.log", "second-stderr.log",
+                                     "portal-interfaces.txt", "diagnostic-check.txt",
+                                     "layout.json", "session.json", "settings.json"}
                             or f.suffix in {".png", ".xml"} or f.name.endswith("-uia.csv")
-                            or f.name.endswith("-panel.tsv")
+                            or f.name.endswith(("-panel.tsv", "-screen.tsv"))
                             or (f.suffix == ".txt" and f.with_suffix(".png").is_file()))
     )
     if platform_restarts and preflight and (ROOT / preflight / "checks.txt").is_file():
@@ -493,6 +511,7 @@ def main():
     trace = commands.add_parser("trace")
     trace.add_argument("directory")
     trace.add_argument("group")
+    trace.add_argument("--home", type=Path)
     trace.add_argument("--message")
     trace.add_argument("--level", default="DEBUG")
     trace.add_argument("--minimum", type=int, default=1)

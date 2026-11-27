@@ -10,6 +10,7 @@ YARD is developed and run by hand on macOS. On Linux and Windows, YARD's runner 
 |---|---|---|---|
 | #10 `file-dialogs`: open and save dialogs (`ext.choose_paths`, `ext.choose_new_path`) | `file_dialog_tour` | [#1](../../issues/1) | [#2](../../issues/2) |
 | #11 `os-notifications`: notification centre (`ext.show_notification`, `dismiss_notification`, `on_notification_response`) | `notification_tour` | [#1](../../issues/1) | [#2](../../issues/2) |
+| #14 `extension-toggle`: turning a compiled-in extension off in `settings.json`, keeping the user's layout around it | `toggle_tour` | [#3](../../issues/3) | [#4](../../issues/4) |
 
 ## How a feature gets here
 
@@ -60,6 +61,7 @@ A feature's test extension is part of the application only while its part is und
 |---|---|---|
 | `file-dialogs` | `88c04e5` | `FILE_DIALOG_TOUR` |
 | `os-notifications` | `28800b3` | `NOTIFICATION_TOUR` |
+| `extension-toggle` | `23fa1d7` | `TOGGLE_TOUR` (`on`; the cases are settings, not values) |
 
 Linux (bash):
 
