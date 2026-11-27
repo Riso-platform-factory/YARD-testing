@@ -56,7 +56,8 @@ cleanup_runtime() {
 }
 
 trace() {
-    "$python" "$scripts/results.py" trace "$case_dir" "$@"
+    local home=${case_home:-$case_dir/home}
+    "$python" "$scripts/results.py" trace "$case_dir" --home "$home" "$@"
 }
 
 a11y() {
@@ -93,7 +94,7 @@ click() {
 }
 
 start_app() {
-    export YARD_HOME="$case_dir/home"
+    export YARD_HOME="${case_home:-$case_dir/home}"
     mkdir -p "$YARD_HOME"
     (cd "$source_dir" && exec "$CARGO_TARGET_DIR/debug/yard" dev) >stdout.log 2>stderr.log &
     app_pid=$!
@@ -227,6 +228,8 @@ run_case() {
     set -e
     if (( status == 0 )); then
         printf 'PASS\nAll checks passed. See checks.txt for trace and OS evidence.\n' > "$case_dir/result.txt"
+    elif (( status == 77 )); then
+        block_case "$case_name" "$(tail -n 8 "$case_dir/checks.txt")"
     else
         printf 'FAIL\n%s\n' "$(tail -n 8 "$case_dir/checks.txt")" > "$case_dir/result.txt"
     fi

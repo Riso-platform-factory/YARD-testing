@@ -1,1 +1,1 @@
-file-dialogs,os-notifications
+extension-toggle

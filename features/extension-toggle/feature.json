@@ -1,0 +1,36 @@
+{
+  "commit": "23fa1d715e5c68395fd962f9a5c0798b9504664b",
+  "tour": "TOGGLE_TOUR",
+  "lifecycle": "toggle_tour",
+  "check_trace_errors": true,
+  "build_log": "extension-toggle",
+  "label": "extension toggle",
+  "issues": {
+    "linux": 3,
+    "windows": 4
+  },
+  "cases": {
+    "linux": [
+      "layout-run1",
+      "layout-run2-off",
+      "layout-run3-on",
+      "unknown-name",
+      "invalid-value",
+      "change-while-running",
+      "palette-off",
+      "url-on",
+      "url-off"
+    ],
+    "windows": [
+      "layout-run1",
+      "layout-run2-off",
+      "layout-run3-on",
+      "unknown-name",
+      "invalid-value",
+      "change-while-running",
+      "palette-off",
+      "url-on",
+      "url-off"
+    ]
+  }
+}
