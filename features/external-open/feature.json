@@ -1,0 +1,34 @@
+{
+  "commit": "1c073acaa712f71512fc78f252610b098ff01464",
+  "tour": "EXTERNAL_OPEN_TOUR",
+  "lifecycle": "external_open_tour",
+  "build_log": "external-open",
+  "label": "external open",
+  "check_trace_errors": true,
+  "issues": {
+    "linux": 11,
+    "windows": 12
+  },
+  "cases": {
+    "linux": [
+      "open-https",
+      "open-mailto",
+      "reveal-file",
+      "reveal-folder",
+      "open-file",
+      "refused-urls",
+      "refused-paths",
+      "privacy"
+    ],
+    "windows": [
+      "open-https",
+      "open-mailto",
+      "reveal-file",
+      "reveal-folder",
+      "open-file",
+      "refused-urls",
+      "refused-paths",
+      "privacy"
+    ]
+  }
+}

@@ -1,0 +1,29 @@
+{
+  "open-https": [
+    {"label":"Open HTTPS","kind":"url","scheme":"https","result":"opened","target":"https://example.com/"}
+  ],
+  "open-mailto": [
+    {"label":"Open mailto","kind":"url","scheme":"mailto","result":"opened","target":"mailto:yard-test@example.com?subject=YARD"}
+  ],
+  "reveal-file": [
+    {"label":"Reveal sample.txt","kind":"reveal","scheme":"","result":"opened","target":"sample.txt"}
+  ],
+  "reveal-folder": [
+    {"label":"Reveal folder","kind":"reveal","scheme":"","result":"opened","target":"folder"}
+  ],
+  "open-file": [
+    {"label":"Open sample.txt","kind":"open","scheme":"","result":"opened","target":"sample.txt"}
+  ],
+  "refused-urls": [
+    {"label":"Open file URL","kind":"url","scheme":"file","result":"scheme not allowed","target":""},
+    {"label":"Open JavaScript URL","kind":"url","scheme":"javascript","result":"scheme not allowed","target":""},
+    {"label":"Open product URL","kind":"url","scheme":"other","result":"scheme not allowed","target":""},
+    {"label":"Open HTTPS with credentials","kind":"url","scheme":"https","result":"invalid URL","target":""}
+  ],
+  "refused-paths": [
+    {"label":"Open probe","kind":"open","scheme":"","result":"executable file refused","target":""},
+    {"label":"Open link.txt","kind":"open","scheme":"","result":"executable file refused","target":""},
+    {"label":"Open folder","kind":"open","scheme":"","result":"not a file","target":""},
+    {"label":"Open missing.txt","kind":"open","scheme":"","result":"path not found","target":""}
+  ]
+}

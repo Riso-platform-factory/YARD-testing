@@ -1,0 +1,4 @@
+#!/bin/sh
+# Record exactly the argv that GPUI handed to the OS opener.
+printf '%s\0' "$@" >> "$EXTERNAL_OPEN_ARGV"
+exit 0
