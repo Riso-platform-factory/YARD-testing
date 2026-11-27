@@ -246,7 +246,10 @@ def diagnostic_check(name, os_name, preflight, expected_errors, check_trace_erro
             if not match:
                 continue
             target, message = match.groups()
-            if any(rule["target"] == target and rule["message"] == message for rule in expected_errors):
+            if any(rule["target"] == target and (
+                rule.get("message") == message
+                or ("message_regex" in rule and re.fullmatch(rule["message_regex"], message))
+            ) for rule in expected_errors):
                 continue
             for rule in environment_rules:
                 if not (re.search(rule["target"], target) and re.fullmatch(rule["message"], message)):

@@ -1,0 +1,53 @@
+{
+  "commit": "9451f274d7c9fa1d89d920666796a2814114f7dc",
+  "tour": "DATA_TOUR",
+  "lifecycle": "data_tour",
+  "build_log": "data-store",
+  "label": "data store",
+  "issues": {
+    "linux": 5,
+    "windows": 6
+  },
+  "cases": {
+    "linux": [
+      "notes-add",
+      "notes-restart",
+      "peek-refused",
+      "old-newer",
+      "toggle-off",
+      "toggle-on",
+      "corrupt-file",
+      "two-processes",
+      "no-sql-in-logs"
+    ],
+    "windows": [
+      "notes-add",
+      "notes-restart",
+      "peek-refused",
+      "old-newer",
+      "toggle-off",
+      "toggle-on",
+      "corrupt-file",
+      "two-processes",
+      "no-sql-in-logs"
+    ]
+  },
+  "expected_errors": {
+    "linux": {
+      "corrupt-file": [
+        {
+          "target": "yard_data::dev::database",
+          "message_regex": "could not open .+[\\\\/]data[\\\\/]data\\.sqlite: file is not a database"
+        }
+      ]
+    },
+    "windows": {
+      "corrupt-file": [
+        {
+          "target": "yard_data::dev::database",
+          "message_regex": "could not open .+[\\\\/]data[\\\\/]data\\.sqlite: file is not a database"
+        }
+      ]
+    }
+  }
+}

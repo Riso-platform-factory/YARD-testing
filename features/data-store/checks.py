@@ -1,0 +1,254 @@
+"""Data store assertions shared by the desktop drivers."""
+
+from collections import defaultdict
+from contextlib import closing
+import csv
+import hashlib
+import io
+import json
+import os
+from pathlib import Path
+import re
+import shutil
+import sqlite3
+import subprocess
+import sys
+from tempfile import TemporaryDirectory
+
+HERE = Path(__file__).resolve().parent
+sys.path.insert(0, str(HERE.parents[1] / "scripts"))
+from results import trace_lines
+
+FEATURE = json.loads((HERE / "feature.json").read_text(encoding="utf-8"))
+CASES = FEATURE["cases"]["linux"][:-1]
+DB = Path("data/data.sqlite")
+DB_FILES = (DB, DB.with_suffix(".sqlite-wal"), DB.with_suffix(".sqlite-shm"))
+CORRUPT = FEATURE["expected_errors"]["linux"]["corrupt-file"][0]
+DIAGNOSTIC = re.compile(r"^\S+\s+(WARN|ERROR)\s+\[([^]]+)\]\s+(.*)$", re.M)
+PRIVATE = re.compile(r"\b(?:INSERT|SELECT|CREATE\s+TABLE|(?i:Note)\s+\d+)\b")
+
+
+def require(condition, detail):
+    if not condition:
+        raise SystemExit(detail)
+    print(detail)
+
+
+def screen(engine, path, *expected):
+    output = subprocess.check_output([engine, str(path), "stdout", "--psm", "11", "tsv"],
+                                     encoding="utf-8", stderr=subprocess.DEVNULL, timeout=10)
+    path.with_name(path.stem + "-screen.tsv").write_text(output, encoding="utf-8")
+    rows = defaultdict(list)
+    for row in csv.DictReader(io.StringIO(output), delimiter="\t", quoting=csv.QUOTE_NONE):
+        if row["level"] == "5" and row["text"].strip():
+            key = tuple(row[field] for field in ("page_num", "block_num", "par_num", "line_num"))
+            rows[key].append(row)
+
+    def words(label):
+        return re.findall(r"\w+", label.casefold())
+
+    matches = defaultdict(list)
+    for line in rows.values():
+        matches[tuple(words(" ".join(row["text"] for row in line)))].append(line)
+    points = []
+    for label in expected:
+        found = matches[tuple(words(label.removeprefix("!")))]
+        count = 0 if label.startswith("!") else 1
+        if len(found) != count:
+            raise SystemExit(f"{path.name}: expected {count} of {label!r}, found {len(found)}")
+        if found:
+            box = found[0]
+            left = min(int(row["left"]) for row in box)
+            top = min(int(row["top"]) for row in box)
+            right = max(int(row["left"]) + int(row["width"]) for row in box)
+            bottom = max(int(row["top"]) + int(row["height"]) for row in box)
+            # Both desktop drivers capture at double size.
+            points.extend(((left + right) // 4, (top + bottom) // 4))
+    print(*points)
+
+
+def prepare(home, case):
+    if case == "corrupt-file":
+        (home / DB).parent.mkdir(parents=True, exist_ok=True)
+        with (home / DB).open("xb") as file:
+            file.write(os.urandom(4096))
+    elif case in ("toggle-off", "toggle-on"):
+        path = home / "config/settings.json"
+        path.parent.mkdir(parents=True, exist_ok=True)
+        settings = {"extensions": {"data_tour": False}} if case == "toggle-off" else {}
+        path.write_text(json.dumps(settings), encoding="utf-8")
+
+
+def hashes(home):
+    for relative in DB_FILES:
+        file = home / relative
+        print(relative, hashlib.sha256(file.read_bytes()).hexdigest() if file.is_file() else "absent")
+
+
+def archive(home, destination):
+    logs = home / "logs"
+    if logs.is_dir():
+        destination.mkdir(parents=True, exist_ok=True)
+        logs.rename(destination / "logs")
+    settings = home / "config/settings.json"
+    if settings.is_file():
+        (destination / "config").mkdir(parents=True, exist_ok=True)
+        shutil.copy2(settings, destination / "config/settings.json")
+
+
+def verify_rows(home, expected):
+    require((home / DB).is_file(), f"Database exists at {home / DB}")
+    # SQLite may need the WAL to read committed rows. Work on a copy so
+    # opening the connection cannot create sidecars in the observed home.
+    with TemporaryDirectory() as temporary:
+        snapshot = Path(temporary)
+        for relative in DB_FILES[:2]:
+            if (home / relative).is_file():
+                shutil.copy2(home / relative, snapshot / relative.name)
+        with closing(sqlite3.connect((snapshot / DB.name).as_uri() + "?mode=ro", uri=True)) as connection:
+            rows = connection.execute('SELECT id, text, done FROM "data_tour.notes" ORDER BY id').fetchall()
+    require(rows == expected, f"Persisted rows {rows!r}, expected {expected!r}")
+
+
+def verify(home, case, directory, mode):
+    logs = home / "logs"
+    path = logs / "lifecycle.jsonl"
+    require((logs / "yard.log").is_file(), "This run produced yard.log")
+    diagnostics = []
+    for log in (logs / "yard.log.old", logs / "yard.log"):
+        if log.is_file():
+            diagnostics.extend(DIAGNOSTIC.findall(log.read_text(encoding="utf-8-sig")))
+    errors = [item for item in diagnostics if item[0] == "ERROR"]
+    expected_errors = [item for item in errors if item[1] == CORRUPT["target"]
+                       and re.fullmatch(CORRUPT["message_regex"], item[2])]
+    wanted_errors = 1 if case == "corrupt-file" else 0
+    require(len(expected_errors) == len(errors) == wanted_errors,
+            f"yard.log expected {wanted_errors} corrupt-file ERROR and no other ERROR, observed {errors!r}")
+
+    if case == "two-processes":
+        consoles = [(directory / name).read_text(encoding="utf-8", errors="replace")
+                    for name in ("stderr.log", "second-stderr.log")]
+        for number, console in enumerate(consoles, 1):
+            require(re.search(r"^\s*[\d.]+s run-end\s*$", console, re.M),
+                    f"Process {number} ended its lifecycle trace")
+            require(not re.search(r"^\s*[\d.]+s (?:WARN|ERROR)\s", console, re.M),
+                    f"Process {number} lifecycle trace contains no WARN or ERROR")
+        require(not diagnostics, f"Shared yard.log has no WARN or ERROR, observed {diagnostics!r}")
+        if mode == "forwarded":
+            require(re.search(r"\[.*\binstance-request\b.*\] received\b", consoles[0]),
+                    "Second launch exited successfully and the first received its instance request")
+            verify_rows(home, [(1, "Note 1", 0)])
+        else:
+            for number, (console, count) in enumerate(zip(consoles, (2, 1)), 1):
+                require(len(re.findall(r"\[.*\bdata-tour-add\b.*\] request finished ok=true\b", console)) == count,
+                        f"Process {number} trace shows {count} successful adds")
+            verify_rows(home, [(n, f"Note {n}", 0) for n in range(1, 4)])
+        return
+
+    records = [json.loads(row) for row in path.read_text(encoding="utf-8").splitlines()]
+    require(records and records[-1]["kind"] == "run-end", "Lifecycle trace ended with run-end")
+    trace = list(trace_lines(path))
+
+    def group(name, count=1, **fields):
+        found = [number for number, (_, start), event in trace
+                 if event is None and start["name"] == name
+                 and all(start["fields"].get(key) == value for key, value in fields.items())]
+        require(len(found) == count, f"{name} {fields}: expected {count} group(s), found lines {found}")
+
+    def event(name, message, level="DEBUG", count=1, group_fields=None, **fields):
+        found = [number for number, (_, start), line in trace
+                 if line and start["name"] == name and line["message"] == message and line["level"] == level
+                 and all(start["fields"].get(k) == v for k, v in (group_fields or {}).items())
+                 and all(line["fields"].get(k) == v for k, v in fields.items())]
+        require(len(found) == count, f"{name} {message!r}: expected {count} event(s), found lines {found}")
+
+    group("app-quit")
+    trace_errors = [line for line in records if line["kind"] == "line" and line["level"] == "ERROR"]
+    unexpected = [line for line in trace_errors if case != "corrupt-file" or not (
+        line["target"] == CORRUPT["target"] and (
+            re.fullmatch(CORRUPT["message_regex"], line["message"])
+            or (line["message"] == "could not open database"
+                and line["fields"].get("reason") == "file is not a database")
+        )
+    )]
+    require(not unexpected, f"Unexpected lifecycle errors: {unexpected!r}")
+
+    if case == "toggle-off":
+        event("extension-init", "turned off", level="INFO", group_fields={"extension": "data_tour"})
+        group("data-tour-load", 0)
+    else:
+        event("data-tour-load", "request finished", ok=case not in ("old-newer", "corrupt-file"))
+    if case == "notes-add":
+        group("data-open")
+        event("data-open", "opened database", journal_mode="wal")
+        group("data-migrate", 2)
+        for name in ("data_peer", "data_tour"):
+            group("data-migrate", extension=name)
+        event("data-tour-add", "request finished", count=2, ok=True)
+        event("data-tour-done", "request finished", ok=True)
+    elif case == "notes-restart":
+        group("data-migrate", 0)
+    elif case == "peek-refused":
+        event("data-tour-peek", "request finished", ok=False)
+        warning = "database access refused for data_tour, owner data_peer"
+        require(any(level == "WARN" and message == warning for level, _, message in diagnostics),
+                f"yard.log WARN {warning!r}")
+    elif case == "old-newer":
+        warning = "data_tour declares 1 migration steps, but 2 are recorded"
+        count = sum(level == "WARN" and message == warning for level, _, message in diagnostics)
+        require(count == 1, f"Expected one yard.log WARN {warning!r}, found {count}")
+    elif case == "corrupt-file":
+        group("data-open")
+        event("data-open", "could not open database", level="ERROR", reason="file is not a database")
+        event("data-tour-add", "request finished", ok=False)
+        return
+
+    verify_rows(home, [(1, "Note 1", 1), (2, "Note 2", 0)])
+
+
+def private_logs(results):
+    missing = []
+    leaks = []
+    for case in CASES:
+        directory = results / case
+        required = [directory / name for name in ("home/logs/yard.log", "home/logs/lifecycle.jsonl", "stderr.log")]
+        if case == "two-processes":
+            required.append(directory / "second-stderr.log")
+        optional = directory / "home/logs/yard.log.old"
+        for path in required + ([optional] if optional.is_file() else []):
+            relative = path.relative_to(results)
+            if not path.is_file() or (path.name in {"lifecycle.jsonl", "stderr.log", "second-stderr.log"}
+                                      and not path.stat().st_size):
+                missing.append(str(relative))
+                continue
+            for number, line in enumerate(path.read_text(encoding="utf-8-sig", errors="replace").splitlines(), 1):
+                if PRIVATE.search(line):
+                    leaks.append(f"{relative}:{number}")
+    if leaks:
+        raise SystemExit(f"Found SQL or note text at {', '.join(leaks)}")
+    if missing:
+        print(f"Missing or empty logs: {', '.join(missing)}", file=sys.stderr)
+        return 77
+    print("Checked yard.log, lifecycle.jsonl and per-process stderr traces for all eight desktop cases")
+    return 0
+
+
+def main(command, *args):
+    if command == "screen":
+        screen(args[0], Path(args[1]), *args[2:])
+    elif command == "prepare":
+        prepare(Path(args[0]), args[1])
+    elif command == "hashes":
+        hashes(Path(args[0]))
+    elif command == "archive":
+        archive(*map(Path, args))
+    elif command == "verify":
+        verify(Path(args[0]), args[1], Path(args[2]), args[3])
+    elif command == "private-logs":
+        return private_logs(Path(args[0]))
+    else:
+        raise SystemExit(f"Unknown check {command!r}")
+
+
+if __name__ == "__main__":
+    sys.exit(main(*sys.argv[1:]))
