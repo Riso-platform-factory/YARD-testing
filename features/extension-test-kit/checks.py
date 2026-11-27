@@ -15,14 +15,18 @@ COUNTS = re.compile(
     r"(\d+) measured; (\d+) filtered out"
 )
 SHORTCUT = re.compile(r"^test shortcut_opens_the_command_palette \.\.\. ok$", re.MULTILINE)
+STARTER_TEST = "generated_application_checks_in_a_copy_of_the_workspace"
 
 
-def cargo(source, *args):
+def cargo(source, *args, target_dir=None):
     command = ("cargo", *args)
+    env = {**os.environ, "CARGO_TERM_COLOR": "never"}
+    if target_dir is not None:
+        env["CARGO_TARGET_DIR"] = str(target_dir)
     try:
         result = subprocess.run(
             command, cwd=source, stdout=subprocess.PIPE, stderr=subprocess.STDOUT,
-            encoding="utf-8", errors="replace", env={**os.environ, "CARGO_TERM_COLOR": "never"},
+            encoding="utf-8", errors="replace", env=env,
         )
         return result.returncode, result.stdout
     except OSError as error:
@@ -138,6 +142,19 @@ def check_homes(results, root, before, after):
     write_case(results, "temp-homes", not (errors or leftovers), detail, evidence)
 
 
+def new_app_starter(source, results):
+    # The test forwards this path to Cargo running in the copied workspace.
+    target_root = source / (os.environ.get("CARGO_TARGET_DIR") or "target")
+    status, output = cargo(
+        source, "test", "-p", "xtask", "--test", "new_app_builds", "--", "--ignored",
+        target_dir=(target_root / "new-app-starter").resolve(),
+    )
+    starter_passed = f"test {STARTER_TEST} ... ok" in output.splitlines()
+    observation = "passed" if starter_passed else "missing from Cargo's passing tests"
+    detail = f"Cargo exit {status}. {STARTER_TEST} {observation}."
+    write_case(results, "new-app-starter", status == 0 and starter_passed, detail, detail, output)
+
+
 def main(source, results):
     try:
         root = source / temp_root()
@@ -151,6 +168,7 @@ def main(source, results):
     repeat(source, results)
     after = snapshot(root) if root is not None else (set(), None)
     check_homes(results, root, before, after)
+    new_app_starter(source, results)
 
 
 if __name__ == "__main__":

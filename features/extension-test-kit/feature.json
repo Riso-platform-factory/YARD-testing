@@ -1,5 +1,5 @@
 {
-  "commit": "856a7ac57f45a8de18593be20173b11d3ef94db6",
+  "commit": "1e8681caf00fd4aed736fc9a57bf88c46644fa5e",
   "tour": null,
   "build_log": "extension-test-kit",
   "label": "Extension test kit",
@@ -13,14 +13,16 @@
       "palette-kit",
       "no-dev",
       "repeat",
-      "temp-homes"
+      "temp-homes",
+      "new-app-starter"
     ],
     "windows": [
       "yard-test-suite",
       "palette-kit",
       "no-dev",
       "repeat",
-      "temp-homes"
+      "temp-homes",
+      "new-app-starter"
     ]
   }
 }
