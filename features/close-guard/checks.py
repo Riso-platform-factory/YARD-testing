@@ -32,14 +32,23 @@ def screen(engine, image, *expected, answer=None):
             key = tuple(word[field] for field in ("page_num", "block_num", "par_num", "line_num"))
             lines[key].append(word)
 
-    def boxes(label):
+    def boxes(label, *, button_row=False):
         wanted = tokens(label)
+        target = " ".join(wanted)
         for line in lines.values():
             words = [(token, word) for word in line for token in tokens(word["text"])]
+            if button_row and len(words) != len(wanted):
+                continue
             for index in range(len(words) - len(wanted) + 1):
                 part = words[index:index + len(wanted)]
-                if [token for token, _ in part] != wanted:
-                    continue
+                observed = [token for token, _ in part]
+                if observed != wanted:
+                    # The runner has read "Cancel" as "Caneel". Allow one
+                    # substituted character across a complete button row.
+                    actual = " ".join(observed)
+                    if (not button_row or len(actual) != len(target)
+                            or sum(a != b for a, b in zip(actual, target)) != 1):
+                        continue
                 if wanted == ["save"] and (
                     (index and words[index - 1][0] == "dont")
                     or (index + 1 < len(words) and words[index + 1][0] == "changes")
@@ -55,8 +64,9 @@ def screen(engine, image, *expected, answer=None):
     prompt = list(boxes("Save changes?")) if "Save changes?" in expected else []
     points = {}
     for label in expected:
-        found = list(boxes(label.removeprefix("!")))
-        if len(prompt) == 1 and label in ("Save", "Don't Save", "Cancel"):
+        button_row = bool(answer and label in PROMPT[1:])
+        found = list(boxes(label.removeprefix("!"), button_row=button_row))
+        if len(prompt) == 1 and button_row:
             # GPUI stacks its answers below the centered question. The card's
             # own Save button can still be readable above the prompt.
             x, y = prompt[0]
@@ -69,6 +79,9 @@ def screen(engine, image, *expected, answer=None):
         else:
             points[label] = found[0]
     if answer:
+        rows = [points[label][1] for label in PROMPT]
+        if any(upper >= lower for upper, lower in zip(rows, rows[1:])):
+            raise SystemExit(f"{image.name}: prompt title and button rows are out of order")
         print(*points[answer])
     elif len(points) == 1:
         print(*next(iter(points.values())))
