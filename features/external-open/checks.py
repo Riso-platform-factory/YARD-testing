@@ -49,7 +49,9 @@ def screen(engine, image, label, result=None):
         print((left + right) // 4, (top + bottom) // 4)  # Screenshots are at 200%.
         return
     following = [line for line in lines if top < line[0] <= bottom + 55 and abs(line[1] - left) <= 55]
-    if not following or normalize(following[0][-1]) != normalize(result):
+    # OCR can drop spaces within the result. The trace verifies the exact reason.
+    observed = following[0][-1] if following else ""
+    if "".join(observed.casefold().split()) != "".join(result.casefold().split()):
         raise SystemExit(f"{image.name}: expected {result!r} under {label!r}, observed {following[:1]}")
     print(f"{image.name}: {label}: {result}")
 

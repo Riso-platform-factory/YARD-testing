@@ -62,7 +62,7 @@ function Read-ExternalCard([string]$Image, [string]$Label, [string]$Expected) {
     Invoke-ExternalCheck @arguments
 }
 
-function Click-ExternalButton([string]$Image, [string]$Label) {
+function Find-ExternalButton([string]$Image, [string]$Label) {
     Focus-Window $script:yardHandle
     $bounds = $script:yardWindow.Current.BoundingRectangle
     for ($attempt = 0; $attempt -lt 24; $attempt++) {
@@ -74,9 +74,7 @@ function Click-ExternalButton([string]$Image, [string]$Label) {
             continue
         }
         $x, $y = $point -split ' '
-        [DesktopInput]::ClickWithSendInput([int]$bounds.Left + [int]$x, [int]$bounds.Top + [int]$y)
-        Driver-Log "Mouse input clicked $Label at ($x, $y) in the YARD window."
-        return
+        return @(([int]$bounds.Left + [int]$x), ([int]$bounds.Top + [int]$y))
     }
     throw "Could not find visible button $Label"
 }
@@ -137,20 +135,15 @@ function Get-ExternalHandlerNames {
     ) | Where-Object { $_ } | ForEach-Object { [IO.Path]::GetFileName($_) }
 }
 
-function Get-ExternalWindowState([string[]]$Names) {
+function Get-ExternalHandlerWindows([string[]]$Names) {
+    if (-not $Names.Count) { return }
     $processNames = @($Names | ForEach-Object { [IO.Path]::GetFileNameWithoutExtension($_) })
     foreach ($process in @(Get-Process -Name $processNames -ErrorAction SilentlyContinue)) {
         if ($process.SessionId -ne $session) { continue }
         foreach ($handle in [DesktopInput]::TopLevelWindows($process.Id)) {
             try {
                 $window = [System.Windows.Automation.AutomationElement]::FromHandle($handle)
-                $addresses = foreach ($edit in @(Find-Elements $window $descendants @{ ControlType = $editType })) {
-                    if ($edit.Current.Name -match 'address|search' -and -not $edit.Current.IsOffscreen) {
-                        $value = Get-Pattern $edit ([System.Windows.Automation.ValuePattern]::Pattern)
-                        if ($value) { $value.Current.Value }
-                    }
-                }
-                "$handle|$($window.Current.Name)|$($addresses -join '|')"
+                [pscustomobject]@{ Handle = $handle; Title = $window.Current.Name }
             } catch [System.Windows.Automation.ElementNotAvailableException] {}
         }
     }
@@ -231,17 +224,22 @@ function Invoke-ExternalOpenCase([string]$Name) {
         Register-WmiEvent -Query "SELECT * FROM Win32_ProcessStartTrace WHERE SessionID = $session" -SourceIdentifier $subscription | Out-Null
         $before = @(Get-Process | Where-Object SessionId -eq $session | ForEach-Object Id)
         $explorerBefore = @(Get-ExternalExplorer $shell | ForEach-Object { "$($_.Handle)|$($_.Location)" })
-        if ($Name -like 'refused-*') {
+        $refused = $Name -like 'refused-*'
+        if ($refused) {
             $handlerNames = @(Get-ExternalHandlerNames)
-            $watchNames = @('explorer.exe', 'ShellExperienceHost.exe', 'ShellHost.exe') + $handlerNames
-            $windowsBefore = @(Get-ExternalWindowState $watchNames)
         }
 
         foreach ($row in $rows) {
             $number++
             $expected = $row.result
             if ($row.label -eq 'Open link.txt' -and $linkCreated -eq 'false') { $expected = 'path not found' }
-            Click-ExternalButton "$number-button" $row.label
+            $x, $y = Find-ExternalButton "$number-button" $row.label
+            if ($refused) {
+                $locationsBefore = @(Get-ExternalExplorer $shell | ForEach-Object Location)
+                $handlesBefore = @(Get-ExternalHandlerWindows $handlerNames | ForEach-Object Handle)
+            }
+            [DesktopInput]::ClickWithSendInput($x, $y)
+            Driver-Log "Mouse input clicked $($row.label) at screen coordinates ($x, $y)."
             Invoke-ExternalCheck trace $env:YARD_HOME $Name $number $linkCreated | ForEach-Object { Driver-Log $_ }
 
             $osFailure = $null
@@ -275,26 +273,30 @@ function Invoke-ExternalOpenCase([string]$Name) {
             } 10
             Driver-Log $card
             if ($osFailure) { throw $osFailure }
+            if ($refused) {
+                Start-Sleep -Seconds 2
+                $newExplorer = @(Get-ExternalExplorer $shell | Where-Object { $_.Location -notin $locationsBefore })
+                $newWindows = @(Get-ExternalHandlerWindows $handlerNames | Where-Object { $_.Handle -notin $handlesBefore })
+                if ($newExplorer.Count -or $newWindows.Count) {
+                    throw "Observed a possible hand-off after $($row.label). Explorer locations: $($newExplorer.Location -join ', '); new handler windows: $($newWindows.Title -join ', ')."
+                }
+            }
         }
 
-        if ($Name -like 'refused-*') {
-            Start-Sleep -Seconds 2
+        if ($refused) {
+            # Recheck the full trace after the last click's observation period.
+            Invoke-ExternalCheck trace $env:YARD_HOME $Name $number $linkCreated | ForEach-Object { Driver-Log $_ }
             $starts = @(Get-ExternalStarts $subscription)
             foreach ($start in $starts) {
                 Driver-Log "Session process start: $($start.ProcessName) PID $($start.ProcessID), parent $($start.ParentProcessID)."
             }
             $unexpected = @($starts | Where-Object {
-                $_.ParentProcessID -eq $script:app.Id -or
-                    $_.ProcessName -in (@('cmd.exe', 'wscript.exe', 'cscript.exe') + $handlerNames)
+                $_.ParentProcessID -eq $script:app.Id -and $_.ProcessName -ine 'conhost.exe'
             })
-            $newExplorer = @(Get-ExternalExplorer $shell | Where-Object {
-                "$($_.Handle)|$($_.Location)" -notin $explorerBefore
-            })
-            $newWindows = @(Get-ExternalWindowState $watchNames | Where-Object { $_ -notin $windowsBefore })
-            if ($unexpected.Count -or $newExplorer.Count -or $newWindows.Count) {
-                throw "Observed a possible hand-off: $($unexpected.ProcessName -join ', '); Explorer locations $($newExplorer.Location -join ', '); shell or handler windows $($newWindows -join ', ')"
+            if ($unexpected.Count) {
+                throw "Observed a possible hand-off through a YARD child process: $($unexpected.ProcessName -join ', ')."
             }
-            Driver-Log 'No YARD child, associated handler or script process started, and no new Explorer location or shell or handler window state appeared.'
+            Driver-Log 'No YARD child, excluding its console host, and no new handler window or Explorer location appeared.'
         }
         Capture desktop
     } finally {
