@@ -1,0 +1,32 @@
+{
+  "commit": "d3a2a10f87478016dda7add87b87357a296e31c2",
+  "tour": "HTTP_TOUR",
+  "lifecycle": "yard_http",
+  "build_log": "http-client",
+  "label": "HTTP client",
+  "issues": {
+    "linux": 9,
+    "windows": 10
+  },
+  "cases": {
+    "linux": [
+      "public-https",
+      "redirect-refused",
+      "proxy-explicit",
+      "proxy-live-change",
+      "proxy-invalid",
+      "https-proxy-env",
+      "privacy"
+    ],
+    "windows": [
+      "public-https",
+      "redirect-refused",
+      "proxy-explicit",
+      "proxy-live-change",
+      "proxy-invalid",
+      "https-proxy-env",
+      "privacy"
+    ]
+  },
+  "check_trace_errors": true
+}
