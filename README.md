@@ -16,6 +16,7 @@ YARD is developed and run by hand on macOS. On Linux and Windows, YARD's runner 
 | #26 `http-client`: one shared HTTP client with the system's certificates and the proxy settings (`ext.http_client`) | `http_tour` | [#9](../../issues/9) | [#10](../../issues/10) |
 | #27 `external-open`: opening a link, revealing a file, and opening a file, checked first (`ext.open_url`, `reveal_path`, `open_path`) | `external_open_tour` | [#11](../../issues/11) | [#12](../../issues/12) |
 | #28 `extension-test-kit`: the `yard_test` crate for extension tests (`TestApp`, `capture_trace`, `capture_logs`) | none (its test suite) | [#13](../../issues/13) | [#14](../../issues/14) |
+| #15 `secrets`: a password or token in the system's credential store (`ext.set_secret`, `get_secret`, `delete_secret`) | `secrets_tour` | [#15](../../issues/15) | [#16](../../issues/16) |
 
 ## How a feature gets here
 
@@ -72,6 +73,7 @@ A feature's test extension is part of the application only while its part is und
 | `http-client` | `d3a2a10` | `HTTP_TOUR` (a URL) |
 | `external-open` | `1c073ac` | `EXTERNAL_OPEN_TOUR` (`1`) |
 | `extension-test-kit` | `856a7ac` | none: runs `cargo test -p yard_test -p command_palette` |
+| `secrets` | `d17d7af` | `SECRETS_TOUR` (`1`) |
 
 Linux (bash):
 
