@@ -173,7 +173,7 @@ function Observe-ExternalHandler($Row, [string]$Target, [string]$Handler, [strin
                 return [pscustomobject]@{
                     ProcessId = $process.Id
                     Starts = $started
-                    Command = if ($targetInCommand) { $command.CommandLine }
+                    Command = $(if ($targetInCommand) { $command.CommandLine })
                     Window = $window
                 }
             }
