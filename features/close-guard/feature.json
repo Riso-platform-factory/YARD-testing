@@ -1,0 +1,32 @@
+{
+  "commit": "b7912420378e7a623be78744fd27b704b0ec3b0e",
+  "tour": "CLOSE_TOUR",
+  "lifecycle": "close_tour",
+  "build_log": "close-guard",
+  "label": "close guard",
+  "check_trace_errors": true,
+  "issues": {
+    "linux": 7,
+    "windows": 8
+  },
+  "cases": {
+    "linux": [
+      "edit",
+      "close-cancel",
+      "close-save-last",
+      "quit-two-windows",
+      "cancel-mode",
+      "turned-off",
+      "no-errors"
+    ],
+    "windows": [
+      "edit",
+      "close-cancel",
+      "close-save-last",
+      "quit-two-windows",
+      "cancel-mode",
+      "turned-off",
+      "no-errors"
+    ]
+  }
+}
