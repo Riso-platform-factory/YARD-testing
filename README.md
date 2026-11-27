@@ -13,6 +13,7 @@ YARD is developed and run by hand on macOS. On Linux and Windows, YARD's runner 
 | #14 `extension-toggle`: turning a compiled-in extension off in `settings.json`, keeping the user's layout around it | `toggle_tour` | [#3](../../issues/3) | [#4](../../issues/4) |
 | #24 `data-store`: an SQLite database per application, each extension on its own tables (`ext.migrate_data`, `read_data`, `write_data`) | `data_tour` | [#5](../../issues/5) | [#6](../../issues/6) |
 | #25 `close-guard`: asking before a window closes or the application quits (`ext.on_close_request`, `set_window_edited`) | `close_tour` | [#7](../../issues/7) | [#8](../../issues/8) |
+| #26 `http-client`: one shared HTTP client with the system's certificates and the proxy settings (`ext.http_client`) | `http_tour` | [#9](../../issues/9) | [#10](../../issues/10) |
 
 ## How a feature gets here
 
@@ -66,6 +67,7 @@ A feature's test extension is part of the application only while its part is und
 | `extension-toggle` | `23fa1d7` | `TOGGLE_TOUR` (`on`; the cases are settings, not values) |
 | `data-store` | `9451f27` | `DATA_TOUR` (`on`, `old`, `peek`) |
 | `close-guard` | `b791242` | `CLOSE_TOUR` (`on`, `cancel`) |
+| `http-client` | `d3a2a10` | `HTTP_TOUR` (a URL) |
 
 Linux (bash):
 
