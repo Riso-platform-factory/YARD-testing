@@ -17,7 +17,10 @@ def tokens(text):
     return re.findall(r"[a-z0-9]+", text.casefold().replace("’", "'").replace("'", ""))
 
 
-def screen(engine, image, *expected):
+PROMPT = ("Save changes?", "Save", "Don't Save", "Cancel")
+
+
+def screen(engine, image, *expected, answer=None):
     tsv = subprocess.check_output(
         [engine, str(image), "stdout", "--psm", "11", "tsv"],
         encoding="utf-8", stderr=subprocess.DEVNULL, timeout=8,
@@ -50,7 +53,7 @@ def screen(engine, image, *expected):
                 yield (left + right) // 4, (top + bottom) // 4
 
     prompt = list(boxes("Save changes?")) if "Save changes?" in expected else []
-    points = []
+    points = {}
     for label in expected:
         found = list(boxes(label.removeprefix("!")))
         if len(prompt) == 1 and label in ("Save", "Don't Save", "Cancel"):
@@ -64,9 +67,11 @@ def screen(engine, image, *expected):
         elif len(found) != 1:
             raise SystemExit(f"{image.name}: expected one {label!r}, found {len(found)}")
         else:
-            points.append(found[0])
-    if len(points) == 1:
-        print(*points[0])
+            points[label] = found[0]
+    if answer:
+        print(*points[answer])
+    elif len(points) == 1:
+        print(*next(iter(points.values())))
 
 
 def prepare(home):
@@ -126,6 +131,8 @@ if __name__ == "__main__":
     command, *args = sys.argv[1:]
     if command == "screen":
         screen(args[0], Path(args[1]), *args[2:])
+    elif command == "prompt":
+        screen(args[0], Path(args[1]), *PROMPT, answer=args[2])
     elif command == "prepare":
         prepare(Path(args[0]))
     elif command == "verify":

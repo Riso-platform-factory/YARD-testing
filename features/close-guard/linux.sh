@@ -7,9 +7,6 @@ close_check() {
 close_capture() {
     local image=$1
     shift
-    if [[ ${close_expect_active:-no} == yes ]] && [[ $(xdotool getactivewindow) != "$yard_window" ]]; then
-        return 1
-    fi
     timeout 8s import -window "$yard_window" -resize 200% "$case_dir/$image.png" &&
         close_check screen tesseract "$case_dir/$image.png" "$@"
 }
@@ -23,6 +20,10 @@ close_click() {
     local image=$1 label=$2 point x y
     shift 2
     point=$(wait_until 10 close_capture "$image" "$label" "$@")
+    [[ $point =~ ^[0-9]+\ [0-9]+$ ]] || {
+        printf 'No screen coordinates for %s\n' "$label" >&2
+        return 1
+    }
     read -r x y <<< "$point"
     timeout 5s xdotool mousemove --window "$yard_window" "$x" "$y" click 1
     printf 'Clicked %s at (%s, %s) in XID %s\n' "$label" "$x" "$y" "$yard_window"
@@ -81,14 +82,32 @@ close_edit() {
     trace window-edited --field extension=close_tour --field edited=True --minimum "$2"
 }
 
+close_prompt_point() {
+    local image=$1 answer=$2 size width height left top point x y
+    local path="$case_dir/$image.png" crop="$case_dir/$image-dialog.png"
+    [[ $(xdotool getactivewindow) == "$yard_window" ]] || return 1
+    timeout 8s import -window "$yard_window" -resize 200% "$path" || return
+    size=$(identify -ping -format '%w %h' "$path") || return
+    read -r width height <<< "$size"
+    # OCR the centered GPUI dialog without the dimmed tour card or other window content.
+    left=$(( (width - 680) / 2 ))
+    top=$(( (height - 400) / 2 ))
+    (( left >= 0 && top >= 0 )) || return 1
+    convert "$path" -crop "680x400+${left}+${top}" +repage -colorspace Gray -depth 8 "PNG8:$crop" || return
+    point=$(close_check prompt tesseract "$crop" "$answer") || return
+    [[ $point =~ ^[0-9]+\ [0-9]+$ ]] || return 1
+    read -r x y <<< "$point"
+    printf '%s %s\n' "$((x + left / 2))" "$((y + top / 2))"
+}
+
 close_answer() {
-    local image=$1 answer=$2 label
-    local close_expect_active=yes
-    local -a labels=('Save changes?' Save "Don't Save" Cancel) others=()
-    for label in "${labels[@]}"; do
-        if [[ $label != "$answer" ]]; then others+=("$label"); fi
-    done
-    close_click "$image" "$answer" "${others[@]}"
+    local image=$1 answer=$2 point x y
+    point=$(wait_until 10 close_prompt_point "$image" "$answer")
+    read -r x y <<< "$point"
+    [[ $(xdotool getactivewindow) == "$yard_window" ]]
+    timeout 5s xdotool mousemove --window "$yard_window" "$x" "$y" click 1
+    printf '%s.png: observed Save changes? with all three answers. Clicked %s at (%s, %s) in XID %s\n' \
+        "$image-dialog" "$answer" "$x" "$y" "$yard_window"
 }
 
 close_quit() {
