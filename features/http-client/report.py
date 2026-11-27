@@ -15,7 +15,7 @@ HTTP_DETAILS = re.compile(
 GROUP_FIELDS = {
     "http-request": {"caller", "method", "host"},
     "http-configure": {"proxy"},
-    "http-read-limited": set(),
+    "http-read-limited": {"max"},
     "http-tour-fetch": set(),
     "http-tour-init": set(),
 }
@@ -30,6 +30,8 @@ def private_trace(group, event):
     if name == "http-configure" and fields["proxy"] not in PROXY_LABELS:
         return True
     if name == "http-request" and not re.fullmatch(r"[a-zA-Z0-9.:-]*", fields["host"]):
+        return True
+    if name == "http-read-limited" and (type(fields["max"]) is not int or fields["max"] < 0):
         return True
     if event is None or name not in GROUP_FIELDS:
         return False
