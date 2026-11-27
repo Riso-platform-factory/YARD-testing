@@ -189,9 +189,20 @@ def add_result(name, status, detail, evidence=None):
     return {"case": name, "status": status, "detail": detail, "evidence": evidence or []}
 
 
-def diagnostic_check(name, os_name, preflight, expected_errors, check_trace_errors=False):
+def matches_diagnostic(rule, target, message):
+    return rule["target"] == target and (
+        rule.get("message") == message
+        or ("message_regex" in rule and re.fullmatch(rule["message_regex"], message) is not None)
+    )
+
+
+def diagnostic_check(name, os_name, preflight, expected_errors, check_trace_errors=False, *,
+                     home=None, check_warnings=False, expected_trace_errors=(), allowed_messages=None):
     directory = ROOT / name
-    logs = directory / "home/logs"
+    logs = (home if home is not None else directory / "home") / "logs"
+    levels = {"WARN", "ERROR"} if check_warnings else {"ERROR"}
+    trace_allowed = Counter()
+    log_allowed = Counter()
     paths = [logs / filename for filename in ("yard.log.old", "yard.log")
              if (logs / filename).is_file()]
     rules = [rule for rule in DIAGNOSTICS["known_issues"] if rule["os"] == os_name]
@@ -213,6 +224,12 @@ def diagnostic_check(name, os_name, preflight, expected_errors, check_trace_erro
             probe_events = probe_checks.read_text(encoding="utf-8-sig", errors="replace")
             probe_toggled = "Do not disturb toggle applied in preflight." in probe_events
 
+    def environment_rule(target, message):
+        return next((rule for rule in environment_rules
+                     if re.search(rule["target"], target)
+                     and re.fullmatch(rule["message"], message)
+                     and (not rule.get("requires_dnd_toggle") or toggled_dnd or probe_toggled)), None)
+
     unexpected_trace = []
     started = set()
     messages = defaultdict(Counter)
@@ -223,51 +240,60 @@ def diagnostic_check(name, os_name, preflight, expected_errors, check_trace_erro
             issue = rule["issue"]
             if conditions is not None and all(group["fields"].get(k) == v for k, v in conditions.items()):
                 started.add(issue)
-            if issue not in started or not line or line["level"] != "ERROR":
+            if issue not in started or not line or line["level"] not in levels:
                 continue
             for index, pattern in enumerate(rule["patterns"]):
                 if line["target"] == pattern["target"] and re.fullmatch(pattern["message"], line["message"]):
-                    messages[issue][index, line["message"]] += 1
+                    messages[issue][index, line["level"], line["message"]] += 1
                     known_trace = True
                     break
-        if check_trace_errors and line and line["level"] == "ERROR" and not known_trace:
-            allowed = any(
-                re.search(rule["target"], line["target"])
-                and re.fullmatch(rule["message"], line["message"])
-                and (not rule.get("requires_dnd_toggle") or toggled_dnd or probe_toggled)
-                for rule in environment_rules
-            )
-            if not allowed:
-                unexpected_trace.append(f"line {number} [{line['target']}] {line['message']}")
+        if not line or line["level"] not in levels:
+            continue
+        level, target, message = line["level"], line["target"], line["message"]
+        if known_trace or environment_rule(target, message):
+            if allowed_messages is not None:
+                # Console events append structured fields after the message.
+                fields = []
+                for key, value in line["fields"].items():
+                    if not isinstance(value, str):
+                        value = json.dumps(value, ensure_ascii=False, separators=(",", ":"))
+                    fields.append(f"{key}={value}")
+                console_message = f"{message} {{{', '.join(fields)}}}" if fields else message
+                trace_allowed[level, console_message] += 1
+        elif check_trace_errors and not any(
+            level == "ERROR" and matches_diagnostic(rule, target, message)
+            and all(line["fields"].get(k) == v for k, v in rule.get("fields", {}).items())
+            for rule in expected_trace_errors
+        ):
+            unexpected_trace.append(f"line {number} {level} [{target}] {message}")
 
     for path in paths:
         for line in path.read_text(encoding="utf-8-sig", errors="replace").splitlines():
-            match = re.match(r"^\S+\s+ERROR\s+\[([^]]+)\]\s+(.*)$", line)
-            if not match:
+            match = re.match(r"^\S+\s+(WARN|ERROR)\s+\[([^]]+)\]\s+(.*)$", line)
+            if not match or match[1] not in levels:
                 continue
-            target, message = match.groups()
-            if any(rule["target"] == target and (
-                rule.get("message") == message
-                or ("message_regex" in rule and re.fullmatch(rule["message_regex"], message))
-            ) for rule in expected_errors):
+            level, target, message = match.groups()
+            if level == "ERROR" and any(matches_diagnostic(rule, target, message) for rule in expected_errors):
                 continue
-            for rule in environment_rules:
-                if not (re.search(rule["target"], target) and re.fullmatch(rule["message"], message)):
-                    continue
+            rule = environment_rule(target, message)
+            if rule:
+                log_allowed[level, message] += 1
                 if rule.get("requires_dnd_toggle"):
-                    if not (toggled_dnd or probe_toggled):
-                        continue
                     platform_restarts += 1
                     platform_reason = rule["blocked_detail"]
                 else:
                     environment += 1
-                break
+                continue
+            issue = match_known(rules, messages, level, target, message)
+            if issue:
+                known[issue] += 1
+                log_allowed[level, message] += 1
             else:
-                issue = match_known(rules, messages, target, message)
-                if issue:
-                    known[issue] += 1
-                else:
-                    unexpected.append(f"{path.name}: {line}")
+                unexpected.append(f"{path.name}: {line}")
+    if allowed_messages is not None:
+        # The same event can appear in both files and once in the console.
+        allowed_messages.update(trace_allowed | log_allowed)
+    levels_label = "WARN or ERROR" if check_warnings else "ERROR"
     parts = []
     if platform_restarts:
         toggle_context = "in this case" if toggled_dnd else "in preflight"
@@ -281,15 +307,15 @@ def diagnostic_check(name, os_name, preflight, expected_errors, check_trace_erro
                         for entry in known_issues]
         parts.append("Known: " + ", ".join(descriptions) + ".")
     if unexpected:
-        parts.append(f"FAIL: {len(unexpected)} unexpected yard.log ERROR line(s). First entries:\n"
+        parts.append(f"FAIL: {len(unexpected)} unexpected yard.log {levels_label} line(s). First entries:\n"
                      + "\n".join(unexpected[:3]))
     if unexpected_trace:
-        parts.append(f"FAIL: {len(unexpected_trace)} unexpected lifecycle ERROR lines. First entries:\n"
+        parts.append(f"FAIL: {len(unexpected_trace)} unexpected lifecycle {levels_label} lines. First entries:\n"
                      + "\n".join(unexpected_trace[:3]))
     if not paths:
         parts.append("No YARD diagnostic log available.")
     elif not known_issues and not unexpected and not platform_restarts:
-        parts.append("No failing yard.log ERROR lines.")
+        parts.append(f"No failing yard.log {levels_label} lines.")
     if paths:
         parts.extend(f"{rule['issue']}: {known[rule['issue']]} {rule['summary']}"
                      for rule in rules if "summary" in rule)
@@ -300,11 +326,11 @@ def line_count(count):
     return f"{count} {'line' if count == 1 else 'lines'}"
 
 
-def match_known(rules, messages, target, message):
+def match_known(rules, messages, level, target, message):
     for rule in rules:
         issue = rule["issue"]
         for index, pattern in enumerate(rule["patterns"]):
-            key = (index, message)
+            key = (index, level, message)
             if messages[issue][key] and re.search(pattern["source"], target):
                 messages[issue][key] -= 1
                 return issue

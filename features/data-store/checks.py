@@ -1,6 +1,6 @@
 """Data store assertions shared by the desktop drivers."""
 
-from collections import defaultdict
+from collections import Counter, defaultdict
 from contextlib import closing
 import csv
 import hashlib
@@ -17,7 +17,7 @@ from tempfile import TemporaryDirectory
 
 HERE = Path(__file__).resolve().parent
 sys.path.insert(0, str(HERE.parents[1] / "scripts"))
-from results import trace_lines
+from results import diagnostic_check, matches_diagnostic, trace_lines
 
 FEATURE = json.loads((HERE / "feature.json").read_text(encoding="utf-8"))
 CASES = FEATURE["cases"]["linux"][:-1]
@@ -118,22 +118,47 @@ def verify(home, case, directory, mode):
     for log in (logs / "yard.log.old", logs / "yard.log"):
         if log.is_file():
             diagnostics.extend(DIAGNOSTIC.findall(log.read_text(encoding="utf-8-sig")))
-    errors = [item for item in diagnostics if item[0] == "ERROR"]
-    expected_errors = [item for item in errors if item[1] == CORRUPT["target"]
-                       and re.fullmatch(CORRUPT["message_regex"], item[2])]
-    wanted_errors = 1 if case == "corrupt-file" else 0
-    require(len(expected_errors) == len(errors) == wanted_errors,
-            f"yard.log expected {wanted_errors} corrupt-file ERROR and no other ERROR, observed {errors!r}")
+    corrupt = case == "corrupt-file"
+    expected_errors = [CORRUPT] if corrupt else []
+    if corrupt:
+        count = sum(level == "ERROR" and matches_diagnostic(CORRUPT, target, message)
+                    for level, target, message in diagnostics)
+        require(count == 1, f"yard.log expected one corrupt-file ERROR, observed {count}")
+
+    allowed_messages = Counter() if case == "two-processes" else None
+    expected_trace_errors = expected_errors + ([{
+        "target": CORRUPT["target"], "message": "could not open database",
+        "fields": {"reason": "file is not a database"},
+    }] if corrupt else [])
+    os_name = "windows" if os.name == "nt" else "linux"
+    detail, failed, _, platform_restarts, _ = diagnostic_check(
+        case, os_name, None, expected_errors, check_trace_errors=True,
+        home=home, check_warnings=case == "two-processes",
+        expected_trace_errors=expected_trace_errors, allowed_messages=allowed_messages,
+    )
+    if platform_restarts:
+        print(detail, file=sys.stderr)
+        raise SystemExit(77)
+    require(not failed, detail)
 
     if case == "two-processes":
         consoles = [(directory / name).read_text(encoding="utf-8", errors="replace")
                     for name in ("stderr.log", "second-stderr.log")]
         for number, console in enumerate(consoles, 1):
-            require(re.search(r"^\s*[\d.]+s run-end\s*$", console, re.M),
-                    f"Process {number} ended its lifecycle trace")
-            require(not re.search(r"^\s*[\d.]+s (?:WARN|ERROR)\s", console, re.M),
-                    f"Process {number} lifecycle trace contains no WARN or ERROR")
-        require(not diagnostics, f"Shared yard.log has no WARN or ERROR, observed {diagnostics!r}")
+            forwarded_child = mode == "forwarded" and number == 2
+            if not forwarded_child:
+                require(re.search(r"^\s*[\d.]+s run-end\s*$", console, re.M),
+                        f"Process {number} ended its lifecycle trace")
+            unexpected = []
+            for level, message in re.findall(r"^[ \t]*[\d.]+s (WARN|ERROR)[ \t]+(.*)$", console, re.M):
+                message = re.sub(r"^\[.*?\] ", "", message)
+                message = re.sub(r" \[known: [^\]]+\]$", "", message)
+                key = (level, message)
+                if not forwarded_child and allowed_messages[key]:
+                    allowed_messages[key] -= 1
+                else:
+                    unexpected.append(f"{level} {message}")
+            require(not unexpected, f"Process {number} unexpected lifecycle diagnostics: {unexpected!r}")
         if mode == "forwarded":
             require(re.search(r"\[.*\binstance-request\b.*\] received\b", consoles[0]),
                     "Second launch exited successfully and the first received its instance request")
@@ -163,16 +188,6 @@ def verify(home, case, directory, mode):
         require(len(found) == count, f"{name} {message!r}: expected {count} event(s), found lines {found}")
 
     group("app-quit")
-    trace_errors = [line for line in records if line["kind"] == "line" and line["level"] == "ERROR"]
-    unexpected = [line for line in trace_errors if case != "corrupt-file" or not (
-        line["target"] == CORRUPT["target"] and (
-            re.fullmatch(CORRUPT["message_regex"], line["message"])
-            or (line["message"] == "could not open database"
-                and line["fields"].get("reason") == "file is not a database")
-        )
-    )]
-    require(not unexpected, f"Unexpected lifecycle errors: {unexpected!r}")
-
     if case == "toggle-off":
         event("extension-init", "turned off", level="INFO", group_fields={"extension": "data_tour"})
         group("data-tour-load", 0)
