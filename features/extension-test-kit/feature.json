@@ -1,0 +1,26 @@
+{
+  "commit": "856a7ac57f45a8de18593be20173b11d3ef94db6",
+  "tour": null,
+  "build_log": "extension-test-kit",
+  "label": "Extension test kit",
+  "issues": {
+    "linux": 13,
+    "windows": 14
+  },
+  "cases": {
+    "linux": [
+      "yard-test-suite",
+      "palette-kit",
+      "no-dev",
+      "repeat",
+      "temp-homes"
+    ],
+    "windows": [
+      "yard-test-suite",
+      "palette-kit",
+      "no-dev",
+      "repeat",
+      "temp-homes"
+    ]
+  }
+}

@@ -1164,14 +1164,14 @@ function Run-Case([string]$Name, [scriptblock]$Test, [string]$FailureStatus = 'F
     if ($status -ne 'PASS') { return $detail }
 }
 
-function Build-Feature([string]$Feature, [string]$Commit, [string[]]$Names) {
+function Build-Feature([string]$Feature, [string]$Commit, [string[]]$Names, [bool]$BuildApp) {
     $log = Join-Path $results "build-$Feature.log"
     Push-Location $source
     try {
         # PowerShell 5.1 wraps native stderr as errors when redirected.
         $ErrorActionPreference = 'Continue'
         & git checkout --detach $Commit *> $log
-        if ($LASTEXITCODE -eq 0) { & cargo build --locked --package yard --features dev *>> $log }
+        if (($LASTEXITCODE -eq 0) -and $BuildApp) { & cargo build --locked --package yard --features dev *>> $log }
         if ($LASTEXITCODE -eq 0) { return $true }
     } finally {
         Pop-Location
@@ -1191,16 +1191,22 @@ Set-Content -LiteralPath (Join-Path $results system.txt) -Encoding UTF8 -Value (
 $plan = & python (Join-Path $PSScriptRoot features.py) windows
 if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
 $plan = $plan | ConvertFrom-Json
-$lifecycle = @($plan | ForEach-Object { ",$($_.lifecycle)=debug" }) -join ''
+$lifecycle = @($plan | Where-Object { $_.lifecycle } | ForEach-Object { ",$($_.lifecycle)=debug" }) -join ''
 $env:YARD_LIFECYCLE = "info,yard_shell=debug,yard_ui=debug$lifecycle"
 $script:leftoverProcesses = [System.Collections.Generic.List[System.Diagnostics.Process]]::new()
 
 function Invoke-Feature($Feature) {
     $names = $feature.cases.windows
+    $buildApp = [bool]$feature.tour
     if ($script:builtCommit -ne $feature.commit) {
         $script:builtCommit = ''
-        if (-not (Build-Feature $feature.build_log $feature.commit $names)) { return }
-        $script:builtCommit = $feature.commit
+        if (-not (Build-Feature $feature.build_log $feature.commit $names $buildApp)) { return }
+        if ($buildApp) { $script:builtCommit = $feature.commit }
+    }
+    if (-not $buildApp) {
+        & python (Join-Path $PSScriptRoot "../features/$($feature.slug)/checks.py") $source $results
+        if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+        return
     }
     function Complete-Feature {}
     . (Join-Path $PSScriptRoot "../features/$($feature.slug)/windows.ps1")

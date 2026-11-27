@@ -260,18 +260,23 @@ run_feature() {
     shift 4
     before_feature_build() { :; }
     prepare_case() { return 1; }
-    load_case_file
+    if [[ $tour_variable != - ]]; then load_case_file; fi
     if ! before_feature_build "$@"; then return; fi
     if [[ $built_commit != "$commit" ]]; then
         built_commit=''
         if ! (cd "$source_dir" && git checkout --detach "$commit" &&
-              cargo build --locked --package yard --features dev) > "$RESULTS/build-$build_log.log" 2>&1; then
+              { [[ $tour_variable == - ]] || cargo build --locked --package yard --features dev; }) \
+                > "$RESULTS/build-$build_log.log" 2>&1; then
             for case_name; do
                 block_case "$case_name" "Checkout or build failed. See build-$build_log.log."
             done
             return
         fi
-        built_commit=$commit
+        if [[ $tour_variable != - ]]; then built_commit=$commit; fi
+    fi
+    if [[ $tour_variable == - ]]; then
+        "$python" "$feature_root/$slug/checks.py" "$source_dir" "$RESULTS"
+        return
     fi
     for case_name; do prepare_case; done
 }
@@ -334,7 +339,8 @@ mkdir -m 700 "$XDG_RUNTIME_DIR"
 mkdir -p "$XDG_CONFIG_HOME/xdg-desktop-portal"
 printf '[preferred]\ndefault=gtk\n' > "$XDG_CONFIG_HOME/xdg-desktop-portal/portals.conf"
 # Prepare selected feature fixtures before opening any native dialog.
-while read -r slug _; do
+while read -r slug _commit _build_log tour_variable _cases; do
+    [[ $tour_variable != - ]] || continue
     prepare_feature() { :; }
     load_case_file
     prepare_feature

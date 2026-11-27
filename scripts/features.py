@@ -67,10 +67,11 @@ def main():
                 print(f"{key}={value}", file=output)
     elif mode == "linux":
         for feature in plan:
-            print(feature["slug"], feature["commit"], feature["build_log"], feature["tour"],
+            print(feature["slug"], feature["commit"], feature["build_log"], feature.get("tour") or "-",
                   *feature["cases"]["linux"])
     elif mode == "lifecycle":
-        print("".join(f",{name}=debug" for name in dict.fromkeys(f["lifecycle"] for f in plan)))
+        names = dict.fromkeys(f["lifecycle"] for f in plan if f.get("lifecycle"))
+        print("".join(f",{name}=debug" for name in names))
     else:
         print(json.dumps(plan))
 

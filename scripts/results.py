@@ -353,7 +353,7 @@ def read_case(name, os_name):
                    if name in f["cases"][os_name] or name == f.get("preflight", {}).get(os_name))
     preflight = feature.get("preflight", {}).get(os_name)
     expected_errors = feature.get("expected_errors", {}).get(os_name, {}).get(name, [])
-    if name != preflight and ((directory / "result.txt").is_file() or has_log):
+    if feature.get("tour") and name != preflight and ((directory / "result.txt").is_file() or has_log):
         diagnostic, diagnostic_failed, environment, platform_restarts, known_issues = diagnostic_check(
             name, os_name, preflight, expected_errors, feature.get("check_trace_errors", False)
         )
