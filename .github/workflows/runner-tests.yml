@@ -74,7 +74,8 @@ jobs:
             imagemagick xdotool x11-utils xterm xfwm4 dbus-x11 xserver-xorg-video-dummy \
             xserver-xorg-core desktop-file-utils xdg-utils binutils xdg-desktop-portal \
             xdg-desktop-portal-gtk dunst at-spi2-core python3 python3-gi gir1.2-atspi-2.0 \
-            gsettings-desktop-schemas libglib2.0-bin fuse3 tesseract-ocr tesseract-ocr-eng
+            gsettings-desktop-schemas libglib2.0-bin fuse3 tesseract-ocr tesseract-ocr-eng \
+            gnome-keyring libsecret-tools
           rustup toolchain install "$RUSTUP_TOOLCHAIN" --profile minimal
       - name: Record Rust compiler version
         id: rust
