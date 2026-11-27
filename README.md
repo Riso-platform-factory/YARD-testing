@@ -14,6 +14,7 @@ YARD is developed and run by hand on macOS. On Linux and Windows, YARD's runner 
 | #24 `data-store`: an SQLite database per application, each extension on its own tables (`ext.migrate_data`, `read_data`, `write_data`) | `data_tour` | [#5](../../issues/5) | [#6](../../issues/6) |
 | #25 `close-guard`: asking before a window closes or the application quits (`ext.on_close_request`, `set_window_edited`) | `close_tour` | [#7](../../issues/7) | [#8](../../issues/8) |
 | #26 `http-client`: one shared HTTP client with the system's certificates and the proxy settings (`ext.http_client`) | `http_tour` | [#9](../../issues/9) | [#10](../../issues/10) |
+| #27 `external-open`: opening a link, revealing a file, and opening a file, checked first (`ext.open_url`, `reveal_path`, `open_path`) | `external_open_tour` | [#11](../../issues/11) | [#12](../../issues/12) |
 
 ## How a feature gets here
 
@@ -68,6 +69,7 @@ A feature's test extension is part of the application only while its part is und
 | `data-store` | `9451f27` | `DATA_TOUR` (`on`, `old`, `peek`) |
 | `close-guard` | `b791242` | `CLOSE_TOUR` (`on`, `cancel`) |
 | `http-client` | `d3a2a10` | `HTTP_TOUR` (a URL) |
+| `external-open` | `1c073ac` | `EXTERNAL_OPEN_TOUR` (`1`) |
 
 Linux (bash):
 
