@@ -475,6 +475,8 @@ function Start-Yard([string]$TourVariable, [string]$Tour) {
         RedirectStandardError = (Join-Path $caseDir stderr.log)
     }
     $script:app = Start-Process $exe @options
+    # Keep the native process handle before PowerShell projects process properties.
+    $null = $script:app.Handle
     Trace window-open --timeout 45
     $processId = $script:app.Id
     Driver-Log "YARD PID $processId in session $($script:app.SessionId), harness session $((Get-Process -Id $PID).SessionId)"

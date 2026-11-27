@@ -31,8 +31,8 @@ def saved(home, expected):
     layout = json.loads((data / "layout.json").read_text(encoding="utf-8"))
     session = json.loads((data / "session.json").read_text(encoding="utf-8"))
     layer = session["windows"][0]["layers"]["yard.default"]
-    for file, layer in (("layout.json", layout), ("session.json", layer)):
-        actual = layer["operations"]
+    for file, operations in (("layout.json", layout["operations"]), ("session.json", layer)):
+        actual = operations
         require(actual == expected, f"{file} operations: {actual!r}, expected {expected!r}")
 
 

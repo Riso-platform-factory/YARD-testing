@@ -59,7 +59,9 @@ function Send-ToggleUrl([string]$Url) {
     $script:other = Start-Process $exe -ArgumentList @('dev', $Url) -WorkingDirectory $source -PassThru `
         -RedirectStandardOutput (Join-Path $caseDir second-stdout.log) `
         -RedirectStandardError (Join-Path $caseDir second-stderr.log)
+    $null = $script:other.Handle
     if (-not $script:other.WaitForExit(15000)) { throw 'The second YARD instance did not exit.' }
+    $script:other.WaitForExit()
     if ($script:other.ExitCode -ne 0) { throw "The second YARD instance exited with $($script:other.ExitCode)." }
     Trace instance-request --message received --event-field urls=1
 }
@@ -129,6 +131,7 @@ function Run-ToggleCase {
 
     Send-ToggleKey '^q'
     if (-not $script:app.WaitForExit(15000)) { throw 'YARD did not quit after Ctrl+Q.' }
+    $script:app.WaitForExit()
     if ($script:app.ExitCode -ne 0) { throw "YARD exited with $($script:app.ExitCode)." }
     foreach ($line in @(Invoke-ToggleCheck verify $caseHome $Name)) { Driver-Log "$line" }
 }
