@@ -1164,14 +1164,17 @@ function Run-Case([string]$Name, [scriptblock]$Test, [string]$FailureStatus = 'F
     if ($status -ne 'PASS') { return $detail }
 }
 
-function Build-Feature([string]$Feature, [string]$Commit, [string[]]$Names, [bool]$BuildApp) {
+function Build-Feature([string]$Feature, [string]$Commit, [string[]]$Names, [bool]$BuildApp, [string]$BuildScript) {
     $log = Join-Path $results "build-$Feature.log"
     Push-Location $source
     try {
         # PowerShell 5.1 wraps native stderr as errors when redirected.
         $ErrorActionPreference = 'Continue'
         & git checkout --detach $Commit *> $log
-        if (($LASTEXITCODE -eq 0) -and $BuildApp) { & cargo build --locked --package yard --features dev *>> $log }
+        if (($LASTEXITCODE -eq 0) -and $BuildApp) {
+            if ($BuildScript) { & python $BuildScript *>> $log }
+            else { & cargo build --locked --package yard --features dev *>> $log }
+        }
         if ($LASTEXITCODE -eq 0) { return $true }
     } finally {
         Pop-Location
@@ -1198,10 +1201,12 @@ $script:leftoverProcesses = [System.Collections.Generic.List[System.Diagnostics.
 function Invoke-Feature($Feature) {
     $names = $feature.cases.windows
     $buildApp = [bool]$feature.tour
-    if ($script:builtCommit -ne $feature.commit) {
+    $buildScript = Join-Path $PSScriptRoot "../features/$($feature.slug)/build.py"
+    if (-not $buildApp -or -not (Test-Path -LiteralPath $buildScript -PathType Leaf)) { $buildScript = '' }
+    if ($script:builtCommit -ne $feature.commit -or $buildScript) {
         $script:builtCommit = ''
-        if (-not (Build-Feature $feature.build_log $feature.commit $names $buildApp)) { return }
-        if ($buildApp) { $script:builtCommit = $feature.commit }
+        if (-not (Build-Feature $feature.build_log $feature.commit $names $buildApp $buildScript)) { return }
+        if ($buildApp -and -not $buildScript) { $script:builtCommit = $feature.commit }
     }
     if (-not $buildApp) {
         & python (Join-Path $PSScriptRoot "../features/$($feature.slug)/checks.py") $source $results

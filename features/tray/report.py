@@ -56,10 +56,17 @@ def case_with_diagnostics(report, os_name, name):
 
 def rows(report, feature, os_name):
     names = [name for name in feature["cases"][os_name] if name != AUDIT]
+    build_log = report.ROOT / f"build-{feature['build_log']}.log"
+    output = log_text(build_log) if build_log.is_file() else ""
+    wiring_note = next((line for line in output.splitlines()
+                        if line.startswith("The runner wired tray_tour ")), "")
     cases, errors, missing, evidence = [], [], [], []
     watcher_blocked = False
     for name in names:
         case, diagnostic = case_with_diagnostics(report, os_name, name)
+        if wiring_note:
+            case["detail"] += f" {wiring_note}"
+            case["evidence"].append(build_log.name)
         cases.append(case)
         if diagnostic:
             errors.append(f"{name}: {diagnostic}")
@@ -74,8 +81,6 @@ def rows(report, feature, os_name):
                 missing.append(name)
 
     if all(case["interaction_status"] == "BLOCKED" and BUILD_BLOCK in case["detail"] for case in cases):
-        build_log = report.ROOT / f"build-{feature['build_log']}.log"
-        output = log_text(build_log) if build_log.is_file() else ""
         lines = output.splitlines()
         first_error = next((i for i, line in enumerate(lines)
                             if re.match(r"\s*(?:[\w.]+\s*:\s*)?(?:error(?:\[E\d+\])?|fatal):", line)), None)

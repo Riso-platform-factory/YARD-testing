@@ -255,6 +255,7 @@ load_case_file() {
 
 run_feature() {
     local slug=$1 commit=$2 build_log=$3 tour_variable=$4 case_name
+    local feature_build_script=''
     # The sourced feature reads its tour variable through Bash dynamic scope.
     : "$tour_variable"
     shift 4
@@ -262,17 +263,21 @@ run_feature() {
     prepare_case() { return 1; }
     if [[ $tour_variable != - ]]; then load_case_file; fi
     if ! before_feature_build "$@"; then return; fi
-    if [[ $built_commit != "$commit" ]]; then
+    if [[ $built_commit != "$commit" || -n $feature_build_script ]]; then
         built_commit=''
         if ! (cd "$source_dir" && git checkout --detach "$commit" &&
-              { [[ $tour_variable == - ]] || cargo build --locked --package yard --features dev; }) \
+              { if [[ -n $feature_build_script ]]; then
+                    "$python" "$feature_build_script"
+                elif [[ $tour_variable != - ]]; then
+                    cargo build --locked --package yard --features dev
+                fi; }) \
                 > "$RESULTS/build-$build_log.log" 2>&1; then
             for case_name; do
                 block_case "$case_name" "Checkout or build failed. See build-$build_log.log."
             done
             return
         fi
-        if [[ $tour_variable != - ]]; then built_commit=$commit; fi
+        if [[ $tour_variable != - && -z $feature_build_script ]]; then built_commit=$commit; fi
     fi
     if [[ $tour_variable == - ]]; then
         "$python" "$feature_root/$slug/checks.py" "$source_dir" "$RESULTS"

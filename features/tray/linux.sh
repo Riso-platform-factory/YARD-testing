@@ -1,6 +1,10 @@
 #!/usr/bin/env bash
 # shellcheck disable=SC2154,SC2329
 
+before_feature_build() {
+    feature_build_script="$feature_root/tray/build.py"
+}
+
 tray_capture() {
     local image=$1
     shift

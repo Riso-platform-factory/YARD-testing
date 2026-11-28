@@ -1,0 +1,42 @@
+diff --git a/app/yard/src/dev/review.rs b/app/yard/src/dev/review.rs
+--- a/app/yard/src/dev/review.rs
++++ b/app/yard/src/dev/review.rs
+@@ -23,6 +23,7 @@
+         ("review", announce),
+         ("toggle_host", toggle_tour::host),
+         ("toggle_tour", toggle_tour::init),
++        ("tray_tour", tray_tour::init),
+     ];
+     extensions.extend_from_slice(crate::startup::EXTENSIONS);
+     yard_app::run(app, &extensions, crate::menus::menus);
+diff --git a/app/yard/Cargo.toml b/app/yard/Cargo.toml
+--- a/app/yard/Cargo.toml
++++ b/app/yard/Cargo.toml
+@@ -7,7 +7,7 @@
+ 
+ [features]
+ default = ["dev"]
+-dev = ["yard_app/dev", "yard_product/dev", "yard_shell/dev", "command_palette/dev", "yard_build_config/dev", "dep:toggle_tour"]
++dev = ["yard_app/dev", "yard_product/dev", "yard_shell/dev", "command_palette/dev", "yard_build_config/dev", "dep:toggle_tour", "dep:tray_tour"]
+ 
+ [dependencies]
+ gpui.workspace = true
+@@ -21,6 +21,7 @@
+ 
+ toggle_tour = { path = "../../examples/toggle_tour", optional = true }
+ 
++tray_tour = { path = "../../examples/tray_tour", optional = true, default-features = false, features = ["dev"] }
+ 
+ [dev-dependencies]
+ serde_json.workspace = true
+diff --git a/Cargo.lock b/Cargo.lock
+--- a/Cargo.lock
++++ b/Cargo.lock
+@@ -8076,6 +8076,7 @@
+  "serde_json",
+  "toggle_tour",
+  "tracing",
++ "tray_tour",
+  "yard_app",
+  "yard_build_config",
+  "yard_product",
