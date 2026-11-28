@@ -180,7 +180,14 @@ function Invoke-TrayCase([string]$Name) {
             Confirm-TrayCard counters-start "Say hello: 0 $dot Inner: 0 $dot Activations: 0"
             Show-Tray
             Invoke-TrayMenuItem 'Say hello'
-            Trace-Tray tray-menu-action --field action=tray_tour::SayHello --message dispatched --event-field target=window
+            $dispatch = @('--field', 'action=tray_tour::SayHello', '--message', 'dispatched')
+            Trace-Tray tray-menu-action @dispatch
+            # The notification area can take focus before the action is dispatched.
+            try {
+                Trace-Tray tray-menu-action @dispatch --event-field 'target=last active window' --timeout 0
+            } catch {
+                Trace-Tray tray-menu-action @dispatch --event-field target=window --timeout 0
+            }
             Confirm-TrayCard hello "Say hello: 1 $dot Inner: 0 $dot Activations: 0"
             Click-Element (Get-TrayIcon)
             Trace-Tray tray-activate --message handled
