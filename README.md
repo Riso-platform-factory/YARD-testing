@@ -19,6 +19,7 @@ YARD is developed and run by hand on macOS. On Linux and Windows, YARD's runner 
 | #15 `secrets`: a password or token in the system's credential store (`ext.set_secret`, `get_secret`, `delete_secret`) | `secrets_tour` | [#15](../../issues/15) | [#16](../../issues/16) |
 | #17 `tray`: an icon in the menu bar or notification area, with a menu of actions (`ext.set_tray`, `remove_tray`, `on_tray_activate`) | `tray_tour` | [#17](../../issues/17) | [#18](../../issues/18) |
 | #18 `autostart`: starting the application at login (`ext.launch_at_login`, `set_launch_at_login`) | `autostart_tour` | [#19](../../issues/19) | [#20](../../issues/20) |
+| #19 `accessibility`: roles and names for screen readers on the UI kit, shell, and command palette (GPUI's AccessKit) | `a11y_tour` | [#21](../../issues/21) | [#22](../../issues/22) |
 
 ## How a feature gets here
 
