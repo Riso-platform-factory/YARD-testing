@@ -25,7 +25,7 @@ diff --git a/app/yard/Cargo.toml b/app/yard/Cargo.toml
  
  toggle_tour = { path = "../../examples/toggle_tour", optional = true }
  
-+tray_tour = { path = "../../examples/tray_tour", optional = true, default-features = false, features = ["dev"] }
++tray_tour = { path = "../../examples/tray_tour", optional = true }
  
  [dev-dependencies]
  serde_json.workspace = true
