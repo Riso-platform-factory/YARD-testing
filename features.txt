@@ -1,1 +1,1 @@
-tray
+autostart

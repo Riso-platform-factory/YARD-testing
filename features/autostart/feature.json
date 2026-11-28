@@ -1,0 +1,13 @@
+{
+  "commit": "5b9cdd5e529af05f3c21726fe3620e4e47eced6b",
+  "tour": "AUTOSTART_TOUR",
+  "lifecycle": "yard_shell",
+  "build_log": "autostart",
+  "label": "autostart",
+  "check_trace_errors": true,
+  "issues": {"linux": 19, "windows": 20},
+  "cases": {
+    "linux": ["enable-disable", "hidden-and-malformed", "quit-cleanup", "privacy-and-errors"],
+    "windows": ["enable-disable", "startup-approved", "quit-cleanup", "privacy-and-errors"]
+  }
+}
