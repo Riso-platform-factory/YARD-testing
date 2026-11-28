@@ -4,6 +4,57 @@ import re
 
 
 SENSITIVE = ("tour-key", "first tour value", "replacement tour value", "secrets_tour/")
+QUIT_TIMEOUT = {
+    "issue": "YARD#3",
+    "phase": "at shutdown",
+    "after": {"app-shutdown": {}},
+    "patterns": [{
+        "target": "gpui::app",
+        "message": "timed out waiting on app_will_quit",
+        "source": r"^gpui::app$",
+    }],
+}
+
+
+def shutdown_rules(report, os_name, home):
+    pattern = QUIT_TIMEOUT["patterns"][0]
+    for _, (_, group), event in report.trace_lines(home / "logs/lifecycle.jsonl"):
+        if (event and event["level"] == "ERROR" and group["name"] != "app-shutdown"
+                and report.matches_diagnostic(pattern, event["target"], event["message"])):
+            return []
+    return [{**QUIT_TIMEOUT, "os": os_name}]
+
+
+def read_cases(report, os_name, names):
+    # Use the shared trace-to-log matching and counts only for this tour.
+    rules = report.DIAGNOSTICS["known_issues"]
+    cases = []
+    try:
+        for name in names:
+            directory = report.ROOT / name
+            report.DIAGNOSTICS["known_issues"] = shutdown_rules(report, os_name, directory / "home")
+            case = report.read_case(name, os_name)
+            cases.append(case)
+            restart = directory / "restart"
+            if not restart.is_dir():
+                continue
+            report.DIAGNOSTICS["known_issues"] = shutdown_rules(report, os_name, restart / "home")
+            detail, failed, environment, _, known = report.diagnostic_check(
+                name, os_name, None, (), True, home=restart / "home"
+            )
+            case["detail"] += " Restart diagnostics. " + detail
+            case["environment_error_count"] += environment
+            for entry in known:
+                entries = case.setdefault("known_issues", [])
+                if entries:
+                    entries[0]["count"] += entry["count"]
+                else:
+                    entries.append(entry)
+            if failed:
+                case["status"] = "FAIL"
+        return cases
+    finally:
+        report.DIAGNOSTICS["known_issues"] = rules
 
 
 def privacy(report, cases):
@@ -53,7 +104,7 @@ def privacy(report, cases):
 
 def rows(report, feature, os_name):
     names = [name for name in feature["cases"][os_name] if name != "privacy"]
-    cases = [report.read_case(name, os_name) for name in names]
+    cases = read_cases(report, os_name, names)
     build_log = report.ROOT / f"build-{feature['build_log']}.log"
     if build_log.is_file() and all(case["interaction_status"] == "BLOCKED" for case in cases):
         raw = build_log.read_bytes()
