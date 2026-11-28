@@ -1,0 +1,13 @@
+{
+  "commit": "07e72f40c3b4a97f6b20091550329ade58d241a5",
+  "tour": "A11Y_TOUR",
+  "lifecycle": "a11y_tour",
+  "build_log": "accessibility",
+  "label": "accessibility",
+  "check_trace_errors": true,
+  "issues": {"linux": 21, "windows": 22},
+  "cases": {
+    "linux": ["tree", "dialog-and-alerts", "set-value", "palette", "dump-and-errors"],
+    "windows": ["tree", "dialog-and-alerts", "set-value", "palette", "dump-and-errors"]
+  }
+}
