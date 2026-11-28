@@ -15,7 +15,7 @@ function Read-AutostartCard([string]$Image, [string]$Mode, [string]$Expected = '
         Capture $Image $script:yardWindow
         try {
             $ErrorActionPreference = 'Continue'
-            $output = & python $autostartChecks $tesseract (Join-Path $caseDir "$Image.png") $Mode @screenArgs 2>&1
+            $output = & python $autostartChecks screen $tesseract (Join-Path $caseDir "$Image.png") $Mode @screenArgs 2>&1
         } finally {
             $ErrorActionPreference = 'Stop'
         }
