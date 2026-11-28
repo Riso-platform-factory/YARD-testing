@@ -32,9 +32,18 @@ def screen(engine, image, mode, expected=None):
         return " ".join(word["text"] for word in words)
 
     if mode == "status":
-        if not any(tokens(text(row)) == tokens(expected) for row in rows.values()):
-            raise SystemExit(f"{image.name}: expected result {expected!r}")
-        return
+        # Sparse OCR can split one status across multiple lines or blocks.
+        wanted = "".join(tokens(expected))
+        lines = ["".join(tokens(text(row))) for row in rows.values()]
+        for start in range(len(lines)):
+            observed = ""
+            for line in lines[start:]:
+                observed += line
+                if observed == wanted:
+                    return
+                if not wanted.startswith(observed):
+                    break
+        raise SystemExit(f"{image.name}: expected result {expected!r}")
     if any(tokens(text(row)) == tokens("Deleting any existing tour entry")
            for row in rows.values()):
         raise SystemExit(f"{image.name}: startup cleanup is still pending")

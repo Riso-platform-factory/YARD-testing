@@ -43,7 +43,11 @@ secrets_store() {
 }
 
 secrets_quit() {
-    timeout 5s xdotool key --window "$yard_window" --clearmodifiers ctrl+q
+    wait_until 10 find_window
+    timeout 5s xdotool windowactivate --sync "$yard_window"
+    # Send the shortcut through the focused window using normal X input.
+    timeout 5s xdotool key --clearmodifiers ctrl+q
+    trace app-quit --message quitting --level DEBUG
     wait_until 15 secrets_exited
     wait "$app_pid"
     app_pid=''
@@ -67,11 +71,14 @@ secrets_keyring_ready() {
 }
 
 secrets_start_keyring() {
+    local -a activation_env=(XDG_DATA_HOME XDG_RUNTIME_DIR DISPLAY)
     export XDG_DATA_HOME="$keyring_dir/data" XDG_RUNTIME_DIR="$keyring_dir/runtime"
     mkdir -p "$XDG_DATA_HOME"
     mkdir -m 700 "$XDG_RUNTIME_DIR"
     unset GNOME_KEYRING_CONTROL
-    dbus-update-activation-environment XDG_DATA_HOME XDG_RUNTIME_DIR DISPLAY
+    # The isolated session inherits the frame's X11 environment. Pass it to activated services too.
+    if [[ -n ${XAUTHORITY:-} ]]; then activation_env+=(XAUTHORITY); fi
+    dbus-update-activation-environment "${activation_env[@]}"
     # A nonempty fixture password makes --unlock create the disposable login keyring.
     gnome-keyring-daemon --foreground --unlock --components=secrets \
         < <(printf '%s' 'yard-runner-fixture') >keyring.log 2>&1 &
@@ -85,7 +92,7 @@ secrets_start_keyring() {
 
 secrets_isolated() (
     keyring_dir=$(mktemp -d "$RUNNER_TEMP/yard-secrets.XXXXXXXX")
-    trap 'rm -rf -- "$keyring_dir"' EXIT
+    trap 'XDG_RUNTIME_DIR="$keyring_dir/runtime" cleanup_runtime "$keyring_dir"' EXIT
     case_body "$1" secrets_start_keyring
 )
 
