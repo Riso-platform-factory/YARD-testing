@@ -1,0 +1,16 @@
+{
+  "commit": "2177511bce0116e301f6a50e799118f0a3a3605b",
+  "tour": "TRAY_TOUR",
+  "lifecycle": "yard_shell",
+  "build_log": "tray",
+  "label": "tray",
+  "check_trace_errors": true,
+  "issues": {
+    "linux": 17,
+    "windows": 18
+  },
+  "cases": {
+    "linux": ["no-watcher", "watcher", "refusals", "privacy-and-errors"],
+    "windows": ["show-remove", "menu-actions", "refusals", "quit", "privacy-and-errors"]
+  }
+}
