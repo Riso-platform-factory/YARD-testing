@@ -2,7 +2,8 @@ $autostartChecks = Join-Path $PSScriptRoot checks.py
 $product = Get-Content -LiteralPath (Join-Path $results autostart-product.json) -Raw | ConvertFrom-Json
 $identifier = $product.identifier
 $runKey = 'Software\Microsoft\Windows\CurrentVersion\Run'
-$approvedKey = 'Software\Microsoft\Windows\CurrentVersion\Explorer\StartupApproved\Run'
+$approvedParent = 'Software\Microsoft\Windows\CurrentVersion\Explorer\StartupApproved'
+$approvedKey = "$approvedParent\Run"
 $registry = [Microsoft.Win32.Registry]::CurrentUser
 
 function Read-AutostartCard([string]$Image, [string]$Mode, [string]$Expected = '') {
@@ -90,6 +91,29 @@ function Confirm-ApprovalBytes($Key, [byte[]]$Expected) {
     Driver-Log "StartupApproved bytes: $([BitConverter]::ToString($Expected))."
 }
 
+function Open-ApprovalFixture($CreatedKeys) {
+    foreach ($path in @($approvedParent, $approvedKey)) {
+        $key = $registry.OpenSubKey($path, $true)
+        if (-not $key) {
+            $key = $registry.CreateSubKey($path)
+            $CreatedKeys.Add($path)
+        }
+        if ($path -eq $approvedKey) { return $key }
+        $key.Dispose()
+    }
+}
+
+function Remove-EmptyApprovalFixtureKeys($CreatedKeys) {
+    for ($index = $CreatedKeys.Count - 1; $index -ge 0; $index--) {
+        $path = $CreatedKeys[$index]
+        $key = $registry.OpenSubKey($path)
+        if (-not $key) { continue }
+        try { $empty = ($key.ValueCount -eq 0 -and $key.SubKeyCount -eq 0) }
+        finally { $key.Dispose() }
+        if ($empty) { $registry.DeleteSubKey($path, $false) }
+    }
+}
+
 function Stop-AutostartNormally {
     Focus-Window $script:yardHandle
     [System.Windows.Forms.SendKeys]::SendWait('^q')
@@ -110,6 +134,7 @@ function Remove-AutostartValue([string]$Path) {
 function Invoke-AutostartCase([string]$Name) {
     $approval = $null
     $approvalWritten = $false
+    $createdApprovalKeys = [System.Collections.Generic.List[string]]::new()
     try {
         Confirm-RunValue
         Start-Yard $feature.tour '1'
@@ -135,9 +160,9 @@ function Invoke-AutostartCase([string]$Name) {
                 Stop-AutostartNormally
             }
             'startup-approved' {
-                $approval = $registry.OpenSubKey($approvedKey, $true)
-                if (-not $approval) {
-                    throw [DesktopInputUnavailableException]::new('The runner has no StartupApproved Run key for the fixture.')
+                $approval = Open-ApprovalFixture $createdApprovalKeys
+                if ($approval.GetValueNames() -contains $identifier) {
+                    throw [DesktopInputUnavailableException]::new('The product already has a StartupApproved value.')
                 }
                 $bytes = [byte[]]::new(12)
                 $bytes[0] = 3
@@ -180,9 +205,13 @@ function Invoke-AutostartCase([string]$Name) {
                 finally { Remove-AutostartValue $runKey }
             }
         } finally {
-            if ($approval) {
-                try { if ($approvalWritten) { $approval.DeleteValue($identifier, $false) } }
-                finally { $approval.Dispose() }
+            try {
+                if ($approval) {
+                    try { if ($approvalWritten) { $approval.DeleteValue($identifier, $false) } }
+                    finally { $approval.Dispose() }
+                }
+            } finally {
+                Remove-EmptyApprovalFixtureKeys $createdApprovalKeys
             }
         }
     }
