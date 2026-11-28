@@ -1,1 +1,1 @@
-autostart,accessibility
+accessibility

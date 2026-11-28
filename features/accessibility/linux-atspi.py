@@ -123,7 +123,9 @@ def set_value(pid):
         editable = element.queryEditableText()
     except NotImplementedError:
         # org.a11y.atspi.Value uses doubles and cannot carry a text string.
-        raise ObservationError("AT-SPI Name exposes no EditableText interface for setting a string.") from None
+        raise ObservationError(
+            "YARD#25: AT-SPI Name exposes no EditableText interface for setting a string."
+        ) from None
     if not editable.setTextContents(SAMPLE):
         raise ObservationError("AT-SPI EditableText.setTextContents returned false.")
     deadline = time.monotonic() + 5
