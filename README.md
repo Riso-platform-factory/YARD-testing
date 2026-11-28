@@ -17,6 +17,7 @@ YARD is developed and run by hand on macOS. On Linux and Windows, YARD's runner 
 | #27 `external-open`: opening a link, revealing a file, and opening a file, checked first (`ext.open_url`, `reveal_path`, `open_path`) | `external_open_tour` | [#11](../../issues/11) | [#12](../../issues/12) |
 | #28 `extension-test-kit`: the `yard_test` crate for extension tests (`TestApp`, `capture_trace`, `capture_logs`) | none (its test suite) | [#13](../../issues/13) | [#14](../../issues/14) |
 | #15 `secrets`: a password or token in the system's credential store (`ext.set_secret`, `get_secret`, `delete_secret`) | `secrets_tour` | [#15](../../issues/15) | [#16](../../issues/16) |
+| #17 `tray`: an icon in the menu bar or notification area, with a menu of actions (`ext.set_tray`, `remove_tray`, `on_tray_activate`) | `tray_tour` | [#17](../../issues/17) | [#18](../../issues/18) |
 
 ## How a feature gets here
 
@@ -74,6 +75,7 @@ A feature's test extension is part of the application only while its part is und
 | `external-open` | `1c073ac` | `EXTERNAL_OPEN_TOUR` (`1`) |
 | `extension-test-kit` | `856a7ac` | none: runs `cargo test -p yard_test -p command_palette` |
 | `secrets` | `d17d7af` | `SECRETS_TOUR` (`1`) |
+| `tray` | `2177511` | `TRAY_TOUR` (`1`) |
 
 Linux (bash):
 
