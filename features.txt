@@ -1,1 +1,1 @@
-settings-ui,i18n,file-associations,app-lifecycle,data-migrations,cache-dir
+keyboard-navigation,a11y-preferences,keyboard-layouts,theme-color-registry,vscode-themes,icon-registry

@@ -1,0 +1,26 @@
+{
+  "commit": "7746d820eb9deb44323ba02ae2364cba5a02ded8",
+  "tour": "KEYBOARD_LAYOUT_TOUR",
+  "lifecycle": "keyboard_layout_tour",
+  "lifecycle_targets": [
+    "yard_keymap"
+  ],
+  "build_log": "keyboard-layouts",
+  "label": "keyboard-layouts",
+  "issues": {
+    "linux": 0,
+    "windows": 0
+  },
+  "cases": {
+    "linux": [
+      "kblayout-inactive",
+      "kblayout-us",
+      "kblayout-switch"
+    ],
+    "windows": [
+      "kblayout-inactive",
+      "kblayout-us",
+      "kblayout-switch"
+    ]
+  }
+}

@@ -1,0 +1,32 @@
+{
+  "commit": "a0cb1d3fd6adb46a3250f8f388ed246f6baa0c7c",
+  "tour": "KEYBOARD_NAV_TOUR",
+  "lifecycle": "keyboard_nav_tour",
+  "lifecycle_targets": [
+    "settings_editor"
+  ],
+  "build_log": "keyboard-navigation",
+  "label": "keyboard-navigation",
+  "issues": {
+    "linux": 0,
+    "windows": 0
+  },
+  "cases": {
+    "linux": [
+      "kbnav-inactive",
+      "kbnav-controls",
+      "kbnav-dropdown",
+      "kbnav-modal",
+      "kbnav-palette-and-settings",
+      "kbnav-composites"
+    ],
+    "windows": [
+      "kbnav-inactive",
+      "kbnav-controls",
+      "kbnav-dropdown",
+      "kbnav-modal",
+      "kbnav-palette-and-settings",
+      "kbnav-composites"
+    ]
+  }
+}

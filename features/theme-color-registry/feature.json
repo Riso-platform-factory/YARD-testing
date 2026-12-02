@@ -1,0 +1,29 @@
+{
+  "commit": "c3352747886ff4c4d173d7c1efcfef04e9210f13",
+  "tour": "COLORS_TOUR",
+  "lifecycle": "colors_tour",
+  "lifecycle_targets": [
+    "yard_ui",
+    "yard_settings"
+  ],
+  "build_log": "theme-color-registry",
+  "label": "theme-color-registry",
+  "issues": {
+    "linux": 0,
+    "windows": 0
+  },
+  "cases": {
+    "linux": [
+      "colors-inactive",
+      "colors-defaults",
+      "colors-overrides",
+      "colors-invalid-and-light"
+    ],
+    "windows": [
+      "colors-inactive",
+      "colors-defaults",
+      "colors-overrides",
+      "colors-invalid-and-light"
+    ]
+  }
+}

@@ -1,0 +1,30 @@
+{
+  "commit": "510c9f9dc19afb5a055d72fb4a657a196476f501",
+  "tour": "THEMES_TOUR",
+  "lifecycle": "themes_tour",
+  "lifecycle_targets": [
+    "yard_ui",
+    "yard_settings",
+    "settings_editor"
+  ],
+  "build_log": "vscode-themes",
+  "label": "vscode-themes",
+  "issues": {
+    "linux": 0,
+    "windows": 0
+  },
+  "cases": {
+    "linux": [
+      "themes-inactive",
+      "themes-bundled-and-ext",
+      "themes-settings-dropdowns",
+      "themes-live-reload"
+    ],
+    "windows": [
+      "themes-inactive",
+      "themes-bundled-and-ext",
+      "themes-settings-dropdowns",
+      "themes-live-reload"
+    ]
+  }
+}

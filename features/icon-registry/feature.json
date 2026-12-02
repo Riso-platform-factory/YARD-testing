@@ -1,0 +1,32 @@
+{
+  "commit": "8bd8ba282e6508e834999f8b786e2da7161b9ce3",
+  "tour": "ICONS_TOUR",
+  "lifecycle": "icons_tour",
+  "lifecycle_targets": [
+    "yard_ui",
+    "yard_settings",
+    "settings_editor"
+  ],
+  "build_log": "icon-registry",
+  "label": "icon-registry",
+  "issues": {
+    "linux": 0,
+    "windows": 0
+  },
+  "cases": {
+    "linux": [
+      "icons-inactive",
+      "icons-theme-tint",
+      "icons-product-theme",
+      "icons-unknown-theme",
+      "icons-settings-editor"
+    ],
+    "windows": [
+      "icons-inactive",
+      "icons-theme-tint",
+      "icons-product-theme",
+      "icons-unknown-theme",
+      "icons-settings-editor"
+    ]
+  }
+}

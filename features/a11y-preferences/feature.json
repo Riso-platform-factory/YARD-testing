@@ -1,0 +1,31 @@
+{
+  "commit": "2b2319ca3d924c6038f655119dfe028bc6fd1130",
+  "tour": "A11Y_PREFS_TOUR",
+  "lifecycle": "a11y_prefs_tour",
+  "lifecycle_targets": [
+    "yard_ui",
+    "yard_settings"
+  ],
+  "build_log": "a11y-preferences",
+  "label": "a11y-preferences",
+  "issues": {
+    "linux": 0,
+    "windows": 0
+  },
+  "cases": {
+    "linux": [
+      "a11y-prefs-inactive",
+      "a11y-prefs-high-contrast",
+      "a11y-prefs-system-hc",
+      "a11y-prefs-reduce-motion",
+      "a11y-prefs-text-scale"
+    ],
+    "windows": [
+      "a11y-prefs-inactive",
+      "a11y-prefs-high-contrast",
+      "a11y-prefs-system-hc",
+      "a11y-prefs-reduce-motion",
+      "a11y-prefs-text-scale"
+    ]
+  }
+}
