@@ -32,6 +32,9 @@ YARD is developed and run by hand on macOS. On Linux and Windows, YARD's runner 
 | #41 `theme-color-registry`: colors extensions own, and colors users change | `colors_tour` | [#41](../../issues/41) | [#42](../../issues/42) |
 | #42 `vscode-themes`: VS Code themes, from extensions and with live reload | `themes_tour` | [#43](../../issues/43) | [#44](../../issues/44) |
 | #43 `icon-registry`: icons extensions own, and product icon themes | `icons_tour` | [#45](../../issues/45) | [#46](../../issues/46) |
+| #54 `window-bars`: the title, activity, side, and status bars, with typed items, popups, and pages that claim the middle | `window_bars_tour` | [#47](../../issues/47) | [#48](../../issues/48) |
+| #55 `text-area`: a multi-line text input, with AccessKit text runs and selection | `text_area_tour` | [#49](../../issues/49) | [#50](../../issues/50) |
+| #56 `form-controls`: checkboxes, switches, radio groups, text fields, number fields, and sliders | `form_controls_tour` | [#51](../../issues/51) | [#52](../../issues/52) |
 
 ## How a feature gets here
 
@@ -102,6 +105,9 @@ A feature's test extension is part of the application only while its part is und
 | `theme-color-registry` | `c335274` | `COLORS_TOUR` (`on`) |
 | `vscode-themes` | `510c9f9` | `THEMES_TOUR` (`on`) |
 | `icon-registry` | `8bd8ba2` | `ICONS_TOUR` (`on`) |
+| `window-bars` | `09a8a6c` | `WINDOW_BARS_TOUR` (`plain`, `joined`) |
+| `text-area` | `e785a89` | `TEXT_AREA_TOUR` (`1`) |
+| `form-controls` | `8d701df` | `FORM_CONTROLS_TOUR` (`1`) |
 
 Linux (bash):
 
