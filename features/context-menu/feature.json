@@ -5,8 +5,8 @@
   "build_log": "context-menu",
   "label": "context-menu",
   "issues": {
-    "linux": 0,
-    "windows": 0
+    "linux": 53,
+    "windows": 54
   },
   "cases": {
     "linux": [
