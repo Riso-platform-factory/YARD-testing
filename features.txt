@@ -1,1 +1,1 @@
-window-bars,text-area,form-controls
+context-menu

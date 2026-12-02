@@ -1,0 +1,33 @@
+{
+  "commit": "b9830bb059b4f73fd14f5b54f395c39bb5ab809b",
+  "tour": "CONTEXT_MENU_TOUR",
+  "lifecycle": "context_menu_tour",
+  "build_log": "context-menu",
+  "label": "context-menu",
+  "issues": {
+    "linux": 0,
+    "windows": 0
+  },
+  "cases": {
+    "linux": [
+      "cm-inactive",
+      "cm-open-and-placement",
+      "cm-keys-run-submenu",
+      "cm-closing-and-focus",
+      "cm-popover-and-overlays",
+      "cm-text-menu",
+      "cm-accessibility",
+      "cm-show-context-menu"
+    ],
+    "windows": [
+      "cm-inactive",
+      "cm-open-and-placement",
+      "cm-keys-run-submenu",
+      "cm-closing-and-focus",
+      "cm-popover-and-overlays",
+      "cm-text-menu",
+      "cm-accessibility",
+      "cm-show-context-menu"
+    ]
+  }
+}
