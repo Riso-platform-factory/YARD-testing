@@ -1,0 +1,39 @@
+{
+  "commit": "0796fb66bea6068dc6cc357358725d23be7b6c24",
+  "tour": "SETTINGS_EDITOR_TOUR",
+  "lifecycle": "settings_editor_tour",
+  "lifecycle_targets": [
+    "yard_settings",
+    "settings_editor"
+  ],
+  "build_log": "settings-ui",
+  "label": "settings-ui",
+  "issues": {
+    "linux": 23,
+    "windows": 24
+  },
+  "cases": {
+    "linux": [
+      "settings-open",
+      "settings-edit",
+      "settings-sort-keys",
+      "settings-invalid-number",
+      "settings-reset",
+      "settings-file-reload",
+      "settings-schema",
+      "settings-completion",
+      "settings-builtins"
+    ],
+    "windows": [
+      "settings-open",
+      "settings-edit",
+      "settings-sort-keys",
+      "settings-invalid-number",
+      "settings-reset",
+      "settings-file-reload",
+      "settings-schema",
+      "settings-completion",
+      "settings-builtins"
+    ]
+  }
+}

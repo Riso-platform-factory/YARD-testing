@@ -70,7 +70,11 @@ def main():
             print(feature["slug"], feature["commit"], feature["build_log"], feature.get("tour") or "-",
                   *feature["cases"]["linux"])
     elif mode == "lifecycle":
-        names = dict.fromkeys(f["lifecycle"] for f in plan if f.get("lifecycle"))
+        names = dict.fromkeys(
+            target for feature in plan
+            for target in [feature.get("lifecycle"), *feature.get("lifecycle_targets", [])]
+            if target
+        )
         print("".join(f",{name}=debug" for name in names))
     else:
         print(json.dumps(plan))

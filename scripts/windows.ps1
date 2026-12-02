@@ -1194,7 +1194,8 @@ Set-Content -LiteralPath (Join-Path $results system.txt) -Encoding UTF8 -Value (
 $plan = & python (Join-Path $PSScriptRoot features.py) windows
 if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
 $plan = $plan | ConvertFrom-Json
-$lifecycle = @($plan | Where-Object { $_.lifecycle } | ForEach-Object { ",$($_.lifecycle)=debug" }) -join ''
+$lifecycle = & python (Join-Path $PSScriptRoot features.py) lifecycle
+if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
 $env:YARD_LIFECYCLE = "info,yard_shell=debug,yard_ui=debug$lifecycle"
 $script:leftoverProcesses = [System.Collections.Generic.List[System.Diagnostics.Process]]::new()
 

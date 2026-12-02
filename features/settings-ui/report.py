@@ -1,0 +1,31 @@
+"""Summarize desktop observations and audit settings-value privacy."""
+
+from pathlib import Path
+
+
+def rows(report, feature, os_name):
+    cases = [report.read_case(name, os_name) for name in feature["cases"][os_name]]
+    observations = {
+        "settings-open": "Ctrl+, opened Settings and the tour section showed its controls.",
+        "settings-edit": "The switch, choice, Enter, and blur edits persisted and exposed reset controls.",
+        "settings-sort-keys": "Enter saved the choice. Escape closed the menu and restored focus.",
+        "settings-invalid-number": "The editor showed a range error and preserved the saved page size.",
+        "settings-reset": "The page size returned to 10 and only its override was removed.",
+        "settings-schema": "The schema contained the tour help, field bounds, choices, and built-in sections.",
+        "settings-builtins": "The theme changed, both nullable overrides were removed, and Proxy was editable.",
+    }
+    for row in cases:
+        if row["status"] == "PASS" and row["case"] in observations:
+            row["detail"] += " " + observations[row["case"]]
+        directory = report.ROOT / row["case"]
+        schema = directory / "home/config/settings.schema.json"
+        if schema.is_file():
+            row["evidence"].append(schema.relative_to(report.ROOT).as_posix())
+
+        logs = Path("home/logs")
+        for path in (logs / "lifecycle.jsonl", logs / "yard.log", logs / "yard.log.old"):
+            log = directory / path
+            if log.is_file() and "Runner-fixture-" in log.read_text(encoding="utf-8", errors="replace"):
+                row["status"] = "FAIL"
+                row["detail"] += f" A settings fixture value leaked into {path.name}."
+    return cases

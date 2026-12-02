@@ -1,1 +1,2 @@
-accessibility
+settings-ui
+i18n

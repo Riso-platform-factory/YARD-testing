@@ -53,6 +53,12 @@ def find(args):
                                 prompts.append(prompt)
                                 break
                     roots = prompts
+                if args.operation == "absent":
+                    tree_names = {node.get_name() for root in roots for node in nodes(root)}
+                    if any(tree_names) and args.name not in tree_names:
+                        print(f"AT-SPI no longer exposes {args.name!r}")
+                        return
+                    continue
                 for root in roots:
                     for node in nodes(root):
                         name, role = node.get_name(), node.get_role()
@@ -72,6 +78,11 @@ def find(args):
                             continue
                         if args.operation == "name":
                             return
+                        if args.operation == "focused":
+                            if node.get_state_set().contains(Atspi.StateType.FOCUSED):
+                                print(f"AT-SPI focus returned to {name!r}")
+                                return
+                            continue
                         if args.operation == "invoke":
                             if role not in (Atspi.Role.PUSH_BUTTON, Atspi.Role.TOGGLE_BUTTON):
                                 continue
@@ -176,7 +187,7 @@ def notification(args):
 parser = argparse.ArgumentParser()
 commands = parser.add_subparsers(dest="command", required=True)
 a11y = commands.add_parser("a11y")
-a11y.add_argument("operation", choices=("name", "invoke", "select", "entry"))
+a11y.add_argument("operation", choices=("name", "absent", "focused", "invoke", "select", "entry"))
 a11y.add_argument("name")
 a11y.add_argument("--pid", type=int)
 a11y.add_argument("--window")

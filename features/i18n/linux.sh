@@ -1,0 +1,117 @@
+# shellcheck shell=bash
+# shellcheck disable=SC2154,SC2329
+
+i18n_check() {
+    "$python" "$feature_root/i18n/checks.py" "$@"
+}
+
+i18n_capture() {
+    local image="$case_dir/$1.png"
+    local operation=$2
+    shift 2
+    timeout 8s import -window "$yard_window" -resize 200% "$image" &&
+        i18n_check "$operation" tesseract "$image" "$@"
+}
+
+i18n_key() {
+    timeout 5s xdotool key --clearmodifiers "$@"
+}
+
+i18n_locale() {
+    trace locale-apply --field "resolved=$1" --field "source=${2:-setting}" --message applied
+}
+
+i18n_case() {
+    local home="$case_dir/home" initial=en locale
+    case "$case_name" in
+        i18n-english) initial=en-US ;;
+        i18n-system) initial="vi" ;;
+    esac
+    case "$case_name" in
+        i18n-english|i18n-system) ;;
+        *)
+            if ! tesseract --list-langs 2>/dev/null | grep -x vie >/dev/null; then
+                printf 'Tesseract Vietnamese language data is unavailable.\n' >&2
+                return 77
+            fi
+            ;;
+    esac
+    i18n_check seed "$home" "$initial"
+    export "$tour_variable=1"
+    start_app
+    for locale in en vi; do
+        trace catalog-register --field namespace=i18n_tour --field "locale=$locale" --message registered
+    done
+    if [[ $case_name == i18n-english ]]; then
+        click 'Change language'
+        trace locale-apply --field requested=en --field resolved=en --field source=setting --message applied
+        i18n_check verify "$home" en
+        wait_until 8 i18n_capture english greeting "$source_dir" en
+        return
+    fi
+    if [[ $case_name == i18n-system ]]; then
+        click 'Đổi ngôn ngữ'
+        i18n_locale en system
+        i18n_check verify "$home" system
+        card system 'Language: System (en)'
+        click 'Change language'
+        trace locale-apply --field requested=en --field resolved=en --field source=setting --message applied
+        i18n_check verify "$home" en
+        card english 'Language: English (en)'
+        return
+    fi
+    if [[ $case_name == i18n-toast ]]; then
+        click 'Show toast'
+        a11y name Dismiss --pid "$app_pid"
+        printf 'AT-SPI exposed Dismiss in English.\n'
+        click Dismiss
+    fi
+    click 'Change language'
+    i18n_locale vi
+    i18n_check verify "$home" vi
+
+    case "$case_name" in
+        i18n-vietnamese)
+            wait_until 8 i18n_capture vietnamese greeting "$source_dir" vi
+            ;;
+        i18n-menus-and-palette)
+            trace menus-set --message menu --event-field name=Tệp
+            trace menus-set --message menu --event-field name=Xem
+            i18n_key ctrl+shift+p
+            wait_until 8 i18n_capture palette screen vie 'Chạy lệnh…'
+            timeout 5s xdotool type --clearmodifiers zzzyardnomatchzzz
+            wait_until 8 i18n_capture no-matches screen vie 'Không có kết quả'
+            printf 'The palette and rebuilt Vietnamese menu titles were verified. GPUI stores application menus on Linux and exposes no native application menu to open.\n'
+            return 77
+            ;;
+        i18n-editor)
+            i18n_key ctrl+comma
+            trace settings-editor-open --message opened
+            a11y select 'Ngôn ngữ' --pid "$app_pid"
+            wait_until 8 i18n_capture settings-vi screen vie 'Cài đặt' 'Ngôn ngữ' 'Mã ngôn ngữ'
+            a11y select 'Mã ngôn ngữ' --pid "$app_pid"
+            i18n_key ctrl+a
+            timeout 5s xdotool type --clearmodifiers en
+            i18n_key Return
+            trace settings-editor-change --field section=language --field field=locale
+            i18n_locale en
+            i18n_check verify "$home" en
+            card settings-en Settings Language Locale
+            trace menus-set --message menu --event-field name=File --minimum 2
+            trace menus-set --message menu --event-field name=View --minimum 2
+            printf 'The open editor and the rebuilt English menu titles were verified. GPUI exposes no native application menu on Linux.\n'
+            return 77
+            ;;
+        i18n-toast)
+            click 'Hiện thông báo'
+            a11y name 'Bỏ qua' --pid "$app_pid"
+            printf 'AT-SPI exposed Bỏ qua in Vietnamese.\n'
+            trace toast-show --message 'timer started' --minimum 2
+            wait_until 6 i18n_capture toast screen vie 'Thông báo từ bản thử ngôn ngữ'
+            ;;
+    esac
+}
+
+prepare_case() {
+    run_case "$case_name" i18n_case
+}

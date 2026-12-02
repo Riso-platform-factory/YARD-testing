@@ -1,0 +1,33 @@
+{
+  "commit": "02a2f58944b76945bdbc85f3238045706fe4e8bb",
+  "tour": "I18N_TOUR",
+  "lifecycle": "i18n_tour",
+  "lifecycle_targets": [
+    "yard_i18n",
+    "settings_editor"
+  ],
+  "build_log": "i18n",
+  "label": "i18n",
+  "issues": {
+    "linux": 25,
+    "windows": 26
+  },
+  "cases": {
+    "linux": [
+      "i18n-english",
+      "i18n-vietnamese",
+      "i18n-menus-and-palette",
+      "i18n-editor",
+      "i18n-toast",
+      "i18n-system"
+    ],
+    "windows": [
+      "i18n-english",
+      "i18n-vietnamese",
+      "i18n-menus-and-palette",
+      "i18n-editor",
+      "i18n-toast",
+      "i18n-system"
+    ]
+  }
+}
