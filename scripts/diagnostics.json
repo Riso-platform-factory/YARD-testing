@@ -26,6 +26,7 @@
         "window-close": {},
         "app-shutdown": {}
       },
+      "prior_run_close": true,
       "patterns": [
         {
           "target": "gpui::window",

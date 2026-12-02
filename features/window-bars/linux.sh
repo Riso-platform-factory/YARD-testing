@@ -61,8 +61,10 @@ wb_popup_ocr_once() {
     iy=$(wb_json_field "$item_json" bounds.y)
     ih=$(wb_json_field "$item_json" bounds.h)
     ox=$wx
+    (( ox < 0 )) && ox=0
     oy=$(( iy - 260 ))
     (( oy < wy )) && oy=$wy
+    (( oy < 0 )) && oy=0
     rw=380
     rh=$(( iy + ih - oy ))
     timeout 8s import -window root -crop "${rw}x${rh}+${ox}+${oy}" +repage -resize 200% -depth 8 "$case_dir/$image.png" &&
@@ -268,6 +270,7 @@ print(json.dumps({
             # Click Status Bar · Left to open Recent Files popup; verify placement.
             # TourPopup renders ListItem + Label without aria labels, so rows are verified via cropped OCR.
             win_box=$(wb_atspi window-bounds)
+            printf 'Window bounds: %s\n' "$win_box"
             item_box=$(wb_atspi click --name 'Status Bar · Left')
             item_id=$(wb_json_field "$item_box" identity)
             trace item-popup --field extension=window_bars_tour --field id=tour-status-left --field open=True --message opened
@@ -311,10 +314,19 @@ print(json.dumps({
             wb_atspi click --name 'Status Bar · Left' >/dev/null
             trace item-popup --field id=tour-status-left --field open=True --message opened --minimum 4
             wb_wait_popup_ocr popup-before-outside "$win_box" "$item_box" find 'main.rs' >/dev/null
-            local body_x body_y
-            body_x=$(( $(wb_json_field "$win_box" x) + $(wb_json_field "$win_box" w) / 2 ))
-            body_y=$(( $(wb_json_field "$win_box" y) + $(wb_json_field "$win_box" h) / 2 ))
-            timeout 5s xdotool mousemove "$body_x" "$body_y" click 1
+            local win_x win_y win_w win_h body_x body_y
+            win_x=$(wb_json_field "$win_box" x)
+            win_y=$(wb_json_field "$win_box" y)
+            win_w=$(wb_json_field "$win_box" w)
+            win_h=$(wb_json_field "$win_box" h)
+            if (( win_w <= 0 || win_h <= 0 )); then
+                printf 'Invalid window bounds for outside click: %s\n' "$win_box" >&2
+                return 1
+            fi
+            body_x=$(( win_x + win_w / 2 ))
+            body_y=$(( win_y + win_h / 2 ))
+            timeout 5s xdotool mousemove -- "$body_x" "$body_y"
+            timeout 5s xdotool click 1
             trace item-popup --field id=tour-status-left --field open=False --message closed --event-field 'reason=click outside'
             wb_wait_popup_ocr popup-after-outside "$win_box" "$item_box" absent 'main.rs'
 

@@ -62,7 +62,7 @@ raise SystemExit(0 if eval(sys.argv[2], {"__builtins__": {}}, {"d": d, "abs": ab
 }
 
 fc_case() {
-    local info step f_name fy dec_info inc_info bx by bw bh cx cy
+    local info step f_name fy dec_info inc_info lh_info lh_text dec_atspi_disabled inc_atspi_disabled bx by bw bh cx cy
 
     case "$case_name" in
         fc-inactive)
@@ -319,8 +319,15 @@ fc_case() {
             fc_key Page_Down
             fc_atspi wait-value --name 'Font size' --expected 6 >/dev/null
             sleep 0.15
+            dec_atspi_disabled=no
+            inc_atspi_disabled=no
             dec_info=$(fc_atspi find --name Decrement --near-y "$fy")
-            printf 'Known limit (accesskit_atspi_common 0.19.1): Role::Button is omitted from accesskit_consumer::Node::is_read_only_supported() (src/node.rs:844-862), so AT-SPI always sets Enabled|Sensitive on disabled push buttons (accesskit_atspi_common/src/node.rs:373-377) even though YARD calls node.set_disabled() (crates/yard_ui/src/dev/number_field.rs:387); Decrement AT-SPI=%s; verifying via visual opacity diff and click refusal.\n' "$dec_info"
+            if "$python" -c 'import json, sys; d = json.loads(sys.argv[1]); raise SystemExit(0 if (not d["enabled"] or not d["sensitive"]) else 1)' "$dec_info"; then
+                dec_atspi_disabled=yes
+                printf 'Decrement at min=6 reported disabled in AT-SPI: %s\n' "$dec_info"
+            else
+                printf 'Known: YARD#27 — AT-SPI kept Enabled|Sensitive on disabled Decrement push button at min=6: %s; continuing to verify disabled opacity diff, click refusal, and all remaining checks.\n' "$dec_info"
+            fi
             fc_atspi crop --name Decrement --near-y "$fy" --out "$case_dir/dec-disabled.png" --scale 100 --pad 0 >/dev/null
             fc_check diff-images "$case_dir/dec-enabled.png" "$case_dir/dec-disabled.png" 10 'Decrement disabled opacity at min=6'
             fc_atspi click --name Decrement --near-y "$fy" >/dev/null
@@ -336,7 +343,12 @@ fc_case() {
             fc_atspi wait-value --name 'Font size' --expected 72 >/dev/null
             sleep 0.15
             inc_info=$(fc_atspi find --name Increment --near-y "$fy")
-            printf 'Increment at max=72 AT-SPI=%s (same accesskit_atspi_common 0.19.1 Role::Button limit); verifying via visual opacity diff and click refusal.\n' "$inc_info"
+            if "$python" -c 'import json, sys; d = json.loads(sys.argv[1]); raise SystemExit(0 if (not d["enabled"] or not d["sensitive"]) else 1)' "$inc_info"; then
+                inc_atspi_disabled=yes
+                printf 'Increment at max=72 reported disabled in AT-SPI: %s\n' "$inc_info"
+            else
+                printf 'Known: YARD#27 — AT-SPI kept Enabled|Sensitive on disabled Increment push button at max=72: %s; continuing to verify disabled opacity diff, click refusal, and all remaining checks.\n' "$inc_info"
+            fi
             fc_atspi crop --name Increment --near-y "$fy" --out "$case_dir/inc-disabled.png" --scale 100 --pad 0 >/dev/null
             fc_check diff-images "$case_dir/inc-enabled.png" "$case_dir/inc-disabled.png" 10 'Increment disabled opacity at max=72'
             fc_atspi click --name Increment --near-y "$fy" >/dev/null
@@ -387,12 +399,28 @@ fc_case() {
             fc_key Return
             fc_atspi wait-value --name 'Line height' --expected 1.0 >/dev/null
             fc_key Up Up Up
-            fc_atspi wait-value --name 'Line height' --expected 1.3 >/dev/null
-            fc_atspi crop --name 'Line height' --out "$case_dir/line-height-13.png" --scale 200 --pad 0 >/dev/null
-            fc_check ocr tesseract "$case_dir/line-height-13.png" --psm 11 --present '1\.3' --absent '1\.3000'
+            lh_info=$(fc_atspi wait-value --name 'Line height' --expected 1.3)
+            printf 'Line height at 1.3 AT-SPI: %s\n' "$lh_info"
+            fc_atspi crop --name 'Line height' --out "$case_dir/line-height-13.png" --scale 200 --pad 0 --ocr-prep >/dev/null
+            lh_text=$("$python" -c 'import json, sys; t = json.loads(sys.argv[1]).get("text"); print("" if t is None else t)' "$lh_info")
+            if [[ -n $lh_text ]]; then
+                if [[ $lh_text != "1.3" ]]; then
+                    printf "Expected Line height AT-SPI text '1.3' without float drift, got '%s'\n" "$lh_text" >&2
+                    return 1
+                fi
+                printf "Verified Line height formatted AT-SPI text: '%s'\n" "$lh_text"
+            else
+                fc_check ocr tesseract "$case_dir/line-height-13.png" --psm 7 --whitelist '0123456789.' --present '1\.3' --absent '1\.3000'
+            fi
 
             fc_check trace number-commits "$case_dir/home"
             fc_check trace no-leaks "$case_dir/home" 'qzNotNum' '7,89'
+
+            if [[ $dec_atspi_disabled != yes || $inc_atspi_disabled != yes ]]; then
+                printf 'AT-SPI failed to report disabled state on Font size stepper button(s) at bounds (decrement_disabled=%s, increment_disabled=%s); disabled opacity diff, absence of a step, and all other NumberField checks passed (known: YARD#27)\n' \
+                    "$dec_atspi_disabled" "$inc_atspi_disabled" >&2
+                return 1
+            fi
             ;;
 
         fc-sliders)

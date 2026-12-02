@@ -151,24 +151,66 @@ def wait_value(pid, name, expected, tol=0.02, timeout=5.0):
     raise SystemExit(f"Timed out waiting for {name!r} value={expected} (+/-{tol}); last={last}")
 
 
-def crop_bounds(b, out_path, scale=100, pad=6, extra_top=0, extra_bottom=0, below=0):
+def display_geometry():
+    try:
+        out = subprocess.check_output(["xdotool", "getdisplaygeometry"], encoding="utf-8", timeout=4).split()
+        if len(out) >= 2:
+            sw, sh = int(out[0]), int(out[1])
+            if sw > 0 and sh > 0:
+                return sw, sh
+    except (OSError, ValueError, subprocess.SubprocessError):
+        pass
+    return None
+
+
+def crop_bounds(b, out_path, scale=100, pad=6, extra_top=0, extra_bottom=0, below=0, ocr_prep=False):
     if below > 0:
-        x = max(0, b["x"] - pad)
+        x = b["x"] - pad
         y = b["y"] + b["h"] + 2
         w = b["w"] + 2 * pad
         h = below
     else:
-        x = max(0, b["x"] - pad)
-        y = max(0, b["y"] - pad - extra_top)
+        x = b["x"] - pad
+        y = b["y"] - pad - extra_top
         w = b["w"] + 2 * pad
         h = b["h"] + 2 * pad + extra_top + extra_bottom
+    if x < 0:
+        w += x
+        x = 0
+    if y < 0:
+        h += y
+        y = 0
+    geom = display_geometry()
+    if geom is not None:
+        sw, sh = geom
+        w = min(w, sw - x)
+        h = min(h, sh - y)
     if w <= 0 or h <= 0:
-        raise SystemExit(f"Invalid bounds for crop: {b}")
+        raise SystemExit(f"Invalid bounds for crop: {b} (clamped to {w}x{h}+{x}+{y})")
     cmd = ["import", "-window", "root", "-crop", f"{w}x{h}+{x}+{y}", "+repage"]
     if scale != 100:
         cmd += ["-resize", f"{scale}%"]
     cmd += ["-depth", "8", str(out_path)]
     subprocess.run(cmd, check=True, timeout=8)
+    if ocr_prep:
+        subprocess.run(
+            [
+                "convert",
+                str(out_path),
+                "-colorspace",
+                "Gray",
+                "-auto-level",
+                "-bordercolor",
+                "white",
+                "-border",
+                "20",
+                "-depth",
+                "8",
+                f"PNG24:{out_path}",
+            ],
+            check=True,
+            timeout=8,
+        )
 
 
 def main():
@@ -189,6 +231,7 @@ def main():
     parser.add_argument("--extra-top", type=int, default=0)
     parser.add_argument("--extra-bottom", type=int, default=0)
     parser.add_argument("--below", type=int, default=34)
+    parser.add_argument("--ocr-prep", action="store_true")
     parser.add_argument("--timeout", type=float, default=6.0)
     args = parser.parse_args()
 
@@ -237,7 +280,7 @@ def main():
         info, _ = find_node(args.pid, args.name, args.role, args.near_y, args.timeout)
         crop_bounds(
             info["bounds"], args.out, scale=args.scale, pad=args.pad,
-            extra_top=args.extra_top, extra_bottom=args.extra_bottom,
+            extra_top=args.extra_top, extra_bottom=args.extra_bottom, ocr_prep=args.ocr_prep,
         )
         print(json.dumps(info))
     elif args.op == "crop-below":

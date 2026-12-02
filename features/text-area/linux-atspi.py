@@ -96,9 +96,21 @@ def find_node(pid, name, role=None, timeout=6.0):
     raise SystemExit(f"AT-SPI node name={name!r} role={role!r} not found; seen={sorted(seen)[:40]}")
 
 
+def display_geometry():
+    try:
+        out = subprocess.check_output(["xdotool", "getdisplaygeometry"], encoding="utf-8", timeout=4).split()
+        if len(out) >= 2:
+            sw, sh = int(out[0]), int(out[1])
+            if sw > 0 and sh > 0:
+                return sw, sh
+    except (OSError, ValueError, subprocess.SubprocessError):
+        pass
+    return None
+
+
 def crop_bounds(b, out_path, scale=200, pad=4, extra_bottom=0, inset=0, below=0, ocr_prep=False):
     if below > 0:
-        x = max(0, b["x"] - pad)
+        x = b["x"] - pad
         y = b["y"] + b["h"] + 2
         w = b["w"] + 2 * pad
         h = below
@@ -108,19 +120,47 @@ def crop_bounds(b, out_path, scale=200, pad=4, extra_bottom=0, inset=0, below=0,
         w = max(1, b["w"] - 2 * inset)
         h = max(1, b["h"] - 2 * inset + extra_bottom)
     else:
-        x = max(0, b["x"] - pad)
-        y = max(0, b["y"] - pad)
+        x = b["x"] - pad
+        y = b["y"] - pad
         w = b["w"] + 2 * pad
         h = b["h"] + 2 * pad + extra_bottom
+    if x < 0:
+        w += x
+        x = 0
+    if y < 0:
+        h += y
+        y = 0
+    geom = display_geometry()
+    if geom is not None:
+        sw, sh = geom
+        w = min(w, sw - x)
+        h = min(h, sh - y)
     if w <= 0 or h <= 0:
-        raise SystemExit(f"Invalid bounds for crop: {b}")
+        raise SystemExit(f"Invalid bounds for crop: {b} (clamped to {w}x{h}+{x}+{y})")
     cmd = ["import", "-window", "root", "-crop", f"{w}x{h}+{x}+{y}", "+repage"]
     if scale != 100:
         cmd += ["-resize", f"{scale}%"]
-    if ocr_prep:
-        cmd += ["-colorspace", "Gray", "-auto-level", "-bordercolor", "white", "-border", "20"]
     cmd += ["-depth", "8", str(out_path)]
     subprocess.run(cmd, check=True, timeout=8)
+    if ocr_prep:
+        subprocess.run(
+            [
+                "convert",
+                str(out_path),
+                "-colorspace",
+                "Gray",
+                "-auto-level",
+                "-bordercolor",
+                "white",
+                "-border",
+                "20",
+                "-depth",
+                "8",
+                f"PNG24:{out_path}",
+            ],
+            check=True,
+            timeout=8,
+        )
 
 
 def main():

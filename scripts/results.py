@@ -295,8 +295,33 @@ def diagnostic_check(name, os_name, preflight, expected_errors, check_trace_erro
         ):
             unexpected_trace.append(f"line {number} {level} [{target}] {message}")
 
+    runs = []
     for path in paths:
         for line in path.read_text(encoding="utf-8-sig", errors="replace").splitlines():
+            if re.match(r"^\S+\s+INFO\s+\[yard_log::diagnostic_log\]\s+yard\b.*\bstarting$", line) or not runs:
+                runs.append([])
+            runs[-1].append((path.name, line))
+
+    last_run_idx = len(runs) - 1
+    for run_idx, run_lines in enumerate(runs):
+        prior_trailing_known = {}
+        if run_idx < last_run_idx:
+            # Earlier runs in the same YARD_HOME share yard.log (append), while
+            # lifecycle.jsonl is overwritten by the latest run. Allow opted-in
+            # close-phase known issues only as trailing lines right before the
+            # next run starts.
+            for idx in range(len(run_lines) - 1, -1, -1):
+                _, raw_line = run_lines[idx]
+                match = re.match(r"^\S+\s+(WARN|ERROR)\s+\[([^]]+)\]\s+(.*)$", raw_line)
+                if not match or match[1] not in levels:
+                    break
+                level, target, message = match.groups()
+                issue = match_prior_run_close(rules, level, target, message)
+                if not issue:
+                    break
+                prior_trailing_known[idx] = issue
+
+        for idx, (path_name, line) in enumerate(run_lines):
             match = re.match(r"^\S+\s+(WARN|ERROR)\s+\[([^]]+)\]\s+(.*)$", line)
             if not match or match[1] not in levels:
                 continue
@@ -312,12 +337,15 @@ def diagnostic_check(name, os_name, preflight, expected_errors, check_trace_erro
                 else:
                     environment += 1
                 continue
-            issue = match_known(rules, messages, level, target, message)
+            if run_idx < last_run_idx:
+                issue = prior_trailing_known.get(idx)
+            else:
+                issue = match_known(rules, messages, level, target, message)
             if issue:
                 known[issue] += 1
                 log_allowed[level, message] += 1
             else:
-                unexpected.append(f"{path.name}: {line}")
+                unexpected.append(f"{path_name}: {line}")
     if allowed_messages is not None:
         # The same event can appear in both files and once in the console.
         allowed_messages.update(trace_allowed | log_allowed)
@@ -362,6 +390,18 @@ def match_known(rules, messages, level, target, message):
             if messages[issue][key] and re.search(pattern["source"], target):
                 messages[issue][key] -= 1
                 return issue
+    return None
+
+
+def match_prior_run_close(rules, level, target, message):
+    if level != "ERROR":
+        return None
+    for rule in rules:
+        if not rule.get("prior_run_close"):
+            continue
+        for pattern in rule["patterns"]:
+            if re.search(pattern["source"], target) and re.fullmatch(pattern["message"], message):
+                return rule["issue"]
     return None
 
 

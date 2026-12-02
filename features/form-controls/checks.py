@@ -171,16 +171,20 @@ def check_diff_images(args):
 
 
 def check_ocr(args):
-    # Usage: ocr <tesseract> <png> [--psm <mode>] [--absent <pattern>]... [--present <pattern>]...
+    # Usage: ocr <tesseract> <png> [--psm <mode>] [--whitelist <chars>] [--absent <pattern>]... [--present <pattern>]...
     engine = args[0]
     image = Path(args[1])
     psm = "6"
+    whitelist = None
     present = []
     absent = []
     i = 2
     while i < len(args):
         if args[i] == "--psm":
             psm = args[i + 1]
+            i += 2
+        elif args[i] == "--whitelist":
+            whitelist = args[i + 1]
             i += 2
         elif args[i] == "--absent":
             absent.append(args[i + 1])
@@ -191,8 +195,11 @@ def check_ocr(args):
         else:
             present.append(args[i])
             i += 1
+    cmd = [engine, str(image), "stdout", "--psm", psm]
+    if whitelist is not None:
+        cmd += ["-c", f"tessedit_char_whitelist={whitelist}"]
     output = subprocess.check_output(
-        [engine, str(image), "stdout", "--psm", psm],
+        cmd,
         encoding="utf-8",
         stderr=subprocess.DEVNULL,
         timeout=10,

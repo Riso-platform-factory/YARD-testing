@@ -212,15 +212,33 @@ def main():
     elif args.op == "wait-focus":
         print(json.dumps(wait_focus(args.pid, name=args.name, identity=args.identity, timeout=args.timeout)))
     elif args.op == "window-bounds":
+        frame_bounds = None
+        min_x = min_y = None
+        max_x = max_y = None
         for node, path in iter_app_nodes(args.pid):
             try:
+                info = describe(node, path)
+                b = info["bounds"]
+                if not b or b["w"] <= 0 or b["h"] <= 0:
+                    continue
                 if node.get_role() == Atspi.Role.FRAME:
-                    info = describe(node, path)
-                    print(json.dumps(info["bounds"]))
-                    return
+                    frame_bounds = b
+                    break
+                x0, y0 = b["x"], b["y"]
+                x1, y1 = x0 + b["w"], y0 + b["h"]
+                min_x = x0 if min_x is None else min(min_x, x0)
+                min_y = y0 if min_y is None else min(min_y, y0)
+                max_x = x1 if max_x is None else max(max_x, x1)
+                max_y = y1 if max_y is None else max(max_y, y1)
             except GLib.Error:
                 continue
-        raise SystemExit(f"No AT-SPI frame node found for PID {args.pid}")
+        if frame_bounds is not None:
+            print(json.dumps(frame_bounds))
+            return
+        if min_x is not None and max_x > min_x and max_y > min_y:
+            print(json.dumps({"x": min_x, "y": min_y, "w": max_x - min_x, "h": max_y - min_y}))
+            return
+        raise SystemExit(f"No valid AT-SPI window bounds found for PID {args.pid}")
 
 
 if __name__ == "__main__":
