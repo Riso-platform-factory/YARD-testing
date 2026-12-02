@@ -5,8 +5,8 @@
   "build_log": "form-controls",
   "label": "form-controls",
   "issues": {
-    "linux": 0,
-    "windows": 0
+    "linux": 51,
+    "windows": 52
   },
   "cases": {
     "linux": [

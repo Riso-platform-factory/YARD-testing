@@ -5,8 +5,8 @@
   "build_log": "text-area",
   "label": "text-area",
   "issues": {
-    "linux": 0,
-    "windows": 0
+    "linux": 49,
+    "windows": 50
   },
   "cases": {
     "linux": [
