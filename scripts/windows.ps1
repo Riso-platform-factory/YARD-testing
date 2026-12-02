@@ -529,7 +529,7 @@ function Wait-ExplorerSelection([string]$Path) {
     $parent = Split-Path -Parent $Path
     $seen = [System.Collections.Generic.HashSet[string]]::new()
     try {
-        $null = Wait-Observation "Explorer selection of the requested folder" {
+        $null = Wait-Observation "Explorer selection of the requested folder (known: YARD#26)" {
             foreach ($window in $shell.Windows()) {
                 if (-not $window.LocationURL -or -not $window.LocationURL.StartsWith('file:', [StringComparison]::OrdinalIgnoreCase)) { continue }
                 $folder = ([uri]$window.LocationURL).LocalPath.TrimEnd('\')
