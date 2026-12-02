@@ -35,6 +35,7 @@ YARD is developed and run by hand on macOS. On Linux and Windows, YARD's runner 
 | #54 `window-bars`: the title, activity, side, and status bars, with typed items, popups, and pages that claim the middle | `window_bars_tour` | [#47](../../issues/47) | [#48](../../issues/48) |
 | #55 `text-area`: a multi-line text input, with AccessKit text runs and selection | `text_area_tour` | [#49](../../issues/49) | [#50](../../issues/50) |
 | #56 `form-controls`: checkboxes, switches, radio groups, text fields, number fields, and sliders | `form_controls_tour` | [#51](../../issues/51) | [#52](../../issues/52) |
+| #57 `context-menu`: right-click menus, menu buttons, popovers, and the text inputs' default menu | `context_menu_tour` | [#53](../../issues/53) | [#54](../../issues/54) |
 
 ## How a feature gets here
 
@@ -108,6 +109,7 @@ A feature's test extension is part of the application only while its part is und
 | `window-bars` | `09a8a6c` | `WINDOW_BARS_TOUR` (`plain`, `joined`) |
 | `text-area` | `e785a89` | `TEXT_AREA_TOUR` (`1`) |
 | `form-controls` | `8d701df` | `FORM_CONTROLS_TOUR` (`1`) |
+| `context-menu` | `b9830bb` | `CONTEXT_MENU_TOUR` (`1`) |
 
 Linux (bash):
 
