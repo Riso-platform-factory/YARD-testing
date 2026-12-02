@@ -9,8 +9,8 @@
   "build_log": "a11y-preferences",
   "label": "a11y-preferences",
   "issues": {
-    "linux": 0,
-    "windows": 0
+    "linux": 37,
+    "windows": 38
   },
   "cases": {
     "linux": [

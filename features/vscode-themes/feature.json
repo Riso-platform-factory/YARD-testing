@@ -10,8 +10,8 @@
   "build_log": "vscode-themes",
   "label": "vscode-themes",
   "issues": {
-    "linux": 0,
-    "windows": 0
+    "linux": 43,
+    "windows": 44
   },
   "cases": {
     "linux": [

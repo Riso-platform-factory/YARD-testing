@@ -8,8 +8,8 @@
   "build_log": "keyboard-navigation",
   "label": "keyboard-navigation",
   "issues": {
-    "linux": 0,
-    "windows": 0
+    "linux": 35,
+    "windows": 36
   },
   "cases": {
     "linux": [

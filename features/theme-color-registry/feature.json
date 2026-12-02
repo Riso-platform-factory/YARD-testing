@@ -9,8 +9,8 @@
   "build_log": "theme-color-registry",
   "label": "theme-color-registry",
   "issues": {
-    "linux": 0,
-    "windows": 0
+    "linux": 41,
+    "windows": 42
   },
   "cases": {
     "linux": [

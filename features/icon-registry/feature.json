@@ -10,8 +10,8 @@
   "build_log": "icon-registry",
   "label": "icon-registry",
   "issues": {
-    "linux": 0,
-    "windows": 0
+    "linux": 45,
+    "windows": 46
   },
   "cases": {
     "linux": [

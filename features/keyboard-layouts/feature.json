@@ -8,8 +8,8 @@
   "build_log": "keyboard-layouts",
   "label": "keyboard-layouts",
   "issues": {
-    "linux": 0,
-    "windows": 0
+    "linux": 39,
+    "windows": 40
   },
   "cases": {
     "linux": [
