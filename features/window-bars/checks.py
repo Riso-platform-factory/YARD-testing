@@ -1,9 +1,12 @@
 """Pixel, geometry, session, and lifecycle checks for window-bars (#54)."""
 
 import base64
+import csv
 import json
 from pathlib import Path
+import re
 import struct
+import subprocess
 import sys
 import zlib
 
@@ -312,6 +315,65 @@ def check_popup_geometry(args):
     )
 
 
+def check_popup_ocr(args):
+    # Usage: popup-ocr <tesseract> <png> <origin_x> <origin_y> <scale> <find|absent> <label>
+    engine = args[0]
+    image = Path(args[1])
+    origin_x = int(args[2])
+    origin_y = int(args[3])
+    scale = int(args[4])
+    mode = args[5]
+    label = args[6]
+    output = subprocess.check_output(
+        [engine, str(image), "stdout", "--psm", "11", "tsv"],
+        encoding="utf-8",
+        stderr=subprocess.DEVNULL,
+        timeout=10,
+    )
+    image.with_suffix(".tsv").write_text(output, encoding="utf-8")
+
+    def clean(text):
+        return re.sub(r"[^a-z0-9._-]+", "", text.casefold())
+
+    target_tokens = [clean(tok) for tok in label.split() if clean(tok)]
+    lines = {}
+    for row in csv.DictReader(output.splitlines(), delimiter="\t", quoting=csv.QUOTE_NONE):
+        if row.get("level") == "5" and (row.get("text") or "").strip():
+            key = tuple(row[f] for f in ("page_num", "block_num", "par_num", "line_num"))
+            lines.setdefault(key, []).append(row)
+
+    matches = []
+    observed = []
+    for words in lines.values():
+        observed.append(" ".join(w["text"].strip() for w in words))
+        cleaned = [(clean(w["text"]), w) for w in words if clean(w["text"])]
+        for start in range(len(cleaned) - len(target_tokens) + 1):
+            window = cleaned[start:start + len(target_tokens)]
+            if [tok for tok, _ in window] == target_tokens:
+                ws = [w for _, w in window]
+                left = min(int(w["left"]) for w in ws)
+                top = min(int(w["top"]) for w in ws)
+                right = max(int(w["left"]) + int(w["width"]) for w in ws)
+                bottom = max(int(w["top"]) + int(w["height"]) for w in ws)
+                matches.append({
+                    "x": origin_x + left // scale,
+                    "y": origin_y + top // scale,
+                    "w": max(1, (right - left) // scale),
+                    "h": max(1, (bottom - top) // scale),
+                })
+
+    if mode == "find":
+        if not matches:
+            raise SystemExit(f"{image.name}: popup row {label!r} not found in OCR; observed={observed[:30]}")
+        print(json.dumps(matches[0]))
+    elif mode == "absent":
+        if matches:
+            raise SystemExit(f"{image.name}: popup row {label!r} still visible in OCR at {matches[0]}; observed={observed[:30]}")
+        print(f"{image.name}: verified popup row {label!r} absent via OCR.")
+    else:
+        raise SystemExit(f"Unknown popup-ocr mode {mode!r}")
+
+
 def main():
     cmd = sys.argv[1]
     if cmd == "joined":
@@ -320,6 +382,8 @@ def main():
         check_trace(sys.argv[2:])
     elif cmd == "popup-geometry":
         check_popup_geometry(sys.argv[2:])
+    elif cmd == "popup-ocr":
+        check_popup_ocr(sys.argv[2:])
     else:
         raise SystemExit(f"Unknown command {cmd!r}")
 

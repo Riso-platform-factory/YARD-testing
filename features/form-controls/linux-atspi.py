@@ -81,6 +81,7 @@ def describe(node, path):
         "description": desc,
         "focused": state.contains(Atspi.StateType.FOCUSED),
         "checked": state.contains(Atspi.StateType.CHECKED),
+        "pressed": state.contains(Atspi.StateType.PRESSED),
         "indeterminate": state.contains(Atspi.StateType.INDETERMINATE),
         "selected": state.contains(Atspi.StateType.SELECTED),
         "enabled": state.contains(Atspi.StateType.ENABLED),
@@ -150,17 +151,23 @@ def wait_value(pid, name, expected, tol=0.02, timeout=5.0):
     raise SystemExit(f"Timed out waiting for {name!r} value={expected} (+/-{tol}); last={last}")
 
 
-def crop_bounds(b, out_path, scale=100, pad=6, extra_top=0, extra_bottom=0):
-    x = max(0, b["x"] - pad)
-    y = max(0, b["y"] - pad - extra_top)
-    w = b["w"] + 2 * pad
-    h = b["h"] + 2 * pad + extra_top + extra_bottom
+def crop_bounds(b, out_path, scale=100, pad=6, extra_top=0, extra_bottom=0, below=0):
+    if below > 0:
+        x = max(0, b["x"] - pad)
+        y = b["y"] + b["h"] + 2
+        w = b["w"] + 2 * pad
+        h = below
+    else:
+        x = max(0, b["x"] - pad)
+        y = max(0, b["y"] - pad - extra_top)
+        w = b["w"] + 2 * pad
+        h = b["h"] + 2 * pad + extra_top + extra_bottom
     if w <= 0 or h <= 0:
         raise SystemExit(f"Invalid bounds for crop: {b}")
     cmd = ["import", "-window", "root", "-crop", f"{w}x{h}+{x}+{y}", "+repage"]
     if scale != 100:
         cmd += ["-resize", f"{scale}%"]
-    cmd.append(str(out_path))
+    cmd += ["-depth", "8", str(out_path)]
     subprocess.run(cmd, check=True, timeout=8)
 
 
@@ -168,7 +175,7 @@ def main():
     parser = argparse.ArgumentParser()
     parser.add_argument(
         "op",
-        choices=("find", "absent", "click", "click-right", "focus", "wait-focus", "wait-value", "crop"),
+        choices=("find", "absent", "click", "click-right", "focus", "wait-focus", "wait-value", "crop", "crop-below"),
     )
     parser.add_argument("--pid", type=int, required=True)
     parser.add_argument("--name")
@@ -181,6 +188,7 @@ def main():
     parser.add_argument("--pad", type=int, default=6)
     parser.add_argument("--extra-top", type=int, default=0)
     parser.add_argument("--extra-bottom", type=int, default=0)
+    parser.add_argument("--below", type=int, default=34)
     parser.add_argument("--timeout", type=float, default=6.0)
     args = parser.parse_args()
 
@@ -212,10 +220,11 @@ def main():
         subprocess.run(["xdotool", "mousemove", str(cx), str(cy), "click", "1"], check=True, timeout=5)
         print(json.dumps(info))
     elif args.op == "click-right":
-        # Click the right portion of the control's bounds (the drawn label beside a switch/checkbox).
+        # Click the drawn label beside a switch/checkbox (starts ~42px from left of the switch row).
         info, _ = find_node(args.pid, args.name, args.role, args.near_y, args.timeout)
         b = info["bounds"]
-        cx, cy = b["x"] + max(b["w"] * 3 // 4, b["w"] - 12), b["y"] + b["h"] // 2
+        offset = min(72, b["w"] - 12) if b["w"] > 90 else max(b["w"] * 3 // 4, b["w"] - 12)
+        cx, cy = b["x"] + offset, b["y"] + b["h"] // 2
         subprocess.run(["xdotool", "mousemove", str(cx), str(cy), "click", "1"], check=True, timeout=5)
         print(json.dumps(info))
     elif args.op == "focus":
@@ -230,6 +239,10 @@ def main():
             info["bounds"], args.out, scale=args.scale, pad=args.pad,
             extra_top=args.extra_top, extra_bottom=args.extra_bottom,
         )
+        print(json.dumps(info))
+    elif args.op == "crop-below":
+        info, _ = find_node(args.pid, args.name, args.role, args.near_y, args.timeout)
+        crop_bounds(info["bounds"], args.out, scale=args.scale, pad=args.pad, below=args.below)
         print(json.dumps(info))
 
 

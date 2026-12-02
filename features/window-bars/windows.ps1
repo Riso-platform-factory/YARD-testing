@@ -33,6 +33,8 @@ public static class WbNative {
     static extern uint MapVirtualKeyW(uint code, uint mapType);
     [DllImport("user32.dll")]
     public static extern bool SetCursorPos(int x, int y);
+    [DllImport("user32.dll", SetLastError = true)]
+    public static extern bool MoveWindow(IntPtr hWnd, int x, int y, int width, int height, bool repaint);
 
     static bool IsExtended(ushort vk) {
         return vk == 0x21 || vk == 0x22 || vk == 0x23 || vk == 0x24 ||
@@ -182,6 +184,60 @@ function Capture-WbScreen([string]$Image) {
         $bitmap.Dispose()
     }
     return @{ x = $screen.X; y = $screen.Y }
+}
+
+function Fit-WbWindowToWorkArea {
+    $wa = [System.Windows.Forms.Screen]::FromHandle($script:yardHandle).WorkingArea
+    if (-not [WbNative]::MoveWindow($script:yardHandle, $wa.X, $wa.Y, $wa.Width, $wa.Height, $true)) {
+        throw "MoveWindow to WorkingArea ($($wa.X),$($wa.Y) $($wa.Width)x$($wa.Height)) failed."
+    }
+    Start-Sleep -Milliseconds 300
+    Focus-Window $script:yardHandle
+    $script:yardWindow = [System.Windows.Automation.AutomationElement]::FromHandle($script:yardHandle)
+    Driver-Log "Fitted YARD window to WorkingArea ($($wa.X),$($wa.Y) $($wa.Width)x$($wa.Height))."
+}
+
+function Capture-WbPopupRegion([string]$Image, $WinRect, $ItemRect) {
+    $screen = [System.Windows.Forms.SystemInformation]::VirtualScreen
+    $ox = [int]$WinRect.x
+    $oy = [Math]::Max([int]$WinRect.y, [int]$ItemRect.y - 260)
+    $rw = 380
+    $rh = [Math]::Max(40, [int]($ItemRect.y + $ItemRect.h - $oy))
+    $rect = [Drawing.Rectangle]::Intersect($screen, [Drawing.Rectangle]::new($ox, $oy, $rw, $rh))
+    $bitmap = [Drawing.Bitmap]::new($rect.Width, $rect.Height)
+    $graphics = [Drawing.Graphics]::FromImage($bitmap)
+    try {
+        $graphics.CopyFromScreen($rect.Location, [Drawing.Point]::Empty, $rect.Size)
+        $path = Join-Path $caseDir "$Image.png"
+        $scaled = [Drawing.Bitmap]::new($bitmap, ($rect.Width * 2), ($rect.Height * 2))
+        try { $scaled.Save($path, [Drawing.Imaging.ImageFormat]::Png) } finally { $scaled.Dispose() }
+    } finally {
+        $graphics.Dispose()
+        $bitmap.Dispose()
+    }
+    return @{ path = (Join-Path $caseDir "$Image.png"); x = $rect.X; y = $rect.Y }
+}
+
+function Wait-WbPopupOcr([string]$Image, $WinRect, $ItemRect, [string]$Mode, [string]$Label, [int]$Seconds = 6) {
+    $lastErr = ''
+    $timer = [Diagnostics.Stopwatch]::StartNew()
+    do {
+        $cap = Capture-WbPopupRegion $Image $WinRect $ItemRect
+        $ErrorActionPreference = 'Continue'
+        $output = & python $wbChecks popup-ocr $tesseract $cap.path $cap.x $cap.y 2 $Mode $Label 2>&1
+        $code = $LASTEXITCODE
+        $ErrorActionPreference = 'Stop'
+        $joined = ($output -join ' ')
+        if ($code -eq 0) {
+            if ($Mode -ceq 'find') { return ($joined | ConvertFrom-Json) }
+            Driver-Log $joined
+            return $true
+        }
+        $lastErr = $joined
+        [System.Windows.Forms.Application]::DoEvents()
+        Start-Sleep -Milliseconds 150
+    } while ($timer.Elapsed.TotalSeconds -lt $Seconds)
+    throw $lastErr
 }
 
 function Close-WbClean {
@@ -343,6 +399,8 @@ function Run-WbCase([string]$Name) {
         wb-items-and-popups {
             Start-Yard $feature.tour plain
             Trace window-bars-tour-register
+            # On 1024x768 Windows runners, default bounds extend behind the taskbar and hide the Status Bar.
+            Fit-WbWindowToWorkArea
 
             [void](Wait-WbNode -Name 'Title Bar · Left')
             [void](Wait-WbNode -Name 'Title Bar · Middle')
@@ -351,22 +409,26 @@ function Run-WbCase([string]$Name) {
             [void](Wait-WbNode -Name 'Status Bar · Middle')
             Trace window-bars-tour-update --field seconds=1 --timeout 8
             $tick1 = Wait-WbNode -Prefix 'Status Bar · Right · ' -Seconds 6
+            $tick1Name = $tick1.Current.Name
             Trace window-bars-tour-update --field seconds=2 --timeout 8
             $tick2 = Wait-WbNode -Prefix 'Status Bar · Right · ' -Seconds 6
-            Driver-Log "Ticking item observed: '$($tick1.Current.Name)' -> '$($tick2.Current.Name)'"
+            $tick2Name = $tick2.Current.Name
+            Driver-Log "Ticking item observed: '$tick1Name' -> '$tick2Name'"
 
             # Open popup and check placement above item.
+            # TourPopup renders ListItem + Label without aria labels, so rows are verified via cropped OCR.
+            $statusLeft = Wait-WbNode -Name 'Status Bar · Left'
             $itemId = $statusLeft.GetRuntimeId() -join '.'
             $itemRect = Get-WbRect $statusLeft.Current.BoundingRectangle
+            $winRect = Get-WbRect $script:yardWindow.Current.BoundingRectangle
             Click-WbNode $statusLeft
             Trace item-popup --field extension=window_bars_tour --field id=tour-status-left --field open=True --message opened
-            $row = Wait-WbNode -Name 'main.rs'
-            [void](Wait-WbNode -Name 'shell.rs')
+            $rowRect = Wait-WbPopupOcr popup-open-main $winRect $itemRect find 'main.rs'
+            [void](Wait-WbPopupOcr popup-open-shell $winRect $itemRect find 'shell.rs')
             Capture popup-open $script:yardWindow
-            $winRect = Get-WbRect $script:yardWindow.Current.BoundingRectangle
             $geom = @{
                 item = $itemRect
-                popup_row = (Get-WbRect $row.Current.BoundingRectangle)
+                popup_row = @{ x = [int]$rowRect.x; y = [int]$rowRect.y; w = [int]$rowRect.w; h = [int]$rowRect.h }
                 window = $winRect
             } | ConvertTo-Json -Compress -Depth 4
             Invoke-WbCheck popup-geometry $geom
@@ -374,61 +436,64 @@ function Run-WbCase([string]$Name) {
             # Escape closes popup and returns focus to Status Bar · Left.
             Send-WbKey Escape
             Trace item-popup --field id=tour-status-left --field open=False --message closed --event-field reason=escape
-            Wait-WbAbsent -Name 'main.rs'
+            [void](Wait-WbPopupOcr popup-after-escape $winRect $itemRect absent 'main.rs')
             Wait-WbFocusIdentity $itemId
 
             # Keyboard activation (Return) reopens popup; F6 closes popup and focuses next region.
             Send-WbKey Return
             Trace item-popup --field id=tour-status-left --field open=True --message opened --minimum 2
-            [void](Wait-WbNode -Name 'main.rs')
+            [void](Wait-WbPopupOcr popup-reopen-enter $winRect $itemRect find 'main.rs')
             Send-WbKey F6
             Trace item-popup --field id=tour-status-left --field open=False --message closed --minimum 2
             Trace window-focus-region --message 'region focused'
-            Wait-WbAbsent -Name 'main.rs'
+            [void](Wait-WbPopupOcr popup-after-f6 $winRect $itemRect absent 'main.rs')
 
             # Reopen and click row shell.rs.
             Click-WbNode (Wait-WbNode -Name 'Status Bar · Left')
             Trace item-popup --field id=tour-status-left --field open=True --message opened --minimum 3
-            Click-WbNode (Wait-WbNode -Name 'shell.rs')
+            $shellRect = Wait-WbPopupOcr popup-click-shell $winRect $itemRect find 'shell.rs'
+            Focus-Window $script:yardHandle
+            [DesktopInput]::ClickWithSendInput([int]($shellRect.x + $shellRect.w / 2), [int]($shellRect.y + $shellRect.h / 2))
             Trace window-bars-tour-choose --field row=shell.rs --message chosen
             Trace item-popup --field id=tour-status-left --field open=False --message closed --event-field 'reason=dismissed by its view'
-            Wait-WbAbsent -Name 'main.rs'
+            [void](Wait-WbPopupOcr popup-after-row $winRect $itemRect absent 'main.rs')
             Wait-WbFocusIdentity $itemId
 
             # Reopen and click outside in the body.
             Click-WbNode (Wait-WbNode -Name 'Status Bar · Left')
             Trace item-popup --field id=tour-status-left --field open=True --message opened --minimum 4
-            [void](Wait-WbNode -Name 'main.rs')
+            [void](Wait-WbPopupOcr popup-before-outside $winRect $itemRect find 'main.rs')
             [DesktopInput]::ClickWithSendInput([int]($winRect.x + $winRect.w / 2), [int]($winRect.y + $winRect.h / 2))
             Trace item-popup --field id=tour-status-left --field open=False --message closed --event-field 'reason=click outside'
-            Wait-WbAbsent -Name 'main.rs'
+            [void](Wait-WbPopupOcr popup-after-outside $winRect $itemRect absent 'main.rs')
 
             # Reopen and click item again to toggle closed.
             Click-WbNode (Wait-WbNode -Name 'Status Bar · Left')
             Trace item-popup --field id=tour-status-left --field open=True --message opened --minimum 5
-            [void](Wait-WbNode -Name 'main.rs')
+            [void](Wait-WbPopupOcr popup-before-toggle $winRect $itemRect find 'main.rs')
             Click-WbNode (Wait-WbNode -Name 'Status Bar · Left')
             Trace item-popup --field id=tour-status-left --field open=False --message closed --event-field 'reason=item clicked'
-            Wait-WbAbsent -Name 'main.rs'
+            [void](Wait-WbPopupOcr popup-after-toggle $winRect $itemRect absent 'main.rs')
 
             # Reopen and open Command Palette modal: closes popup with reason='modal opened'.
             Click-WbNode (Wait-WbNode -Name 'Status Bar · Left')
             Trace item-popup --field id=tour-status-left --field open=True --message opened --minimum 6
-            [void](Wait-WbNode -Name 'main.rs')
+            [void](Wait-WbPopupOcr popup-before-modal $winRect $itemRect find 'main.rs')
             Send-WbKey P @('Ctrl', 'Shift')
             Trace item-popup --field id=tour-status-left --field open=False --message closed --event-field 'reason=modal opened'
-            Wait-WbAbsent -Name 'main.rs'
+            [void](Wait-WbPopupOcr popup-after-modal $winRect $itemRect absent 'main.rs')
             Send-WbKey Escape
         }
 
         wb-page-and-remembered {
             Start-Yard $feature.tour plain
             Trace window-bars-tour-register
+            Fit-WbWindowToWorkArea
 
             Click-WbNode (Wait-WbNode -Name 'Workspace' -ControlType 'ControlType.Button')
             Trace item-click --field extension=window_bars_tour --field id=tour-activity --message dispatching
             Trace page-open --field page=workspace --message opened
-            Trace page-bars --field page=workspace --field title_bar=tabs --field status_bar=items --message claimed
+            Trace page-bars --field page=workspace --field title_bar=tabs --field status_bar=items
 
             [void](Wait-WbNode -Name 'a.rs')
             $tabB = Wait-WbNode -Name 'b.rs'

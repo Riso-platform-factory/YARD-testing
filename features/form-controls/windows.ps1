@@ -104,6 +104,77 @@ public static class FcInput {
 '@
 }
 
+if (-not ('FcNativeUia' -as [type])) {
+    Add-Type -TypeDefinition @'
+using System;
+using System.Runtime.InteropServices;
+
+// accesskit_windows 0.34.0 maps Node::description to UIA_FullDescriptionPropertyId (30159)
+// and Node::placeholder to UIA_HelpTextPropertyId. PowerShell 5.1 managed UIA predates
+// FullDescription, so read it through the system native UIA COM client.
+public static class FcNativeUia {
+    const int Name = 30005;
+    const int Descendants = 4;
+    public const int FullDescription = 30159;
+
+    public static string GetFullDescription(IntPtr hwnd, string name) {
+        var clsid = new Guid("ff48dba4-60ef-4201-aa87-54103eef594e");
+        var client = (IAutomation)Activator.CreateInstance(Type.GetTypeFromCLSID(clsid));
+        var window = client.ElementFromHandle(hwnd);
+        var condition = client.CreatePropertyCondition(Name, name);
+        var element = window.FindFirst(Descendants, condition);
+        if (element == null) return "";
+        var value = element.GetCurrentPropertyValue(FullDescription);
+        return value as string ?? "";
+    }
+
+    [ComImport, Guid("30cbe57d-d9d0-452a-ab13-7ac5ac4825ee"),
+     InterfaceType(ComInterfaceType.InterfaceIsIUnknown)]
+    interface IAutomation {
+        void CompareElements();
+        void CompareRuntimeIds();
+        void GetRootElement();
+        IElement ElementFromHandle(IntPtr hwnd);
+        void ElementFromPoint();
+        void GetFocusedElement();
+        void GetRootElementBuildCache();
+        void ElementFromHandleBuildCache();
+        void ElementFromPointBuildCache();
+        void GetFocusedElementBuildCache();
+        void CreateTreeWalker();
+        void GetControlViewWalker();
+        void GetContentViewWalker();
+        void GetRawViewWalker();
+        void GetRawViewCondition();
+        void GetControlViewCondition();
+        void GetContentViewCondition();
+        void CreateCacheRequest();
+        void CreateTrueCondition();
+        void CreateFalseCondition();
+        ICondition CreatePropertyCondition(int id, [MarshalAs(UnmanagedType.Struct)] object value);
+    }
+
+    [ComImport, Guid("d22108aa-8ac5-49a5-837b-37bbb3d7591e"),
+     InterfaceType(ComInterfaceType.InterfaceIsIUnknown)]
+    interface IElement {
+        void SetFocus();
+        void GetRuntimeId();
+        IElement FindFirst(int scope, ICondition condition);
+        void FindAll();
+        void FindFirstBuildCache();
+        void FindAllBuildCache();
+        void BuildUpdatedCache();
+        [return: MarshalAs(UnmanagedType.Struct)]
+        object GetCurrentPropertyValue(int id);
+    }
+
+    [ComImport, Guid("352ffba8-0973-437c-a61f-f64cafd81df9"),
+     InterfaceType(ComInterfaceType.InterfaceIsIUnknown)]
+    interface ICondition {}
+}
+'@
+}
+
 $fcVk = @{
     Tab = 0x09; Return = 0x0D; Escape = 0x1B; Space = 0x20
     PageUp = 0x21; PageDown = 0x22; End = 0x23; Home = 0x24
@@ -237,6 +308,32 @@ function Capture-FcCrop([string]$Image, $Element, [int]$Scale = 1, [int]$Pad = 6
     $rect = [Drawing.Rectangle]::FromLTRB(
         [int]$b.Left - $Pad, [int]$b.Top - $Pad,
         [int]$b.Right + $Pad, [int]$b.Bottom + $Pad + $ExtraBottom
+    )
+    $crop = [Drawing.Rectangle]::Intersect($screen, $rect)
+    $bitmap = [Drawing.Bitmap]::new($crop.Width, $crop.Height)
+    $graphics = [Drawing.Graphics]::FromImage($bitmap)
+    try {
+        $graphics.CopyFromScreen($crop.Location, [Drawing.Point]::Empty, $crop.Size)
+        $path = Join-Path $caseDir "$Image.png"
+        if ($Scale -gt 1) {
+            $scaled = [Drawing.Bitmap]::new($bitmap, ($crop.Width * $Scale), ($crop.Height * $Scale))
+            try { $scaled.Save($path, [Drawing.Imaging.ImageFormat]::Png) } finally { $scaled.Dispose() }
+        } else {
+            $bitmap.Save($path, [Drawing.Imaging.ImageFormat]::Png)
+        }
+    } finally {
+        $graphics.Dispose()
+        $bitmap.Dispose()
+    }
+}
+
+function Capture-FcBelowCrop([string]$Image, $Element, [int]$Scale = 2, [int]$Pad = 16, [int]$Below = 34) {
+    $b = $Element.Current.BoundingRectangle
+    if ($b.IsEmpty) { throw "Empty bounds for below-crop $Image" }
+    $screen = [System.Windows.Forms.SystemInformation]::VirtualScreen
+    $rect = [Drawing.Rectangle]::FromLTRB(
+        [int]$b.Left - $Pad, [int]$b.Bottom + 2,
+        [int]$b.Right + $Pad, [int]$b.Bottom + 2 + $Below
     )
     $crop = [Drawing.Rectangle]::Intersect($screen, $rect)
     $bitmap = [Drawing.Bitmap]::new($crop.Width, $crop.Height)
@@ -392,22 +489,22 @@ function Run-FcCase([string]$Name) {
             Trace form-controls-tour-init
 
             # Error toggle on Name.
+            # accesskit_windows 0.34.0 maps description to UIA_FullDescriptionPropertyId (30159),
+            # while HelpText carries placeholder.
             $nameEl = Wait-FcNode 'Name'
             Capture-FcCrop name-normal $nameEl 1 4 28
             Click-FcNode (Wait-FcNode 'Toggle required error' 'ControlType.Button')
-            $null = Wait-Observation 'Name error description Required' {
-                $el = Find-FcNode 'Name'
-                $el -and $el.Current.HelpText -like '*Required*'
+            $null = Wait-Observation 'Name error FullDescription Required' {
+                ([FcNativeUia]::GetFullDescription($script:yardHandle, 'Name')) -like '*Required*'
             } 6
             Start-Sleep -Milliseconds 150
             Capture-FcCrop name-error (Wait-FcNode 'Name') 1 4 28
             Invoke-FcCheck diff-images (Join-Path $caseDir 'name-normal.png') (Join-Path $caseDir 'name-error.png') 30 'Name error state'
-            Capture-FcCrop name-error-2x (Wait-FcNode 'Name') 2 4 28
+            Capture-FcBelowCrop name-error-2x (Wait-FcNode 'Name') 2 16 34
             Invoke-FcCheck ocr $tesseract (Join-Path $caseDir 'name-error-2x.png') '--present' 'Required'
             Click-FcNode (Wait-FcNode 'Toggle required error' 'ControlType.Button')
             $null = Wait-Observation 'Name error cleared' {
-                $el = Find-FcNode 'Name'
-                $el -and $el.Current.HelpText -notlike '*Required*'
+                ([FcNativeUia]::GetFullDescription($script:yardHandle, 'Name')) -notlike '*Required*'
             } 6
 
             # Password field: UIA value is bullets, copy refused.
@@ -446,7 +543,7 @@ function Run-FcCase([string]$Name) {
             if ($codeVal -cne '847291') {
                 throw "Expected Code value truncated to '847291', got '$codeVal'."
             }
-            Capture-FcCrop code-limit (Wait-FcNode 'Code') 2 4 32
+            Capture-FcBelowCrop code-limit (Wait-FcNode 'Code') 2 16 38
             Invoke-FcCheck ocr $tesseract (Join-Path $caseDir 'code-limit.png') '--present' '6/6'
 
             # Read-only and Disabled fields.

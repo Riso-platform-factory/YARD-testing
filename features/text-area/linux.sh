@@ -40,6 +40,32 @@ ta_wait_notes_ocr() {
     wait_until 8 ta_ocr_notes "$image" "$extra" "$@"
 }
 
+ta_ocr_notes_inner() {
+    local image=$1
+    shift
+    ta_atspi crop --name Notes --out "$case_dir/$image.png" --scale 200 --inset 3 --ocr-prep >/dev/null &&
+        ta_check ocr tesseract "$case_dir/$image.png" "$@"
+}
+
+ta_wait_notes_inner() {
+    local image=$1
+    shift
+    wait_until 8 ta_ocr_notes_inner "$image" "$@"
+}
+
+ta_ocr_notes_below() {
+    local image=$1 below=${2:-44}
+    shift 2
+    ta_atspi crop --name Notes --out "$case_dir/$image.png" --scale 200 --below "$below" >/dev/null &&
+        ta_check ocr tesseract "$case_dir/$image.png" "$@"
+}
+
+ta_wait_notes_below() {
+    local image=$1 below=${2:-44}
+    shift 2
+    wait_until 8 ta_ocr_notes_below "$image" "$below" "$@"
+}
+
 ta_case() {
     local info ro_info bx by bw bh cx cy
     case "$case_name" in
@@ -61,7 +87,7 @@ ta_case() {
             # Click into Notes without typing: placeholder remains visible while focused.
             ta_atspi click --name Notes >/dev/null
             sleep 0.15
-            ta_wait_notes_ocr notes-placeholder 0 --present 'Write something'
+            ta_wait_notes_inner notes-placeholder --present 'Write something'
 
             # Type real keys including newline, IME-free Unicode (café), and emoji (🚀).
             ta_type 'hello amber'
@@ -81,7 +107,8 @@ ta_case() {
             trace text-area-confirm --message confirmed
             trace text-area-tour-confirmed --message confirmed --event-field count=1
 
-            ta_wait_notes_ocr notes-typed 48 --present 'hello amber' --present 'second line' --present 'Confirmed:\s*1'
+            ta_wait_notes_inner notes-typed --present 'hello amber' --present 'second line'
+            ta_wait_notes_below notes-confirmed 44 --present 'Confirmed:\s*1'
             ta_check trace no-leaks "$case_dir/home" 'hello amber' 'second line' 'café'
             ;;
 
@@ -156,13 +183,13 @@ if not d["read_only"] and d["editable"]:
             sleep 0.15
             ta_key ctrl+v
             trace text-area-edit --field kind=paste --message edited
-            ta_wait_notes_ocr notes-pasted-ro 0 --present 'This area is read-only'
+            ta_wait_notes_inner notes-pasted-ro --present 'This area is read-only'
 
             # Load 100 KB (lines), verify top is Line 1, then scroll down with mouse wheel.
             ta_atspi click --name 'Load 100 KB (lines)' --role 'push button' >/dev/null
             trace text-area-tour-load --field sample=lines --message loading
             trace text-area-set --message set
-            ta_wait_notes_ocr notes-lines-top 0 --present 'Line 1'
+            ta_wait_notes_inner notes-lines-top --present 'Line 1'
 
             info=$(ta_atspi find --name Notes)
             bx=$("$python" -c 'import json,sys; print(json.loads(sys.argv[1])["bounds"]["x"])' "$info")
@@ -175,7 +202,7 @@ if not d["read_only"] and d["editable"]:
             sleep 0.1
             timeout 5s xdotool mousemove "$cx" "$cy" click --repeat 12 --delay 30 5
             sleep 0.25
-            ta_atspi crop --name Notes --out "$case_dir/notes-lines-scrolled.png" --scale 200 >/dev/null
+            ta_atspi crop --name Notes --out "$case_dir/notes-lines-scrolled.png" --scale 200 --inset 3 --ocr-prep >/dev/null
             ta_check diff-images "$case_dir/notes-lines-top.png" "$case_dir/notes-lines-scrolled.png" 500
             ta_check ocr tesseract "$case_dir/notes-lines-scrolled.png" --absent 'Line 1:'
 
@@ -196,7 +223,7 @@ if not d["read_only"] and d["editable"]:
             ta_atspi click --name Clear --role 'push button' >/dev/null
             trace text-area-tour-clear --message cleared
             trace text-area-set --message set --minimum 3
-            ta_wait_notes_ocr notes-cleared 0 --present 'Write something'
+            ta_wait_notes_inner notes-cleared --present 'Write something'
             ta_check trace no-leaks "$case_dir/home" 'MUTATE' 'This area is read-only'
             ;;
         *)

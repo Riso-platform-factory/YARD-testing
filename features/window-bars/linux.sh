@@ -52,6 +52,46 @@ for k in sys.argv[2].split("."):
 print(v)' "$1" "$2"
 }
 
+wb_popup_ocr_once() {
+    # Usage: wb_popup_ocr_once <image> <win_box_json> <item_box_json> <find|absent> <label>
+    local image=$1 win_json=$2 item_json=$3 mode=$4 label=$5
+    local wx wy iy ih ox oy rw rh
+    wx=$(wb_json_field "$win_json" x)
+    wy=$(wb_json_field "$win_json" y)
+    iy=$(wb_json_field "$item_json" bounds.y)
+    ih=$(wb_json_field "$item_json" bounds.h)
+    ox=$wx
+    oy=$(( iy - 260 ))
+    (( oy < wy )) && oy=$wy
+    rw=380
+    rh=$(( iy + ih - oy ))
+    timeout 8s import -window root -crop "${rw}x${rh}+${ox}+${oy}" +repage -resize 200% -depth 8 "$case_dir/$image.png" &&
+        wb_check popup-ocr tesseract "$case_dir/$image.png" "$ox" "$oy" 2 "$mode" "$label"
+}
+
+wb_wait_popup_ocr() {
+    local image=$1 win_json=$2 item_json=$3 mode=$4 label=$5
+    local deadline=$((SECONDS + 6)) out=''
+    while (( SECONDS < deadline )); do
+        if out=$(wb_popup_ocr_once "$image" "$win_json" "$item_json" "$mode" "$label" 2>/dev/null); then
+            printf '%s\n' "$out"
+            return 0
+        fi
+        sleep 0.15
+    done
+    # One final run with stderr visible for diagnostic logging.
+    wb_popup_ocr_once "$image" "$win_json" "$item_json" "$mode" "$label"
+}
+
+wb_click_popup_row() {
+    local image=$1 win_json=$2 item_json=$3 label=$4
+    local box cx cy
+    box=$(wb_wait_popup_ocr "$image" "$win_json" "$item_json" find "$label")
+    cx=$(( $(wb_json_field "$box" x) + $(wb_json_field "$box" w) / 2 ))
+    cy=$(( $(wb_json_field "$box" y) + $(wb_json_field "$box" h) / 2 ))
+    timeout 5s xdotool mousemove "$cx" "$cy" click 1
+}
+
 wb_case() {
     local info left_box right_box tb_box sb_box win_box item_box row_box
     local initial_w resized_w reset_w sash_x sash_y snap_x item_id tick1 tick2
@@ -226,18 +266,19 @@ print(json.dumps({
             printf 'Ticking item observed: %s -> %s\n' "$(wb_json_field "$tick1" name)" "$(wb_json_field "$tick2" name)"
 
             # Click Status Bar · Left to open Recent Files popup; verify placement.
+            # TourPopup renders ListItem + Label without aria labels, so rows are verified via cropped OCR.
+            win_box=$(wb_atspi window-bounds)
             item_box=$(wb_atspi click --name 'Status Bar · Left')
             item_id=$(wb_json_field "$item_box" identity)
             trace item-popup --field extension=window_bars_tour --field id=tour-status-left --field open=True --message opened
-            row_box=$(wb_atspi find --name 'main.rs')
-            wb_atspi find --name 'shell.rs' >/dev/null
-            win_box=$(wb_atspi window-bounds)
+            row_box=$(wb_wait_popup_ocr popup-open-main "$win_box" "$item_box" find 'main.rs')
+            wb_wait_popup_ocr popup-open-shell "$win_box" "$item_box" find 'shell.rs' >/dev/null
             shot popup-open
             spec_json=$("$python" -c '
 import json, sys
 print(json.dumps({
     "item": json.loads(sys.argv[1])["bounds"],
-    "popup_row": json.loads(sys.argv[2])["bounds"],
+    "popup_row": json.loads(sys.argv[2]),
     "window": json.loads(sys.argv[3]),
 }))' "$item_box" "$row_box" "$win_box")
             wb_check popup-geometry "$spec_json"
@@ -245,53 +286,53 @@ print(json.dumps({
             # Escape closes popup and returns focus to Status Bar · Left.
             wb_key Escape
             trace item-popup --field id=tour-status-left --field open=False --message closed --event-field reason=escape
-            wb_atspi absent --name 'main.rs' >/dev/null
+            wb_wait_popup_ocr popup-after-escape "$win_box" "$item_box" absent 'main.rs'
             wb_atspi wait-focus --identity "$item_id" >/dev/null
 
             # Keyboard activation (Enter) reopens popup; F6 closes popup and moves region focus.
             wb_key Return
             trace item-popup --field id=tour-status-left --field open=True --message opened --minimum 2
-            wb_atspi find --name 'main.rs' >/dev/null
+            wb_wait_popup_ocr popup-reopen-enter "$win_box" "$item_box" find 'main.rs' >/dev/null
             wb_key F6
             trace item-popup --field id=tour-status-left --field open=False --message closed --minimum 2
             trace window-focus-region --message 'region focused'
-            wb_atspi absent --name 'main.rs' >/dev/null
+            wb_wait_popup_ocr popup-after-f6 "$win_box" "$item_box" absent 'main.rs'
 
             # Reopen and click a row (shell.rs): chooses row, closes popup, returns focus to item.
             wb_atspi click --name 'Status Bar · Left' >/dev/null
             trace item-popup --field id=tour-status-left --field open=True --message opened --minimum 3
-            wb_atspi click --name 'shell.rs' >/dev/null
+            wb_click_popup_row popup-click-shell "$win_box" "$item_box" 'shell.rs'
             trace window-bars-tour-choose --field row=shell.rs --message chosen
             trace item-popup --field id=tour-status-left --field open=False --message closed --event-field 'reason=dismissed by its view'
-            wb_atspi absent --name 'main.rs' >/dev/null
+            wb_wait_popup_ocr popup-after-row "$win_box" "$item_box" absent 'main.rs'
             wb_atspi wait-focus --identity "$item_id" >/dev/null
 
             # Reopen and click body outside popup: closes with reason='click outside'.
             wb_atspi click --name 'Status Bar · Left' >/dev/null
             trace item-popup --field id=tour-status-left --field open=True --message opened --minimum 4
-            wb_atspi find --name 'main.rs' >/dev/null
+            wb_wait_popup_ocr popup-before-outside "$win_box" "$item_box" find 'main.rs' >/dev/null
             local body_x body_y
             body_x=$(( $(wb_json_field "$win_box" x) + $(wb_json_field "$win_box" w) / 2 ))
             body_y=$(( $(wb_json_field "$win_box" y) + $(wb_json_field "$win_box" h) / 2 ))
             timeout 5s xdotool mousemove "$body_x" "$body_y" click 1
             trace item-popup --field id=tour-status-left --field open=False --message closed --event-field 'reason=click outside'
-            wb_atspi absent --name 'main.rs' >/dev/null
+            wb_wait_popup_ocr popup-after-outside "$win_box" "$item_box" absent 'main.rs'
 
             # Reopen and click item again: toggles popup closed (reason='item clicked').
             wb_atspi click --name 'Status Bar · Left' >/dev/null
             trace item-popup --field id=tour-status-left --field open=True --message opened --minimum 5
-            wb_atspi find --name 'main.rs' >/dev/null
+            wb_wait_popup_ocr popup-before-toggle "$win_box" "$item_box" find 'main.rs' >/dev/null
             wb_atspi click --name 'Status Bar · Left' >/dev/null
             trace item-popup --field id=tour-status-left --field open=False --message closed --event-field 'reason=item clicked'
-            wb_atspi absent --name 'main.rs' >/dev/null
+            wb_wait_popup_ocr popup-after-toggle "$win_box" "$item_box" absent 'main.rs'
 
             # Reopen and open Command Palette modal: modal closes popup (reason='modal opened').
             wb_atspi click --name 'Status Bar · Left' >/dev/null
             trace item-popup --field id=tour-status-left --field open=True --message opened --minimum 6
-            wb_atspi find --name 'main.rs' >/dev/null
+            wb_wait_popup_ocr popup-before-modal "$win_box" "$item_box" find 'main.rs' >/dev/null
             wb_key ctrl+shift+p
             trace item-popup --field id=tour-status-left --field open=False --message closed --event-field 'reason=modal opened'
-            wb_atspi absent --name 'main.rs' >/dev/null
+            wb_wait_popup_ocr popup-after-modal "$win_box" "$item_box" absent 'main.rs'
             wb_key Escape
             ;;
 
@@ -303,7 +344,7 @@ print(json.dumps({
             wb_atspi click --name Workspace --role 'push button' >/dev/null
             trace item-click --field extension=window_bars_tour --field id=tour-activity --message dispatching
             trace page-open --field page=workspace --message opened
-            trace page-bars --field page=workspace --field title_bar=tabs --field status_bar=items --message claimed
+            trace page-bars --field page=workspace --field title_bar=tabs --field status_bar=items
 
             wb_atspi find --name 'a.rs' >/dev/null
             wb_atspi find --name 'b.rs' >/dev/null

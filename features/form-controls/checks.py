@@ -171,14 +171,18 @@ def check_diff_images(args):
 
 
 def check_ocr(args):
-    # Usage: ocr <tesseract> <png> [--absent <pattern>]... [--present <pattern>]...
+    # Usage: ocr <tesseract> <png> [--psm <mode>] [--absent <pattern>]... [--present <pattern>]...
     engine = args[0]
     image = Path(args[1])
+    psm = "6"
     present = []
     absent = []
     i = 2
     while i < len(args):
-        if args[i] == "--absent":
+        if args[i] == "--psm":
+            psm = args[i + 1]
+            i += 2
+        elif args[i] == "--absent":
             absent.append(args[i + 1])
             i += 2
         elif args[i] == "--present":
@@ -188,7 +192,7 @@ def check_ocr(args):
             present.append(args[i])
             i += 1
     output = subprocess.check_output(
-        [engine, str(image), "stdout", "--psm", "6"],
+        [engine, str(image), "stdout", "--psm", psm],
         encoding="utf-8",
         stderr=subprocess.DEVNULL,
         timeout=10,

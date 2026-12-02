@@ -96,17 +96,30 @@ def find_node(pid, name, role=None, timeout=6.0):
     raise SystemExit(f"AT-SPI node name={name!r} role={role!r} not found; seen={sorted(seen)[:40]}")
 
 
-def crop_bounds(b, out_path, scale=200, pad=4, extra_bottom=0):
-    x = max(0, b["x"] - pad)
-    y = max(0, b["y"] - pad)
-    w = b["w"] + 2 * pad
-    h = b["h"] + 2 * pad + extra_bottom
+def crop_bounds(b, out_path, scale=200, pad=4, extra_bottom=0, inset=0, below=0, ocr_prep=False):
+    if below > 0:
+        x = max(0, b["x"] - pad)
+        y = b["y"] + b["h"] + 2
+        w = b["w"] + 2 * pad
+        h = below
+    elif inset > 0:
+        x = b["x"] + inset
+        y = b["y"] + inset
+        w = max(1, b["w"] - 2 * inset)
+        h = max(1, b["h"] - 2 * inset + extra_bottom)
+    else:
+        x = max(0, b["x"] - pad)
+        y = max(0, b["y"] - pad)
+        w = b["w"] + 2 * pad
+        h = b["h"] + 2 * pad + extra_bottom
     if w <= 0 or h <= 0:
         raise SystemExit(f"Invalid bounds for crop: {b}")
     cmd = ["import", "-window", "root", "-crop", f"{w}x{h}+{x}+{y}", "+repage"]
     if scale != 100:
         cmd += ["-resize", f"{scale}%"]
-    cmd.append(str(out_path))
+    if ocr_prep:
+        cmd += ["-colorspace", "Gray", "-auto-level", "-bordercolor", "white", "-border", "20"]
+    cmd += ["-depth", "8", str(out_path)]
     subprocess.run(cmd, check=True, timeout=8)
 
 
@@ -119,6 +132,9 @@ def main():
     parser.add_argument("--out")
     parser.add_argument("--scale", type=int, default=200)
     parser.add_argument("--extra-bottom", type=int, default=0)
+    parser.add_argument("--inset", type=int, default=0)
+    parser.add_argument("--below", type=int, default=0)
+    parser.add_argument("--ocr-prep", action="store_true")
     parser.add_argument("--timeout", type=float, default=6.0)
     args = parser.parse_args()
 
@@ -153,7 +169,15 @@ def main():
         print(json.dumps(info))
     elif args.op == "crop":
         info, _ = find_node(args.pid, args.name, args.role, args.timeout)
-        crop_bounds(info["bounds"], args.out, scale=args.scale, extra_bottom=args.extra_bottom)
+        crop_bounds(
+            info["bounds"],
+            args.out,
+            scale=args.scale,
+            extra_bottom=args.extra_bottom,
+            inset=args.inset,
+            below=args.below,
+            ocr_prep=args.ocr_prep,
+        )
         print(json.dumps(info))
     elif args.op == "audit-a11y":
         info, _ = find_node(args.pid, args.name, args.role, args.timeout)

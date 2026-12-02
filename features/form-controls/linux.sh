@@ -88,12 +88,14 @@ fc_case() {
             info=$(fc_atspi find --name Locked)
             fc_assert_json "$info" 'not d["enabled"] or not d["sensitive"]'
 
+            # accesskit_atspi_common 0.19.1 maps Role::Switch -> AtspiRole::ToggleButton
+            # and Toggled::True -> State::Pressed (src/node.rs:115,364-371), not State::Checked.
             info=$(fc_atspi find --name 'Show whitespace')
-            fc_assert_json "$info" 'not d["checked"]'
+            fc_assert_json "$info" 'not d["pressed"]'
             info=$(fc_atspi find --name Notifications)
-            fc_assert_json "$info" 'd["checked"]'
+            fc_assert_json "$info" 'd["pressed"]'
             info=$(fc_atspi find --name 'Sync disabled')
-            fc_assert_json "$info" 'd["checked"] and (not d["enabled"] or not d["sensitive"])'
+            fc_assert_json "$info" 'd["pressed"] and (not d["enabled"] or not d["sensitive"])'
 
             # Click Wrap lines -> Checked -> Unchecked.
             fc_atspi click --name 'Wrap lines' >/dev/null
@@ -109,7 +111,7 @@ fc_case() {
             # Switch label click: Show whitespace toggles ONCE (Off -> On), not twice.
             fc_atspi click-right --name 'Show whitespace' >/dev/null
             trace form-control-change --field control=switch --message 'reporting form control change'
-            fc_wait_node_expr 'Show whitespace' 'd["checked"]' >/dev/null
+            fc_wait_node_expr 'Show whitespace' 'd["pressed"]' >/dev/null
 
             # Keyboard focus ring + Space/Enter on Wrap lines.
             fc_atspi click --name Notifications >/dev/null
@@ -145,7 +147,7 @@ fc_case() {
             info=$(fc_atspi find --name Locked)
             fc_assert_json "$info" 'not d["checked"]'
             info=$(fc_atspi find --name 'Sync disabled')
-            fc_assert_json "$info" 'd["checked"]'
+            fc_assert_json "$info" 'd["pressed"]'
             fc_check trace no-disabled-change "$case_dir/home"
             ;;
 
@@ -227,7 +229,7 @@ fc_case() {
             sleep 0.15
             fc_atspi crop --name Name --out "$case_dir/name-error.png" --scale 100 --pad 4 --extra-bottom 28 >/dev/null
             fc_check diff-images "$case_dir/name-normal.png" "$case_dir/name-error.png" 30 'Name error state'
-            fc_atspi crop --name Name --out "$case_dir/name-error-2x.png" --scale 200 --pad 4 --extra-bottom 28 >/dev/null
+            fc_atspi crop-below --name Name --out "$case_dir/name-error-2x.png" --scale 200 --pad 16 --below 34 >/dev/null
             fc_check ocr tesseract "$case_dir/name-error-2x.png" --present Required
             fc_atspi click --name 'Toggle required error' --role 'push button' >/dev/null
             fc_wait_node_expr Name '"Required" not in d["description"]' >/dev/null
@@ -242,7 +244,7 @@ fc_case() {
             sleep 0.2
             fc_atspi crop --name Password --out "$case_dir/password-filled.png" --scale 100 >/dev/null
             fc_check diff-images "$case_dir/password-empty.png" "$case_dir/password-filled.png" 20 'Password bullets rendered'
-            fc_atspi crop --name Password --out "$case_dir/password-filled-2x.png" --scale 200 >/dev/null
+            fc_atspi crop --name Password --out "$case_dir/password-filled-2x.png" --scale 200 --pad 0 >/dev/null
             fc_check ocr tesseract "$case_dir/password-filled-2x.png" --absent 'S3cr3t' --absent 'P4ss'
             fc_key ctrl+a
             sleep 0.08
@@ -252,7 +254,7 @@ fc_case() {
             sleep 0.1
             fc_key ctrl+v
             sleep 0.15
-            fc_atspi crop --name Name --out "$case_dir/name-after-pw-copy.png" --scale 200 >/dev/null
+            fc_atspi crop --name Name --out "$case_dir/name-after-pw-copy.png" --scale 200 --pad 0 >/dev/null
             fc_check ocr tesseract "$case_dir/name-after-pw-copy.png" --absent 'S3cr3t' --absent 'P4ss'
 
             # Code field: max_length(6) cuts 8 typed digits to 6 and logs text-field-limit.
@@ -261,8 +263,10 @@ fc_case() {
             fc_type '84729163'
             trace text-field-limit
             sleep 0.2
-            fc_atspi crop --name Code --out "$case_dir/code-limit.png" --scale 200 --pad 4 --extra-bottom 32 >/dev/null
-            fc_check ocr tesseract "$case_dir/code-limit.png" --present '6/6' --absent '84729163'
+            fc_atspi crop-below --name Code --out "$case_dir/code-counter.png" --scale 200 --pad 16 --below 38 >/dev/null
+            fc_check ocr tesseract "$case_dir/code-counter.png" --present '6/6'
+            fc_atspi crop --name Code --out "$case_dir/code-value.png" --scale 200 --pad 0 >/dev/null
+            fc_check ocr tesseract "$case_dir/code-value.png" --psm 11 --present '847291' --absent '84729163'
 
             # Read-only & Disabled fields.
             info=$(fc_atspi find --name 'Read-only')
@@ -281,7 +285,7 @@ fc_case() {
             sleep 0.1
             fc_key ctrl+v
             sleep 0.15
-            fc_atspi crop --name Name --out "$case_dir/name-pasted-ro.png" --scale 200 >/dev/null
+            fc_atspi crop --name Name --out "$case_dir/name-pasted-ro.png" --scale 200 --pad 0 >/dev/null
             fc_check ocr tesseract "$case_dir/name-pasted-ro.png" --present 'select and copy'
 
             # Privacy audit: no typed value in logs.
@@ -299,6 +303,9 @@ fc_case() {
             fc_atspi wait-value --name 'Line height' --expected 1.5 >/dev/null
 
             # Font size keys: Up, Down, PageUp, PageDown, clamp at 6 (Decrement disabled) and 72 (Increment disabled).
+            # Capture enabled stepper buttons at value=14 for visual opacity(0.4) comparison at bounds.
+            fc_atspi crop --name Decrement --near-y "$fy" --out "$case_dir/dec-enabled.png" --scale 100 --pad 0 >/dev/null
+            fc_atspi crop --name Increment --near-y "$fy" --out "$case_dir/inc-enabled.png" --scale 100 --pad 0 >/dev/null
             fc_atspi click --name 'Font size' >/dev/null
             sleep 0.1
             fc_key Up
@@ -311,16 +318,30 @@ fc_case() {
             fc_atspi wait-value --name 'Font size' --expected 14 >/dev/null
             fc_key Page_Down
             fc_atspi wait-value --name 'Font size' --expected 6 >/dev/null
+            sleep 0.15
             dec_info=$(fc_atspi find --name Decrement --near-y "$fy")
-            fc_assert_json "$dec_info" 'not d["enabled"] or not d["sensitive"]'
+            printf 'Known limit (accesskit_atspi_common 0.19.1): Role::Button is omitted from accesskit_consumer::Node::is_read_only_supported() (src/node.rs:844-862), so AT-SPI always sets Enabled|Sensitive on disabled push buttons (accesskit_atspi_common/src/node.rs:373-377) even though YARD calls node.set_disabled() (crates/yard_ui/src/dev/number_field.rs:387); Decrement AT-SPI=%s; verifying via visual opacity diff and click refusal.\n' "$dec_info"
+            fc_atspi crop --name Decrement --near-y "$fy" --out "$case_dir/dec-disabled.png" --scale 100 --pad 0 >/dev/null
+            fc_check diff-images "$case_dir/dec-enabled.png" "$case_dir/dec-disabled.png" 10 'Decrement disabled opacity at min=6'
+            fc_atspi click --name Decrement --near-y "$fy" >/dev/null
+            sleep 0.15
+            fc_atspi wait-value --name 'Font size' --expected 6 >/dev/null
 
+            fc_atspi click --name 'Font size' >/dev/null
+            sleep 0.08
             for step in 1 2 3 4 5 6 7; do
                 fc_key Page_Up
                 sleep 0.06
             done
             fc_atspi wait-value --name 'Font size' --expected 72 >/dev/null
+            sleep 0.15
             inc_info=$(fc_atspi find --name Increment --near-y "$fy")
-            fc_assert_json "$inc_info" 'not d["enabled"] or not d["sensitive"]'
+            printf 'Increment at max=72 AT-SPI=%s (same accesskit_atspi_common 0.19.1 Role::Button limit); verifying via visual opacity diff and click refusal.\n' "$inc_info"
+            fc_atspi crop --name Increment --near-y "$fy" --out "$case_dir/inc-disabled.png" --scale 100 --pad 0 >/dev/null
+            fc_check diff-images "$case_dir/inc-enabled.png" "$case_dir/inc-disabled.png" 10 'Increment disabled opacity at max=72'
+            fc_atspi click --name Increment --near-y "$fy" >/dev/null
+            sleep 0.15
+            fc_atspi wait-value --name 'Font size' --expected 72 >/dev/null
 
             # Wheel over Font size must NOT change its value.
             info=$(fc_atspi find --name 'Font size')
@@ -367,8 +388,8 @@ fc_case() {
             fc_atspi wait-value --name 'Line height' --expected 1.0 >/dev/null
             fc_key Up Up Up
             fc_atspi wait-value --name 'Line height' --expected 1.3 >/dev/null
-            fc_atspi crop --name 'Line height' --out "$case_dir/line-height-13.png" --scale 200 >/dev/null
-            fc_check ocr tesseract "$case_dir/line-height-13.png" --present '1\.3' --absent '1\.3000'
+            fc_atspi crop --name 'Line height' --out "$case_dir/line-height-13.png" --scale 200 --pad 0 >/dev/null
+            fc_check ocr tesseract "$case_dir/line-height-13.png" --psm 11 --present '1\.3' --absent '1\.3000'
 
             fc_check trace number-commits "$case_dir/home"
             fc_check trace no-leaks "$case_dir/home" 'qzNotNum' '7,89'
