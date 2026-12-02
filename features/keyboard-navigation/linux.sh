@@ -18,7 +18,7 @@ kbnav_json() {
 }
 
 kbnav_bounds_size() {
-    "$python" -c 'import json, sys; b = json.loads(sys.argv[1])["bounds"]; print(f"{b[\"w\"]}x{b[\"h\"]}")' "$1"
+    "$python" -c 'import json, sys; b = json.loads(sys.argv[1])["bounds"]; print("{}x{}".format(b["w"], b["h"]))' "$1"
 }
 
 kbnav_start() {

@@ -30,7 +30,13 @@ public static class ThemesClientCapture {
 
 function Invoke-ThemesCheck {
     $ErrorActionPreference = 'Continue'
-    $output = & python $themesChecks @args 2>&1
+    if ($args.Count -ge 3 -and $args[0] -eq 'write-settings') {
+        $output = $args[2] | & python $themesChecks $args[0] $args[1] '-' 2>&1
+    } elseif ($args.Count -ge 4 -and $args[0] -eq 'write-theme') {
+        $output = $args[3] | & python $themesChecks $args[0] $args[1] $args[2] '-' 2>&1
+    } else {
+        $output = & python $themesChecks @args 2>&1
+    }
     if ($LASTEXITCODE -ne 0) { throw ($output -join ' ') }
     Driver-Log ($output -join ' ')
 }

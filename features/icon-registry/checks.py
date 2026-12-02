@@ -15,6 +15,7 @@ def read_png(path):
         raise SystemExit(f"{path}: not a PNG image")
     pos = 8
     width = height = bit_depth = color_type = None
+    plte = None
     idat = bytearray()
     while pos < len(data):
         length = struct.unpack(">I", data[pos:pos + 4])[0]
@@ -23,17 +24,27 @@ def read_png(path):
         pos += 12 + length
         if kind == b"IHDR":
             width, height, bit_depth, color_type, _, _, interlace = struct.unpack(">IIBBBBB", chunk)
-            if bit_depth != 8 or interlace != 0:
-                raise SystemExit(f"{path}: unsupported PNG bit_depth={bit_depth} interlace={interlace}")
+            if interlace != 0:
+                raise SystemExit(f"{path}: unsupported PNG interlace={interlace}")
+            if color_type == 3:
+                if bit_depth not in (1, 2, 4, 8):
+                    raise SystemExit(f"{path}: unsupported indexed PNG bit_depth={bit_depth}")
+            elif bit_depth != 8:
+                raise SystemExit(f"{path}: unsupported PNG bit_depth={bit_depth}")
+        elif kind == b"PLTE":
+            plte = [chunk[i:i + 3] for i in range(0, len(chunk), 3)]
         elif kind == b"IDAT":
             idat.extend(chunk)
         elif kind == b"IEND":
             break
-    channels = {0: 1, 2: 3, 4: 2, 6: 4}.get(color_type)
-    if channels is None:
+    samples_per_pixel = {0: 1, 2: 3, 3: 1, 4: 2, 6: 4}.get(color_type)
+    if samples_per_pixel is None:
         raise SystemExit(f"{path}: unsupported PNG color_type={color_type}")
+    if color_type == 3 and not plte:
+        raise SystemExit(f"{path}: indexed PNG missing PLTE chunk")
     raw = zlib.decompress(bytes(idat))
-    stride = width * channels
+    stride = (width * samples_per_pixel * bit_depth + 7) // 8
+    bpp = max(1, (samples_per_pixel * bit_depth + 7) // 8)
     rows = []
     prev = bytearray(stride)
     idx = 0
@@ -43,29 +54,39 @@ def read_png(path):
         row = bytearray(raw[idx:idx + stride])
         idx += stride
         if filt == 1:
-            for i in range(channels, stride):
-                row[i] = (row[i] + row[i - channels]) & 0xFF
+            for i in range(bpp, stride):
+                row[i] = (row[i] + row[i - bpp]) & 0xFF
         elif filt == 2:
             for i in range(stride):
                 row[i] = (row[i] + prev[i]) & 0xFF
         elif filt == 3:
             for i in range(stride):
-                left = row[i - channels] if i >= channels else 0
+                left = row[i - bpp] if i >= bpp else 0
                 row[i] = (row[i] + ((left + prev[i]) >> 1)) & 0xFF
         elif filt == 4:
             for i in range(stride):
-                a = row[i - channels] if i >= channels else 0
+                a = row[i - bpp] if i >= bpp else 0
                 b = prev[i]
-                c = prev[i - channels] if i >= channels else 0
+                c = prev[i - bpp] if i >= bpp else 0
                 p = a + b - c
                 pa, pb, pc = abs(p - a), abs(p - b), abs(p - c)
                 pr = a if (pa <= pb and pa <= pc) else (b if pb <= pc else c)
                 row[i] = (row[i] + pr) & 0xFF
         elif filt != 0:
             raise SystemExit(f"{path}: unsupported PNG filter {filt}")
-        rows.append(row)
         prev = row
-    return width, height, channels, rows
+        if color_type == 3:
+            rgb = bytearray(width * 3)
+            mask = (1 << bit_depth) - 1
+            ppb = 8 // bit_depth
+            for x in range(width):
+                ci = (row[x // ppb] >> (8 - bit_depth * (1 + (x % ppb)))) & mask
+                rgb[x * 3:x * 3 + 3] = plte[ci]
+            rows.append(rgb)
+        else:
+            rows.append(row)
+    out_channels = 3 if color_type == 3 else samples_per_pixel
+    return width, height, out_channels, rows
 
 
 def pixel_rgb(rows, channels, x, y):
@@ -123,18 +144,24 @@ ROW_TINTS = {
 }
 
 COL_ICONS = [
-    ("icons_tour.beacon", 16),
-    ("icons_tour.orbit", 44),
-    ("yard.plus", 72),
-    ("yard.close", 100),
+    "icons_tour.beacon",
+    "icons_tour.orbit",
+    "yard.plus",
+    "yard.close",
 ]
 
 
-def find_icon_bands(width, height, channels, rows, ox, oy, bg, scale):
-    x0 = ox + int(round(14 * scale))
-    x1 = min(width, ox + int(round(122 * scale)))
-    y0 = oy + int(round(12 * scale))
-    y1 = min(height, oy + int(round(260 * scale)))
+def load_json_arg(arg):
+    text = sys.stdin.read() if arg == "-" else arg
+    return json.loads(text.lstrip("\ufeff"))
+
+
+def find_icon_grid(width, height, channels, rows, ox, oy, bg, scale):
+    x0 = ox + int(round(12 * scale))
+    x1 = min(width, ox + int(round(150 * scale)))
+    # Skip past the ~32px custom titlebar so the "yard" window title is never counted as a row.
+    y0 = oy + int(round(36 * scale))
+    y1 = min(height, oy + int(round(300 * scale)))
     bands = []
     start = None
     for y in range(y0, y1):
@@ -147,18 +174,39 @@ def find_icon_bands(width, height, channels, rows, ox, oy, bg, scale):
             start = None
     if start is not None and y1 - start >= max(6, int(round(8 * scale))):
         bands.append((start, y1))
-    # Band 0 is the "Product icons" heading; bands 1..4 are the four tinted icon rows.
-    if len(bands) < 5:
-        raise SystemExit(f"Expected heading + 4 icon rows, found only {len(bands)} bands: {bands}")
-    return bands[1:5]
+
+    gap = max(2, int(round(3 * scale)))
+    for i in range(len(bands) - 3):
+        group = bands[i:i + 4]
+        cols_per_row = []
+        ok = True
+        for top, bot in group:
+            xs = [
+                x for x in range(x0, x1)
+                if any(rgb_dist(pixel_rgb(rows, channels, x, y), bg) > 18 for y in range(top, bot))
+            ]
+            runs = []
+            for x in xs:
+                if not runs or x > runs[-1][1] + gap:
+                    runs.append([x, x])
+                else:
+                    runs[-1][1] = x
+            if len(runs) != len(COL_ICONS):
+                ok = False
+                break
+            cols_per_row.append(runs)
+        if ok:
+            return group, cols_per_row
+    raise SystemExit(f"Expected 4x4 icon grid below titlebar, could not match in bands: {bands}")
 
 
-def cell_rect(ox, band, col_x, scale, width, height):
+def cell_rect(band, x_run, scale, width, height):
     top, bottom = band
     cy = (top + bottom) // 2
+    cx = (x_run[0] + x_run[1]) // 2
     half = max(8, int(round(9 * scale)))
-    x0 = max(0, ox + int(round((col_x - 1) * scale)))
-    x1 = min(width, ox + int(round((col_x + 17) * scale)))
+    x0 = max(0, cx - half)
+    x1 = min(width, cx + half)
     y0 = max(0, cy - half)
     y1 = min(height, cy + half)
     return x0, y0, x1, y1
@@ -184,15 +232,15 @@ def cell_foreground(rows, channels, rect, bg):
 def verify_tints(png_path, is_linux, scale, mode, tol=30):
     width, height, channels, rows = read_png(png_path)
     ox, oy, bg = detect_origin(width, height, channels, rows, is_linux)
-    bands = find_icon_bands(width, height, channels, rows, ox, oy, bg, scale)
+    bands, cols_per_row = find_icon_grid(width, height, channels, rows, ox, oy, bg, scale)
     tints = ROW_TINTS[mode]
     cells = {}
     evidence = []
     failures = []
-    for row_idx, ((tint_name, expected_hex), band) in enumerate(zip(tints, bands)):
+    for row_idx, ((tint_name, expected_hex), band, row_cols) in enumerate(zip(tints, bands, cols_per_row)):
         target = parse_hex(expected_hex)
-        for icon_name, col_x in COL_ICONS:
-            rect = cell_rect(ox, band, col_x, scale, width, height)
+        for icon_name, x_run in zip(COL_ICONS, row_cols):
+            rect = cell_rect(band, x_run, scale, width, height)
             mask, best = cell_foreground(rows, channels, rect, bg)
             name = f"row{row_idx}-{tint_name}/{icon_name}"
             cells[name] = (rect, mask, best)
@@ -331,7 +379,7 @@ def check_logs(args):
 def main():
     cmd = sys.argv[1]
     if cmd == "write-settings":
-        home, payload = Path(sys.argv[2]), json.loads(sys.argv[3])
+        home, payload = Path(sys.argv[2]), load_json_arg(sys.argv[3])
         cfg = home / "config"
         cfg.mkdir(parents=True, exist_ok=True)
         path = cfg / "settings.json"

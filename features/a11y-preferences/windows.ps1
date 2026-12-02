@@ -67,7 +67,11 @@ public static class A11yPrefsNative {
 
 function Invoke-A11yPrefsCheck {
     $ErrorActionPreference = 'Continue'
-    $output = & python $a11yPrefsChecks @args 2>&1
+    if ($args.Count -ge 3 -and $args[0] -in @('write-settings', 'check-settings')) {
+        $output = $args[2] | & python $a11yPrefsChecks $args[0] $args[1] '-' 2>&1
+    } else {
+        $output = & python $a11yPrefsChecks @args 2>&1
+    }
     if ($LASTEXITCODE -ne 0) { throw ($output -join ' ') }
     Driver-Log ($output -join ' ')
 }
@@ -160,7 +164,7 @@ function Run-A11yPrefsCase([string]$Name) {
             Wait-A11yPanelColor one-dark '#2f343e'
 
             Invoke-A11yPrefsCheck write-settings $homePath $sHcDark
-            Trace a11y-apply --field high_contrast=true
+            Trace a11y-apply --field high_contrast=True
             Trace color-snapshot --field 'theme=Dark High Contrast'
             Wait-A11yPanelOcr hc-dark @('theme\W+dark high contrast', 'high contrast\W+on')
             Wait-A11yPanelColor hc-dark '#000000'
@@ -173,7 +177,7 @@ function Run-A11yPrefsCase([string]$Name) {
             Invoke-A11yPrefsCheck check-settings $homePath $sHcLight
 
             Invoke-A11yPrefsCheck write-settings $homePath $sDark
-            Trace a11y-apply --field high_contrast=false --minimum 2
+            Trace a11y-apply --field high_contrast=False --minimum 2
             Trace color-snapshot --field 'theme=One Dark' --minimum 2
             Wait-A11yPanelOcr restored @('theme\W+one dark', 'high contrast\W+off')
             Wait-A11yPanelColor restored '#2f343e'
@@ -197,13 +201,13 @@ function Run-A11yPrefsCase([string]$Name) {
                 Wait-A11yPanelColor sys-off '#2f343e'
 
                 [void][A11yPrefsNative]::TrySetHighContrast($true)
-                Trace a11y-apply --field high_contrast=true
+                Trace a11y-apply --field high_contrast=True
                 Trace color-snapshot --field 'theme=Dark High Contrast'
                 Wait-A11yPanelOcr sys-on @('theme\W+dark high contrast', 'high contrast\W+on')
                 Wait-A11yPanelColor sys-on '#000000'
 
                 [void][A11yPrefsNative]::TrySetHighContrast($false)
-                Trace a11y-apply --field high_contrast=false --minimum 2
+                Trace a11y-apply --field high_contrast=False --minimum 2
                 Trace color-snapshot --field 'theme=One Dark' --minimum 2
                 Wait-A11yPanelOcr sys-restored @('theme\W+one dark', 'high contrast\W+off')
                 Wait-A11yPanelColor sys-restored '#2f343e'
@@ -216,7 +220,7 @@ function Run-A11yPrefsCase([string]$Name) {
             $sOff = '{"theme":{"mode":"dark"},"accessibility":{"reduce_motion":"off"}}'
             Invoke-A11yPrefsCheck write-settings $homePath $sOn
             Start-Yard $feature.tour on
-            Trace a11y-apply --field high_contrast=false --field reduce_motion=true --field text_scale=1.0
+            Trace a11y-apply --field high_contrast=False --field reduce_motion=True --field text_scale=1.0
             Wait-A11yPanelOcr rm-on @('reduced motion\W+on')
 
             Focus-Window $script:yardHandle
@@ -243,7 +247,7 @@ function Run-A11yPrefsCase([string]$Name) {
             Capture toast-rm-on $script:yardWindow
 
             Invoke-A11yPrefsCheck write-settings $homePath $sOff
-            Trace a11y-apply --field reduce_motion=false
+            Trace a11y-apply --field reduce_motion=False
             Wait-A11yPanelOcr rm-off @('reduced motion\W+off')
             Focus-Window $script:yardHandle
             Click-Element $inputEl

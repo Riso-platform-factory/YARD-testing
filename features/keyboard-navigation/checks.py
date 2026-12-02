@@ -13,6 +13,7 @@ def read_png(path):
         raise SystemExit(f"{path}: not a PNG image")
     pos = 8
     width = height = bit_depth = color_type = None
+    plte = None
     idat = bytearray()
     while pos < len(data):
         length = struct.unpack(">I", data[pos:pos + 4])[0]
@@ -21,17 +22,27 @@ def read_png(path):
         pos += 12 + length
         if kind == b"IHDR":
             width, height, bit_depth, color_type, _, _, interlace = struct.unpack(">IIBBBBB", chunk)
-            if bit_depth != 8 or interlace != 0:
-                raise SystemExit(f"{path}: unsupported PNG bit_depth={bit_depth} interlace={interlace}")
+            if interlace != 0:
+                raise SystemExit(f"{path}: unsupported PNG interlace={interlace}")
+            if color_type == 3:
+                if bit_depth not in (1, 2, 4, 8):
+                    raise SystemExit(f"{path}: unsupported indexed PNG bit_depth={bit_depth}")
+            elif bit_depth != 8:
+                raise SystemExit(f"{path}: unsupported PNG bit_depth={bit_depth}")
+        elif kind == b"PLTE":
+            plte = [chunk[i:i + 3] for i in range(0, len(chunk), 3)]
         elif kind == b"IDAT":
             idat.extend(chunk)
         elif kind == b"IEND":
             break
-    channels = {0: 1, 2: 3, 4: 2, 6: 4}.get(color_type)
-    if channels is None:
+    samples_per_pixel = {0: 1, 2: 3, 3: 1, 4: 2, 6: 4}.get(color_type)
+    if samples_per_pixel is None:
         raise SystemExit(f"{path}: unsupported PNG color_type={color_type}")
+    if color_type == 3 and not plte:
+        raise SystemExit(f"{path}: indexed PNG missing PLTE chunk")
     raw = zlib.decompress(bytes(idat))
-    stride = width * channels
+    stride = (width * samples_per_pixel * bit_depth + 7) // 8
+    bpp = max(1, (samples_per_pixel * bit_depth + 7) // 8)
     rows = []
     prev = bytearray(stride)
     idx = 0
@@ -41,29 +52,39 @@ def read_png(path):
         row = bytearray(raw[idx:idx + stride])
         idx += stride
         if filt == 1:
-            for i in range(channels, stride):
-                row[i] = (row[i] + row[i - channels]) & 0xFF
+            for i in range(bpp, stride):
+                row[i] = (row[i] + row[i - bpp]) & 0xFF
         elif filt == 2:
             for i in range(stride):
                 row[i] = (row[i] + prev[i]) & 0xFF
         elif filt == 3:
             for i in range(stride):
-                left = row[i - channels] if i >= channels else 0
+                left = row[i - bpp] if i >= bpp else 0
                 row[i] = (row[i] + ((left + prev[i]) >> 1)) & 0xFF
         elif filt == 4:
             for i in range(stride):
-                a = row[i - channels] if i >= channels else 0
+                a = row[i - bpp] if i >= bpp else 0
                 b = prev[i]
-                c = prev[i - channels] if i >= channels else 0
+                c = prev[i - bpp] if i >= bpp else 0
                 p = a + b - c
                 pa, pb, pc = abs(p - a), abs(p - b), abs(p - c)
                 pr = a if (pa <= pb and pa <= pc) else (b if pb <= pc else c)
                 row[i] = (row[i] + pr) & 0xFF
         elif filt != 0:
             raise SystemExit(f"{path}: unsupported PNG filter {filt}")
-        rows.append(row)
         prev = row
-    return width, height, channels, rows
+        if color_type == 3:
+            rgb = bytearray(width * 3)
+            mask = (1 << bit_depth) - 1
+            ppb = 8 // bit_depth
+            for x in range(width):
+                ci = (row[x // ppb] >> (8 - bit_depth * (1 + (x % ppb)))) & mask
+                rgb[x * 3:x * 3 + 3] = plte[ci]
+            rows.append(rgb)
+        else:
+            rows.append(row)
+    out_channels = 3 if color_type == 3 else samples_per_pixel
+    return width, height, out_channels, rows
 
 
 def pixel_rgb(rows, channels, x, y):
@@ -85,14 +106,25 @@ def close_rgb(actual, expected, tolerance):
 
 
 def check_ring(args):
-    # Usage: ring <png> <label> <present|absent> [hex=#47679e] [tolerance=22]
+    # Usage: ring <png> <label> <present|absent> [hex] [tolerance=22]
     path = Path(args[0])
     label = args[1]
     expect = args[2]
-    expected_hex = args[3] if len(args) > 3 else "#47679e"
+    width, height, channels, rows = read_png(path)
+    if len(args) > 3:
+        expected_hex = args[3]
+    else:
+        # Infer One Light (#7d82e8) vs One Dark (#47679e) border.focused from background luminance.
+        corners = [
+            pixel_rgb(rows, channels, 0, 0),
+            pixel_rgb(rows, channels, width - 1, 0),
+            pixel_rgb(rows, channels, 0, height - 1),
+            pixel_rgb(rows, channels, width - 1, height - 1),
+        ]
+        avg_luma = sum(r + g + b for r, g, b in corners) / (3 * len(corners))
+        expected_hex = "#7d82e8" if avg_luma > 128 else "#47679e"
     tolerance = int(args[4]) if len(args) > 4 else 22
     target = parse_hex(expected_hex)
-    width, height, channels, rows = read_png(path)
 
     # Focus rings sit along the perimeter of the cropped control image.
     matched = []

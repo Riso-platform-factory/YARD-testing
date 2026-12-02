@@ -30,7 +30,11 @@ public static class IconsClientCapture {
 
 function Invoke-IconsCheck {
     $ErrorActionPreference = 'Continue'
-    $output = & python $iconsChecks @args 2>&1
+    if ($args.Count -ge 3 -and $args[0] -eq 'write-settings') {
+        $output = $args[2] | & python $iconsChecks $args[0] $args[1] '-' 2>&1
+    } else {
+        $output = & python $iconsChecks @args 2>&1
+    }
     if ($LASTEXITCODE -ne 0) { throw ($output -join ' ') }
     Driver-Log ($output -join ' ')
 }

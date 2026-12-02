@@ -30,7 +30,11 @@ public static class ColorsClientCapture {
 
 function Invoke-ColorsCheck {
     $ErrorActionPreference = 'Continue'
-    $output = & python $colorsChecks @args 2>&1
+    if ($args.Count -ge 3 -and $args[0] -eq 'write-settings') {
+        $output = $args[2] | & python $colorsChecks $args[0] $args[1] '-' 2>&1
+    } else {
+        $output = & python $colorsChecks @args 2>&1
+    }
     if ($LASTEXITCODE -ne 0) { throw ($output -join ' ') }
     Driver-Log ($output -join ' ')
 }

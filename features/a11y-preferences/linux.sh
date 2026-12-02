@@ -94,7 +94,7 @@ a11y_prefs_case() {
             wait_until 6 a11y_prefs_wait_color one-dark '#2f343e'
 
             a11y_prefs_check write-settings "$home" "$s_hc_dark"
-            trace a11y-apply --field high_contrast=true
+            trace a11y-apply --field high_contrast=True
             trace color-snapshot --field 'theme=Dark High Contrast'
             a11y_prefs_wait_panel hc-dark 'theme\W+dark high contrast' 'high contrast\W+on'
             wait_until 6 a11y_prefs_wait_color hc-dark '#000000'
@@ -107,7 +107,7 @@ a11y_prefs_case() {
             a11y_prefs_check check-settings "$home" "$s_hc_light"
 
             a11y_prefs_check write-settings "$home" "$s_dark"
-            trace a11y-apply --field high_contrast=false --minimum 2
+            trace a11y-apply --field high_contrast=False --minimum 2
             trace color-snapshot --field 'theme=One Dark' --minimum 2
             a11y_prefs_wait_panel restored 'theme\W+one dark' 'high contrast\W+off'
             wait_until 6 a11y_prefs_wait_color restored '#2f343e'
@@ -117,16 +117,19 @@ a11y_prefs_case() {
                 printf 'gsettings is unavailable on this runner to toggle system high contrast.\n' >&2
                 return 77
             fi
-            local orig probe_before probe_after
-            orig=$(gsettings get org.gnome.desktop.a11y.interface high-contrast 2>/dev/null || true)
-            if [[ -z $orig ]]; then
+            local probe_before probe_after
+            a11y_orig_hc=$(gsettings get org.gnome.desktop.a11y.interface high-contrast 2>/dev/null || true)
+            if [[ -z $a11y_orig_hc ]]; then
                 printf 'gsettings schema org.gnome.desktop.a11y.interface high-contrast is unavailable on this runner.\n' >&2
                 return 77
             fi
-            restore_hc() {
-                gsettings set org.gnome.desktop.a11y.interface high-contrast "$orig" >/dev/null 2>&1 || true
+            restore_hc_cleanup() {
+                cleanup_case
+                if [[ -n ${a11y_orig_hc:-} ]]; then
+                    gsettings set org.gnome.desktop.a11y.interface high-contrast "$a11y_orig_hc" >/dev/null 2>&1 || true
+                fi
             }
-            trap 'restore_hc; cleanup_case' EXIT
+            trap restore_hc_cleanup EXIT
             gsettings set org.gnome.desktop.a11y.interface high-contrast false
             sleep 0.3
             probe_before=$(a11y_prefs_portal_contrast)
@@ -150,13 +153,13 @@ a11y_prefs_case() {
             wait_until 6 a11y_prefs_wait_color sys-off '#2f343e'
 
             gsettings set org.gnome.desktop.a11y.interface high-contrast true
-            trace a11y-apply --field high_contrast=true
+            trace a11y-apply --field high_contrast=True
             trace color-snapshot --field 'theme=Dark High Contrast'
             a11y_prefs_wait_panel sys-on 'theme\W+dark high contrast' 'high contrast\W+on'
             wait_until 6 a11y_prefs_wait_color sys-on '#000000'
 
             gsettings set org.gnome.desktop.a11y.interface high-contrast false
-            trace a11y-apply --field high_contrast=false --minimum 2
+            trace a11y-apply --field high_contrast=False --minimum 2
             trace color-snapshot --field 'theme=One Dark' --minimum 2
             a11y_prefs_wait_panel sys-restored 'theme\W+one dark' 'high contrast\W+off'
             wait_until 6 a11y_prefs_wait_color sys-restored '#2f343e'
@@ -167,7 +170,7 @@ a11y_prefs_case() {
             a11y_prefs_check write-settings "$home" "$s_on"
             export "$tour_variable=on"
             start_app
-            trace a11y-apply --field high_contrast=false --field reduce_motion=true --field text_scale=1.0
+            trace a11y-apply --field high_contrast=False --field reduce_motion=True --field text_scale=1.0
             a11y_prefs_wait_panel rm-on 'reduced motion\W+on'
 
             # Tab into the TextInput and confirm the caret stays steady across 1.1 seconds.
@@ -191,7 +194,7 @@ a11y_prefs_case() {
 
             # Turn reduce_motion off and verify the caret blinks again.
             a11y_prefs_check write-settings "$home" "$s_off"
-            trace a11y-apply --field reduce_motion=false
+            trace a11y-apply --field reduce_motion=False
             a11y_prefs_wait_panel rm-off 'reduced motion\W+off'
             local cx cy
             read -r cx cy < <("$python" -c 'import re, sys; w, h, x, y = map(int, re.findall(r"\d+", sys.argv[1])); print(x + w // 2, y + h // 2)' "$crop")

@@ -78,7 +78,7 @@ public static class KbLayoutInput {
 }
 
 # Hardware AT Set 1 scan codes: Left Ctrl=0x1D, Left Shift=0x2A, US '['=0x1A, US '`'=0x29, US 'Z'=0x2C, US 'Y'/DE 'Z'=0x15.
-function Send-LayoutScan([ushort[]]$Mods, [ushort]$Scan) {
+function Send-LayoutScan([UInt16[]]$Mods, [UInt16]$Scan) {
     Focus-Window $script:yardHandle
     [KbLayoutInput]::SendScanChord($Mods, $Scan)
     [System.Windows.Forms.Application]::DoEvents()
@@ -93,7 +93,7 @@ function Invoke-KbLayoutCheck {
 
 function Read-KbLayoutCard([string]$Image, [string[]]$Expected) {
     $scale = [DesktopInput]::GetDpiForWindow($script:yardHandle) / 96.0
-    $region = [Drawing.Rectangle]::new(0, 0, [int](520 * $scale), [int](260 * $scale))
+    $region = [Drawing.Rectangle]::new(0, 0, [int](520 * $scale), [int](300 * $scale))
     Read-Card $Image $Expected -Phrase -Region $region
 }
 
@@ -111,11 +111,11 @@ function Run-KbLayoutCase([string]$Name) {
             Trace keyboard-layout --message 'current layout'
             Read-KbLayoutCard startup @('Keyboard layout', 'Layout id', 'Bindings')
 
-            Send-LayoutScan @([ushort]0x1D) ([ushort]0x1A)
+            Send-LayoutScan @([UInt16]0x1D) ([UInt16]0x1A)
             Trace keyboard-layout-tour-action --field 'action=keyboard_layout_tour::Bracket' --message fired
-            Send-LayoutScan @([ushort]0x1D, [ushort]0x2A) ([ushort]0x2C)
+            Send-LayoutScan @([UInt16]0x1D, [UInt16]0x2A) ([UInt16]0x2C)
             Trace keyboard-layout-tour-action --field 'action=keyboard_layout_tour::ShiftZ' --message fired
-            Send-LayoutScan @([ushort]0x1D) ([ushort]0x29)
+            Send-LayoutScan @([UInt16]0x1D) ([UInt16]0x29)
             Trace keyboard-layout-tour-action --field 'action=keyboard_layout_tour::Backtick' --message fired
             Read-KbLayoutCard after-us @('Backtick')
         }
@@ -141,11 +141,11 @@ function Run-KbLayoutCase([string]$Name) {
                 Capture switched-de $script:yardWindow
 
                 # Punctuation maps to US physical positions; Ctrl+Shift+Z follows German Z (scan 0x15).
-                Send-LayoutScan @([ushort]0x1D) ([ushort]0x1A)
+                Send-LayoutScan @([UInt16]0x1D) ([UInt16]0x1A)
                 Trace keyboard-layout-tour-action --field 'action=keyboard_layout_tour::Bracket' --message fired
-                Send-LayoutScan @([ushort]0x1D) ([ushort]0x29)
+                Send-LayoutScan @([UInt16]0x1D) ([UInt16]0x29)
                 Trace keyboard-layout-tour-action --field 'action=keyboard_layout_tour::Backtick' --message fired
-                Send-LayoutScan @([ushort]0x1D, [ushort]0x2A) ([ushort]0x15)
+                Send-LayoutScan @([UInt16]0x1D, [UInt16]0x2A) ([UInt16]0x15)
                 Trace keyboard-layout-tour-action --field 'action=keyboard_layout_tour::ShiftZ' --message fired
 
                 # Selecting the same layout again must not trigger another rebuild.
@@ -159,7 +159,7 @@ function Run-KbLayoutCase([string]$Name) {
                 Trace keyboard-layout-change --message 'bindings rebuilt' --minimum 2
                 Trace keyboard-layout-tour-layout --message shown --minimum 2
                 Invoke-KbLayoutCheck change-count $homePath 2
-                Send-LayoutScan @([ushort]0x1D) ([ushort]0x1A)
+                Send-LayoutScan @([UInt16]0x1D) ([UInt16]0x1A)
                 Trace keyboard-layout-tour-action --field 'action=keyboard_layout_tour::Bracket' --message fired --minimum 2
                 Capture restored-us $script:yardWindow
             } finally {

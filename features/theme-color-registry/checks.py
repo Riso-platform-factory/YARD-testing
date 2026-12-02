@@ -15,6 +15,7 @@ def read_png(path):
         raise SystemExit(f"{path}: not a PNG image")
     pos = 8
     width = height = bit_depth = color_type = None
+    plte = None
     idat = bytearray()
     while pos < len(data):
         length = struct.unpack(">I", data[pos:pos + 4])[0]
@@ -23,17 +24,27 @@ def read_png(path):
         pos += 12 + length
         if kind == b"IHDR":
             width, height, bit_depth, color_type, _, _, interlace = struct.unpack(">IIBBBBB", chunk)
-            if bit_depth != 8 or interlace != 0:
-                raise SystemExit(f"{path}: unsupported PNG bit_depth={bit_depth} interlace={interlace}")
+            if interlace != 0:
+                raise SystemExit(f"{path}: unsupported PNG interlace={interlace}")
+            if color_type == 3:
+                if bit_depth not in (1, 2, 4, 8):
+                    raise SystemExit(f"{path}: unsupported indexed PNG bit_depth={bit_depth}")
+            elif bit_depth != 8:
+                raise SystemExit(f"{path}: unsupported PNG bit_depth={bit_depth}")
+        elif kind == b"PLTE":
+            plte = [chunk[i:i + 3] for i in range(0, len(chunk), 3)]
         elif kind == b"IDAT":
             idat.extend(chunk)
         elif kind == b"IEND":
             break
-    channels = {0: 1, 2: 3, 4: 2, 6: 4}.get(color_type)
-    if channels is None:
+    samples_per_pixel = {0: 1, 2: 3, 3: 1, 4: 2, 6: 4}.get(color_type)
+    if samples_per_pixel is None:
         raise SystemExit(f"{path}: unsupported PNG color_type={color_type}")
+    if color_type == 3 and not plte:
+        raise SystemExit(f"{path}: indexed PNG missing PLTE chunk")
     raw = zlib.decompress(bytes(idat))
-    stride = width * channels
+    stride = (width * samples_per_pixel * bit_depth + 7) // 8
+    bpp = max(1, (samples_per_pixel * bit_depth + 7) // 8)
     rows = []
     prev = bytearray(stride)
     idx = 0
@@ -43,29 +54,39 @@ def read_png(path):
         row = bytearray(raw[idx:idx + stride])
         idx += stride
         if filt == 1:
-            for i in range(channels, stride):
-                row[i] = (row[i] + row[i - channels]) & 0xFF
+            for i in range(bpp, stride):
+                row[i] = (row[i] + row[i - bpp]) & 0xFF
         elif filt == 2:
             for i in range(stride):
                 row[i] = (row[i] + prev[i]) & 0xFF
         elif filt == 3:
             for i in range(stride):
-                left = row[i - channels] if i >= channels else 0
+                left = row[i - bpp] if i >= bpp else 0
                 row[i] = (row[i] + ((left + prev[i]) >> 1)) & 0xFF
         elif filt == 4:
             for i in range(stride):
-                a = row[i - channels] if i >= channels else 0
+                a = row[i - bpp] if i >= bpp else 0
                 b = prev[i]
-                c = prev[i - channels] if i >= channels else 0
+                c = prev[i - bpp] if i >= bpp else 0
                 p = a + b - c
                 pa, pb, pc = abs(p - a), abs(p - b), abs(p - c)
                 pr = a if (pa <= pb and pa <= pc) else (b if pb <= pc else c)
                 row[i] = (row[i] + pr) & 0xFF
         elif filt != 0:
             raise SystemExit(f"{path}: unsupported PNG filter {filt}")
-        rows.append(row)
         prev = row
-    return width, height, channels, rows
+        if color_type == 3:
+            rgb = bytearray(width * 3)
+            mask = (1 << bit_depth) - 1
+            ppb = 8 // bit_depth
+            for x in range(width):
+                ci = (row[x // ppb] >> (8 - bit_depth * (1 + (x % ppb)))) & mask
+                rgb[x * 3:x * 3 + 3] = plte[ci]
+            rows.append(rgb)
+        else:
+            rows.append(row)
+    out_channels = 3 if color_type == 3 else samples_per_pixel
+    return width, height, out_channels, rows
 
 
 def pixel_rgb(rows, channels, x, y):
@@ -114,11 +135,62 @@ def median_patch(rows, channels, cx, cy, radius=2):
     return int(statistics.median(rs)), int(statistics.median(gs)), int(statistics.median(bs))
 
 
-SWATCH_OFFSETS = {
-    "colors_tour.accent": (48, 32),
-    "colors_tour.badge": (48, 76),
-    "border_focused": (48, 120),
-}
+SWATCH_NAMES = [
+    "colors_tour.accent",
+    "colors_tour.badge",
+    "border_focused",
+]
+
+
+def load_json_arg(arg):
+    text = sys.stdin.read() if arg == "-" else arg
+    return json.loads(text.lstrip("\ufeff"))
+
+
+def find_swatches(width, height, channels, rows, ox, oy, scale):
+    bg = median_patch(rows, channels, width * 3 // 4, height * 3 // 4, radius=4)
+    x0 = ox + int(round(28 * scale))
+    x1 = min(width - 1, ox + int(round(68 * scale)))
+    bg_probe_x = width * 3 // 4
+    # Skip past the ~32px custom titlebar so it is never mistaken for a swatch.
+    y_start = oy + (int(round(36 * scale)) if oy < int(round(30 * scale)) else int(round(4 * scale)))
+    min_h = max(10, int(round(12 * scale)))
+    max_h = int(round(80 * scale))
+    swatches = []
+    in_run = None
+    for y in range(y_start, height - 12):
+        # Ensure this row is inside the window body (not a full-width bar).
+        if max(abs(a - b) for a, b in zip(pixel_rgb(rows, channels, bg_probe_x, y), bg)) > 6:
+            if in_run is not None:
+                if min_h <= (in_run[1] - in_run[0] + 1) <= max_h:
+                    swatches.append((in_run[0], in_run[1]))
+                in_run = None
+            continue
+        pts = [pixel_rgb(rows, channels, x, y) for x in range(x0, x1)]
+        if not pts:
+            continue
+        ref = pts[len(pts) // 2]
+        uniform = all(max(abs(a - b) for a, b in zip(p, ref)) <= 4 for p in pts)
+        l1_bg = sum(abs(a - b) for a, b in zip(ref, bg))
+        linf_bg = max(abs(a - b) for a, b in zip(ref, bg))
+        if uniform and (l1_bg >= 10 or linf_bg >= 5):
+            if in_run is None:
+                in_run = [y, y, ref]
+            elif max(abs(a - b) for a, b in zip(ref, in_run[2])) <= 6:
+                in_run[1] = y
+            else:
+                if min_h <= (in_run[1] - in_run[0] + 1) <= max_h:
+                    swatches.append((in_run[0], in_run[1]))
+                in_run = [y, y, ref]
+        else:
+            if in_run is not None:
+                if min_h <= (in_run[1] - in_run[0] + 1) <= max_h:
+                    swatches.append((in_run[0], in_run[1]))
+                in_run = None
+    if in_run is not None and min_h <= (in_run[1] - in_run[0] + 1) <= max_h:
+        swatches.append((in_run[0], in_run[1]))
+    cx = (x0 + x1) // 2
+    return [(cx, (y0 + y1) // 2) for y0, y1 in swatches]
 
 
 def write_settings(home, payload):
@@ -136,19 +208,19 @@ def check_swatches(args):
     path = Path(args[0])
     is_linux = args[1] == "linux"
     scale = float(args[2])
-    expected = {
-        "colors_tour.accent": args[3],
-        "colors_tour.badge": args[4],
-        "border_focused": args[5],
-    }
+    expected = dict(zip(SWATCH_NAMES, args[3:6]))
     tol = int(args[6]) if len(args) > 6 else 10
     width, height, channels, rows = read_png(path)
     ox, oy = detect_origin(width, height, channels, rows, is_linux)
+    located = find_swatches(width, height, channels, rows, ox, oy, scale)
+    if len(located) < len(SWATCH_NAMES):
+        raise SystemExit(
+            f"{path.name}: expected {len(SWATCH_NAMES)} swatch rectangles below titlebar, "
+            f"found {len(located)} (origin=({ox},{oy}), scale={scale}, located={located})."
+        )
     failures = []
     evidence = []
-    for name, (lx, ly) in SWATCH_OFFSETS.items():
-        px_x = ox + int(round(lx * scale))
-        px_y = oy + int(round(ly * scale))
+    for name, (px_x, px_y) in zip(SWATCH_NAMES, located):
         actual = median_patch(rows, channels, px_x, px_y)
         target = parse_hex(expected[name])
         diff = max(abs(a - e) for a, e in zip(actual, target))
@@ -209,7 +281,7 @@ def check_logs(args):
 def main():
     cmd = sys.argv[1]
     if cmd == "write-settings":
-        write_settings(sys.argv[2], json.loads(sys.argv[3]))
+        write_settings(sys.argv[2], load_json_arg(sys.argv[3]))
     elif cmd == "swatches":
         check_swatches(sys.argv[2:])
     elif cmd == "logs":

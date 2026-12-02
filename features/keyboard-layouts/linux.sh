@@ -9,7 +9,7 @@ kblayout_card() {
     local image=$1
     shift
     timeout 8s import -window "$yard_window" -resize 200% "$case_dir/$image-2x.png" &&
-        timeout 6s convert "$case_dir/$image-2x.png" -crop 900x400+0+0 +repage -colorspace gray "$case_dir/$image.png" &&
+        timeout 6s convert "$case_dir/$image-2x.png" -crop 1000x560+0+0 +repage -colorspace gray "$case_dir/$image.png" &&
         "$python" "$scripts/results.py" ocr tesseract "$case_dir/$image.png" "$@" --phrase
 }
 
@@ -52,13 +52,15 @@ kblayout_case() {
                 printf 'setxkbmap is not installed on this runner.\n' >&2
                 return 77
             fi
-            local orig_layout
-            orig_layout=$(setxkbmap -query | awk '/^layout:/{print $2}')
-            orig_layout=${orig_layout:-us}
-            restore_layout() {
-                setxkbmap "$orig_layout" >/dev/null 2>&1 || true
+            kblayout_orig_layout=$(setxkbmap -query | awk '/^layout:/{print $2}')
+            kblayout_orig_layout=${kblayout_orig_layout:-us}
+            restore_layout_cleanup() {
+                cleanup_case
+                if [[ -n ${kblayout_orig_layout:-} ]]; then
+                    setxkbmap "$kblayout_orig_layout" >/dev/null 2>&1 || true
+                fi
             }
-            trap 'restore_layout; cleanup_case' EXIT
+            trap restore_layout_cleanup EXIT
 
             export "$tour_variable=1"
             start_app
@@ -75,7 +77,7 @@ kblayout_case() {
             kblayout_check linux-no-change "$home"
             shot switched-de
 
-            setxkbmap "$orig_layout"
+            setxkbmap "$kblayout_orig_layout"
             sleep 0.5
             kblayout_key ctrl+bracketleft
             trace keyboard-layout-tour-action --field 'action=keyboard_layout_tour::Bracket' --message fired

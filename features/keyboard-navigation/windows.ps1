@@ -87,8 +87,8 @@ $kbnavVk = @{
 
 function Send-KbNavKey([string]$Key, [string[]]$Modifiers = @()) {
     Focus-Window $script:yardHandle
-    $mods = [ushort[]]@($Modifiers | ForEach-Object { [ushort]$kbnavVk[$_] })
-    [KbNavInput]::SendChord($mods, [ushort]$kbnavVk[$Key])
+    $mods = [UInt16[]]@($Modifiers | ForEach-Object { [UInt16]$kbnavVk[$_] })
+    [KbNavInput]::SendChord($mods, [UInt16]$kbnavVk[$Key])
     [System.Windows.Forms.Application]::DoEvents()
 }
 
