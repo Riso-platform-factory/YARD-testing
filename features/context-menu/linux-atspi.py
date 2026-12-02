@@ -82,7 +82,82 @@ def describe(node, path):
     }
 
 
+def x11_window_box_by_id(wid):
+    # Prefer xwininfo: it reports root-relative Absolute upper-left X/Y plus Width/Height
+    # directly via XTranslateCoordinates without xdotool's reparenting offset quirk.
+    try:
+        out = subprocess.check_output(
+            ["xwininfo", "-id", str(wid)],
+            encoding="utf-8",
+            stderr=subprocess.DEVNULL,
+            timeout=4,
+        )
+        vals = {}
+        for line in out.splitlines():
+            s = line.strip()
+            if s.startswith("Absolute upper-left X:"):
+                vals["x"] = int(s.split(":", 1)[1].strip())
+            elif s.startswith("Absolute upper-left Y:"):
+                vals["y"] = int(s.split(":", 1)[1].strip())
+            elif s.startswith("Width:"):
+                vals["w"] = int(s.split(":", 1)[1].strip())
+            elif s.startswith("Height:"):
+                vals["h"] = int(s.split(":", 1)[1].strip())
+        if len(vals) == 4 and vals["w"] > 0 and vals["h"] > 0:
+            return vals
+    except (OSError, ValueError, subprocess.SubprocessError):
+        pass
+    try:
+        out = subprocess.check_output(
+            ["xdotool", "getwindowgeometry", "--shell", str(wid)],
+            encoding="utf-8",
+            stderr=subprocess.DEVNULL,
+            timeout=4,
+        )
+        vals = {}
+        for line in out.splitlines():
+            if "=" in line:
+                k, v = line.split("=", 1)
+                if k in ("X", "Y", "WIDTH", "HEIGHT"):
+                    vals[k] = int(v.strip())
+        if len(vals) == 4 and vals["WIDTH"] > 0 and vals["HEIGHT"] > 0:
+            return {"x": vals["X"], "y": vals["Y"], "w": vals["WIDTH"], "h": vals["HEIGHT"]}
+    except (OSError, ValueError, subprocess.SubprocessError):
+        pass
+    return None
+
+
+def x11_window_box_for_pid(pid):
+    wids = []
+    for search_args in (
+        ["xdotool", "search", "--onlyvisible", "--pid", str(pid)],
+        ["xdotool", "search", "--pid", str(pid)],
+    ):
+        try:
+            out = subprocess.check_output(
+                search_args,
+                encoding="utf-8",
+                stderr=subprocess.DEVNULL,
+                timeout=4,
+            )
+            wids = [line.strip() for line in out.splitlines() if line.strip().isdigit()]
+            if wids:
+                break
+        except (OSError, subprocess.SubprocessError):
+            continue
+    best = None
+    for wid in wids:
+        box = x11_window_box_by_id(wid)
+        if box and box["w"] > 50 and box["h"] > 50:
+            if best is None or (box["w"] * box["h"]) > (best["w"] * best["h"]):
+                best = box
+    return best
+
+
 def window_box_for_pid(pid):
+    x11_box = x11_window_box_for_pid(pid)
+    if x11_box is not None:
+        return x11_box
     for node, path in iter_app_nodes(pid):
         try:
             role = node.get_role_name() or ""
@@ -96,13 +171,16 @@ def window_box_for_pid(pid):
     return None
 
 
-def clamp_to_window(pid, x, y):
-    wb = window_box_for_pid(pid)
+def clamp_to_box(wb, x, y):
     if wb is None:
         return int(x), int(y)
     cx = max(wb["x"] + 2, min(wb["x"] + wb["w"] - 3, int(x)))
     cy = max(wb["y"] + 2, min(wb["y"] + wb["h"] - 3, int(y)))
     return cx, cy
+
+
+def clamp_to_window(pid, x, y):
+    return clamp_to_box(window_box_for_pid(pid), x, y)
 
 
 def find_node(pid, name=None, role=None, timeout=6.0):
@@ -373,8 +451,9 @@ def main():
         print(json.dumps({"node": info, "x": cx, "y": cy}))
     elif args.op == "move-seq":
         pts = json.loads(args.points)
+        wb = window_box_for_pid(args.pid)
         for px, py in pts:
-            cx, cy = clamp_to_window(args.pid, px, py)
+            cx, cy = clamp_to_box(wb, px, py)
             subprocess.run(["xdotool", "mousemove", "--", str(cx), str(cy)], check=True, timeout=5)
             time.sleep(args.step_ms / 1000.0)
         print(json.dumps({"moved": len(pts)}))
@@ -386,7 +465,7 @@ def main():
                 print(json.dumps(wb))
                 return
             time.sleep(0.1)
-        raise SystemExit(f"Could not find AT-SPI window box for pid {args.pid}")
+        raise SystemExit(f"Could not find X11 or AT-SPI window box for pid {args.pid}")
     elif args.op == "crop":
         info, _ = find_node(args.pid, args.name, args.role, args.timeout)
         crop_bounds(

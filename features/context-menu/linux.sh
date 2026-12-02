@@ -84,7 +84,7 @@ cm_wait_last_event() {
 cm_ocr_field() {
     local name=$1 image=$2
     shift 2
-    cm_atspi crop --name "$name" --out "$case_dir/$image.png" --scale 200 --inset 2 --ocr-prep >/dev/null &&
+    cm_atspi crop --name "$name" --out "$case_dir/$image.png" --scale 200 --pad 0 --ocr-prep >/dev/null &&
         cm_check ocr tesseract "$case_dir/$image.png" --psm 6 "$@"
 }
 
@@ -102,7 +102,8 @@ menu = json.loads(sys.argv[1])
 name, expr, desc = sys.argv[2], sys.argv[3], sys.argv[4]
 item = next((it for it in menu["items"] if it["name"] == name), None)
 if item is None:
-    raise SystemExit(f"{desc}: menu item {name!r} not found in {[it[\"name\"] for it in menu[\"items\"]]}")
+    names = [it["name"] for it in menu["items"]]
+    raise SystemExit(f"{desc}: menu item {name!r} not found in {names}")
 if not eval(expr, {"__builtins__": {}}, {"it": item}):
     raise SystemExit(f"{desc}: item {name!r} failed {expr}; actual={item}")
 print(f"Verified menu item {name!r}: {desc}")
@@ -263,9 +264,21 @@ cm_case() {
             ah=$(cm_json_field "$area_info" bounds.h)
             target_h=$(( ay - wy + ah + 36 ))
             if (( target_h < 320 )); then target_h=320; fi
-            timeout 5s xdotool windowsize --sync "$yard_window" 960 "$target_h"
-            sleep 0.3
+            timeout 5s xdotool windowsize "$yard_window" 960 "$target_h"
+            local resize_deadline=$((SECONDS + 4))
+            while (( SECONDS < resize_deadline )); do
+                win_box=$(cm_atspi window-box)
+                wh=$(cm_json_field "$win_box" h)
+                if (( wh <= target_h + 40 )); then break; fi
+                sleep 0.1
+            done
+            sleep 0.2
             win_box=$(cm_atspi window-box)
+            wh=$(cm_json_field "$win_box" h)
+            if (( wh > target_h + 40 )); then
+                printf 'Window did not resize near target height %s; actual win_box=%s\n' "$target_h" "$win_box" >&2
+                return 1
+            fi
             area_info=$(cm_atspi find --name 'Multi-line text')
             px=$(( $(cm_json_field "$area_info" bounds.x) + 80 ))
             py=$(( $(cm_json_field "$area_info" bounds.y) + $(cm_json_field "$area_info" bounds.h) - 10 ))
@@ -716,6 +729,8 @@ print(json.dumps(pts))
             cm_assert_menu_item "$menu_info" Cut 'it["n_actions"] == 0' 'Cut disabled after left-padding click'
             cm_atspi click --name Paste --role 'menu item' >/dev/null
             cm_atspi menu-absent >/dev/null
+            # Move non-blinking caret (reduce_motion) to end so it does not sit between MARK and center.
+            cm_key End
             cm_wait_field_ocr 'Single-line text' padding-left-paste --present 'MARKcenter'
 
             # Right padding (4px right of TextInput inside TextField's 8px px_2 padding).
@@ -735,7 +750,7 @@ print(json.dumps(pts))
             sleep 0.15
             shot before-caret-single
             cm_key Shift+F10
-            trace menu-open --field id=text-context-menu --field via=keyboard
+            trace menu-open --field id=text-context-menu --field via=keyboard --minimum 2
             menu_info=$(cm_atspi find-menu --contains Paste)
             sleep 0.15
             shot after-caret-single
@@ -758,7 +773,7 @@ print(json.dumps(pts))
             sleep 0.15
             shot before-caret-multi
             cm_key Shift+F10
-            trace menu-open --field id=text-context-menu --field via=keyboard --minimum 2
+            trace menu-open --field id=text-context-menu --field via=keyboard --minimum 3
             menu_info=$(cm_atspi find-menu --contains Paste)
             sleep 0.15
             shot after-caret-multi
