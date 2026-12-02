@@ -1,0 +1,234 @@
+"""OCR crop, trace, privacy, and pixel-diff checks for text-area (#55)."""
+
+import json
+from pathlib import Path
+import re
+import struct
+import subprocess
+import sys
+import zlib
+
+
+def read_png(path):
+    data = Path(path).read_bytes()
+    if data[:8] != b"\x89PNG\r\n\x1a\n":
+        raise SystemExit(f"{path}: not a PNG image")
+    pos = 8
+    width = height = bit_depth = color_type = None
+    plte = None
+    idat = bytearray()
+    while pos < len(data):
+        length = struct.unpack(">I", data[pos:pos + 4])[0]
+        kind = data[pos + 4:pos + 8]
+        chunk = data[pos + 8:pos + 8 + length]
+        pos += 12 + length
+        if kind == b"IHDR":
+            width, height, bit_depth, color_type, _, _, interlace = struct.unpack(">IIBBBBB", chunk)
+            if interlace != 0:
+                raise SystemExit(f"{path}: unsupported PNG interlace={interlace}")
+            if color_type == 3:
+                if bit_depth not in (1, 2, 4, 8):
+                    raise SystemExit(f"{path}: unsupported indexed PNG bit_depth={bit_depth}")
+            elif bit_depth != 8:
+                raise SystemExit(f"{path}: unsupported PNG bit_depth={bit_depth}")
+        elif kind == b"PLTE":
+            plte = [chunk[i:i + 3] for i in range(0, len(chunk), 3)]
+        elif kind == b"IDAT":
+            idat.extend(chunk)
+        elif kind == b"IEND":
+            break
+    samples_per_pixel = {0: 1, 2: 3, 3: 1, 4: 2, 6: 4}.get(color_type)
+    if samples_per_pixel is None:
+        raise SystemExit(f"{path}: unsupported PNG color_type={color_type}")
+    if color_type == 3 and not plte:
+        raise SystemExit(f"{path}: indexed PNG missing PLTE chunk")
+    raw = zlib.decompress(bytes(idat))
+    stride = (width * samples_per_pixel * bit_depth + 7) // 8
+    bpp = max(1, (samples_per_pixel * bit_depth + 7) // 8)
+    rows = []
+    prev = bytearray(stride)
+    idx = 0
+    for _ in range(height):
+        filt = raw[idx]
+        idx += 1
+        row = bytearray(raw[idx:idx + stride])
+        idx += stride
+        if filt == 1:
+            for i in range(bpp, stride):
+                row[i] = (row[i] + row[i - bpp]) & 0xFF
+        elif filt == 2:
+            for i in range(stride):
+                row[i] = (row[i] + prev[i]) & 0xFF
+        elif filt == 3:
+            for i in range(stride):
+                left = row[i - bpp] if i >= bpp else 0
+                row[i] = (row[i] + ((left + prev[i]) >> 1)) & 0xFF
+        elif filt == 4:
+            for i in range(stride):
+                a = row[i - bpp] if i >= bpp else 0
+                b = prev[i]
+                c = prev[i - bpp] if i >= bpp else 0
+                p = a + b - c
+                pa, pb, pc = abs(p - a), abs(p - b), abs(p - c)
+                pr = a if (pa <= pb and pa <= pc) else (b if pb <= pc else c)
+                row[i] = (row[i] + pr) & 0xFF
+        elif filt != 0:
+            raise SystemExit(f"{path}: unsupported PNG filter {filt}")
+        prev = row
+        if color_type == 3:
+            rgb = bytearray(width * 3)
+            mask = (1 << bit_depth) - 1
+            ppb = 8 // bit_depth
+            for x in range(width):
+                ci = (row[x // ppb] >> (8 - bit_depth * (1 + (x % ppb)))) & mask
+                rgb[x * 3:x * 3 + 3] = plte[ci]
+            rows.append(rgb)
+        else:
+            rows.append(row)
+    out_channels = 3 if color_type == 3 else samples_per_pixel
+    return width, height, out_channels, rows
+
+
+def check_ocr(args):
+    # Usage: ocr <tesseract> <png> [--absent <pattern>]... [--present <pattern>]...
+    engine = args[0]
+    image = Path(args[1])
+    present = []
+    absent = []
+    i = 2
+    while i < len(args):
+        if args[i] == "--absent":
+            absent.append(args[i + 1])
+            i += 2
+        elif args[i] == "--present":
+            present.append(args[i + 1])
+            i += 2
+        else:
+            present.append(args[i])
+            i += 1
+    output = subprocess.check_output(
+        [engine, str(image), "stdout", "--psm", "6"],
+        encoding="utf-8",
+        stderr=subprocess.DEVNULL,
+        timeout=10,
+    )
+    image.with_suffix(".txt").write_text(output, encoding="utf-8")
+    normalized = " ".join(output.split())
+    missing = [pat for pat in present if not re.search(pat, normalized, re.IGNORECASE)]
+    unwanted = [pat for pat in absent if re.search(pat, normalized, re.IGNORECASE)]
+    if missing or unwanted:
+        raise SystemExit(
+            f"{image.name} OCR mismatch: missing={missing}, unwanted={unwanted}; observed={normalized!r}"
+        )
+    print(f"{image.name} OCR matched present={present} absent={absent}: {normalized[:160]!r}")
+
+
+def check_diff_images(args):
+    # Usage: diff-images <png_a> <png_b> <min_changed_pixels>
+    a_path, b_path = Path(args[0]), Path(args[1])
+    min_changed = int(args[2])
+    wa, ha, ca, ra = read_png(a_path)
+    wb, hb, cb, rb = read_png(b_path)
+    w, h = min(wa, wb), min(ha, hb)
+    changed = 0
+    for y in range(h):
+        row_a, row_b = ra[y], rb[y]
+        for x in range(w):
+            oa, ob = x * ca, x * cb
+            da = (row_a[oa], row_a[oa + 1], row_a[oa + 2]) if ca >= 3 else (row_a[oa],) * 3
+            db = (row_b[ob], row_b[ob + 1], row_b[ob + 2]) if cb >= 3 else (row_b[ob],) * 3
+            if max(abs(u - v) for u, v in zip(da, db)) > 12:
+                changed += 1
+    if changed < min_changed:
+        raise SystemExit(
+            f"Expected >= {min_changed} changed pixels between {a_path.name} and {b_path.name}, found {changed}."
+        )
+    print(f"Verified visual scroll/change between {a_path.name} and {b_path.name}: {changed} pixels changed.")
+
+
+def load_trace(home):
+    path = Path(home) / "logs/lifecycle.jsonl"
+    rows = []
+    if not path.is_file():
+        return rows
+    for raw in path.read_text(encoding="utf-8", errors="replace").splitlines():
+        try:
+            rows.append(json.loads(raw))
+        except json.JSONDecodeError:
+            continue
+    return rows
+
+
+def check_trace(args):
+    mode, home = args[0], args[1]
+    rows = load_trace(home)
+    groups = [r for r in rows if r.get("kind") == "group-start"]
+    events = [r for r in rows if r.get("kind") == "line"]
+    group_by_id = {g["id"]: g for g in groups}
+
+    if mode == "inactive":
+        if any(g.get("name") == "text-area-tour-init" for g in groups):
+            raise SystemExit("TEXT_AREA_TOUR unset still logged text-area-tour-init.")
+        print("Verified text-area-tour-init did not run without TEXT_AREA_TOUR.")
+        return
+
+    if mode == "no-leaks":
+        secrets = args[2:]
+        logs_dir = Path(home) / "logs"
+        leaks = []
+        for filename in ("yard.log", "yard.log.old", "lifecycle.jsonl"):
+            path = logs_dir / filename
+            if not path.is_file():
+                continue
+            text = path.read_text(encoding="utf-8", errors="replace")
+            for secret in secrets:
+                if secret in text:
+                    leaks.append(f"{filename} leaked {secret!r}")
+        if leaks:
+            raise SystemExit("Privacy check failed: " + "; ".join(leaks))
+        print(f"Verified none of {len(secrets)} typed text sentinel(s) appeared in yard.log or lifecycle.jsonl.")
+        return
+
+    if mode == "no-edit-count":
+        expected_max = int(args[2])
+        actual = sum(1 for g in groups if g.get("name") == "text-area-edit")
+        if actual > expected_max:
+            raise SystemExit(f"Expected at most {expected_max} text-area-edit groups (read-only refused edits), found {actual}.")
+        print(f"Verified read-only area triggered no edits (text-area-edit count={actual} <= {expected_max}).")
+        return
+
+    if mode == "multibyte-type":
+        # Verify at least one text-area-edit{kind=type} event recorded inserted_len >= min_bytes.
+        min_bytes = int(args[2])
+        lengths = []
+        for e in events:
+            g = group_by_id.get(e.get("group"), {})
+            if g.get("name") == "text-area-edit" and g.get("fields", {}).get("kind") == "type":
+                ins = e.get("fields", {}).get("inserted_len")
+                if isinstance(ins, int):
+                    lengths.append(ins)
+        if not any(n >= min_bytes for n in lengths):
+            raise SystemExit(
+                f"Expected a text-area-edit{{kind=type}} with inserted_len >= {min_bytes} (Unicode/emoji input); "
+                f"observed inserted_len values {lengths}."
+            )
+        print(f"Verified multi-byte Unicode/emoji keyboard input in trace (max inserted_len={max(lengths)} >= {min_bytes}).")
+        return
+
+    raise SystemExit(f"Unknown trace check mode {mode!r}")
+
+
+def main():
+    cmd = sys.argv[1]
+    if cmd == "ocr":
+        check_ocr(sys.argv[2:])
+    elif cmd == "diff-images":
+        check_diff_images(sys.argv[2:])
+    elif cmd == "trace":
+        check_trace(sys.argv[2:])
+    else:
+        raise SystemExit(f"Unknown command {cmd!r}")
+
+
+if __name__ == "__main__":
+    main()

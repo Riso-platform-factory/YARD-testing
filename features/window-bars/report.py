@@ -1,0 +1,16 @@
+"""Summarize window-bars (#54) region, side bar, Joined, popup, and page checks."""
+
+
+def rows(report, feature, os_name):
+    cases = [report.read_case(name, os_name) for name in feature["cases"][os_name]]
+    observations = {
+        "wb-off": "Unset WINDOW_BARS_TOUR left Activity Bar, side bars, status bar, and toggles absent.",
+        "wb-plain-sidebars": "Toggles, Activity Bar icons, Ctrl+B/Ctrl+Alt+B keys, right-bar view icons, and sash drag/reset/snap-close all behaved as specified without logging resize spans.",
+        "wb-joined": "Joined mode matched title/status bar segments to open side bar backgrounds and restored the plain title bar color when closed.",
+        "wb-items-and-popups": "Bar items, ticking counter, keyboard activation, popup placement, and Escape/F6/row/outside/modal dismissal worked and restored focus.",
+        "wb-page-and-remembered": "Workspace page claimed title/status middles, switched/closed tabs, refused ToggleZoom, persisted in session.json with open side bars across restart, and restored bar middles on close.",
+    }
+    for row in cases:
+        if row["status"] == "PASS" and row["case"] in observations:
+            row["detail"] += " " + observations[row["case"]]
+    return cases

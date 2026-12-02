@@ -1,0 +1,29 @@
+{
+  "commit": "8d701df7eb06e9339e9cc2df8f6e8930962aead7",
+  "tour": "FORM_CONTROLS_TOUR",
+  "lifecycle": "form_controls_tour",
+  "build_log": "form-controls",
+  "label": "form-controls",
+  "issues": {
+    "linux": 0,
+    "windows": 0
+  },
+  "cases": {
+    "linux": [
+      "fc-inactive",
+      "fc-toggles-and-disabled",
+      "fc-radios",
+      "fc-text-fields-and-privacy",
+      "fc-number-fields",
+      "fc-sliders"
+    ],
+    "windows": [
+      "fc-inactive",
+      "fc-toggles-and-disabled",
+      "fc-radios",
+      "fc-text-fields-and-privacy",
+      "fc-number-fields",
+      "fc-sliders"
+    ]
+  }
+}

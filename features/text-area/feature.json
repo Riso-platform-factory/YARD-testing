@@ -1,0 +1,27 @@
+{
+  "commit": "e785a89567e6050a61d94251f8dc3564943f40c0",
+  "tour": "TEXT_AREA_TOUR",
+  "lifecycle": "text_area_tour",
+  "build_log": "text-area",
+  "label": "text-area",
+  "issues": {
+    "linux": 0,
+    "windows": 0
+  },
+  "cases": {
+    "linux": [
+      "ta-inactive",
+      "ta-type-confirm-unicode",
+      "ta-select-clipboard-undo",
+      "ta-readonly-load-scroll-clear",
+      "ta-ime"
+    ],
+    "windows": [
+      "ta-inactive",
+      "ta-type-confirm-unicode",
+      "ta-select-clipboard-undo",
+      "ta-readonly-load-scroll-clear",
+      "ta-ime"
+    ]
+  }
+}

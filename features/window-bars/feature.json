@@ -1,0 +1,27 @@
+{
+  "commit": "09a8a6ca33dbea722d97a3f8a1fd9f6b7b5f38fc",
+  "tour": "WINDOW_BARS_TOUR",
+  "lifecycle": "window_bars_tour",
+  "build_log": "window-bars",
+  "label": "window-bars",
+  "issues": {
+    "linux": 0,
+    "windows": 0
+  },
+  "cases": {
+    "linux": [
+      "wb-off",
+      "wb-plain-sidebars",
+      "wb-joined",
+      "wb-items-and-popups",
+      "wb-page-and-remembered"
+    ],
+    "windows": [
+      "wb-off",
+      "wb-plain-sidebars",
+      "wb-joined",
+      "wb-items-and-popups",
+      "wb-page-and-remembered"
+    ]
+  }
+}

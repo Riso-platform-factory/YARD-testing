@@ -1,0 +1,328 @@
+"""Pixel, geometry, session, and lifecycle checks for window-bars (#54)."""
+
+import base64
+import json
+from pathlib import Path
+import struct
+import sys
+import zlib
+
+
+def decode_json_arg(raw):
+    if raw.startswith("base64:"):
+        raw = base64.b64decode(raw[7:]).decode("utf-8")
+    return json.loads(raw)
+
+
+def read_png(path):
+    data = Path(path).read_bytes()
+    if data[:8] != b"\x89PNG\r\n\x1a\n":
+        raise SystemExit(f"{path}: not a PNG image")
+    pos = 8
+    width = height = bit_depth = color_type = None
+    plte = None
+    idat = bytearray()
+    while pos < len(data):
+        length = struct.unpack(">I", data[pos:pos + 4])[0]
+        kind = data[pos + 4:pos + 8]
+        chunk = data[pos + 8:pos + 8 + length]
+        pos += 12 + length
+        if kind == b"IHDR":
+            width, height, bit_depth, color_type, _, _, interlace = struct.unpack(">IIBBBBB", chunk)
+            if interlace != 0:
+                raise SystemExit(f"{path}: unsupported PNG interlace={interlace}")
+            if color_type == 3:
+                if bit_depth not in (1, 2, 4, 8):
+                    raise SystemExit(f"{path}: unsupported indexed PNG bit_depth={bit_depth}")
+            elif bit_depth != 8:
+                raise SystemExit(f"{path}: unsupported PNG bit_depth={bit_depth}")
+        elif kind == b"PLTE":
+            plte = [chunk[i:i + 3] for i in range(0, len(chunk), 3)]
+        elif kind == b"IDAT":
+            idat.extend(chunk)
+        elif kind == b"IEND":
+            break
+    samples_per_pixel = {0: 1, 2: 3, 3: 1, 4: 2, 6: 4}.get(color_type)
+    if samples_per_pixel is None:
+        raise SystemExit(f"{path}: unsupported PNG color_type={color_type}")
+    if color_type == 3 and not plte:
+        raise SystemExit(f"{path}: indexed PNG missing PLTE chunk")
+    raw = zlib.decompress(bytes(idat))
+    stride = (width * samples_per_pixel * bit_depth + 7) // 8
+    bpp = max(1, (samples_per_pixel * bit_depth + 7) // 8)
+    rows = []
+    prev = bytearray(stride)
+    idx = 0
+    for _ in range(height):
+        filt = raw[idx]
+        idx += 1
+        row = bytearray(raw[idx:idx + stride])
+        idx += stride
+        if filt == 1:
+            for i in range(bpp, stride):
+                row[i] = (row[i] + row[i - bpp]) & 0xFF
+        elif filt == 2:
+            for i in range(stride):
+                row[i] = (row[i] + prev[i]) & 0xFF
+        elif filt == 3:
+            for i in range(stride):
+                left = row[i - bpp] if i >= bpp else 0
+                row[i] = (row[i] + ((left + prev[i]) >> 1)) & 0xFF
+        elif filt == 4:
+            for i in range(stride):
+                a = row[i - bpp] if i >= bpp else 0
+                b = prev[i]
+                c = prev[i - bpp] if i >= bpp else 0
+                p = a + b - c
+                pa, pb, pc = abs(p - a), abs(p - b), abs(p - c)
+                pr = a if (pa <= pb and pa <= pc) else (b if pb <= pc else c)
+                row[i] = (row[i] + pr) & 0xFF
+        elif filt != 0:
+            raise SystemExit(f"{path}: unsupported PNG filter {filt}")
+        prev = row
+        if color_type == 3:
+            rgb = bytearray(width * 3)
+            mask = (1 << bit_depth) - 1
+            ppb = 8 // bit_depth
+            for x in range(width):
+                ci = (row[x // ppb] >> (8 - bit_depth * (1 + (x % ppb)))) & mask
+                rgb[x * 3:x * 3 + 3] = plte[ci]
+            rows.append(rgb)
+        else:
+            rows.append(row)
+    out_channels = 3 if color_type == 3 else samples_per_pixel
+    return width, height, out_channels, rows
+
+
+def pixel_rgb(rows, channels, x, y):
+    row = rows[y]
+    off = x * channels
+    if channels in (3, 4):
+        return row[off], row[off + 1], row[off + 2]
+    v = row[off]
+    return v, v, v
+
+
+def dominant_rgb(rows, channels, width, height, x0, y0, x1, y1):
+    """Return the most common RGB color inside a clamped rectangle."""
+    ax = max(0, min(width - 1, int(x0)))
+    bx = max(ax + 1, min(width, int(x1)))
+    ay = max(0, min(height - 1, int(y0)))
+    by = max(ay + 1, min(height, int(y1)))
+    counts = {}
+    for y in range(ay, by):
+        for x in range(ax, bx):
+            rgb = pixel_rgb(rows, channels, x, y)
+            counts[rgb] = counts.get(rgb, 0) + 1
+    if not counts:
+        raise SystemExit(f"Empty sample box ({ax},{ay})..({bx},{by})")
+    color, hits = max(counts.items(), key=lambda kv: kv[1])
+    return color, hits, (bx - ax) * (by - ay)
+
+
+def fmt_hex(rgb):
+    return f"#{rgb[0]:02x}{rgb[1]:02x}{rgb[2]:02x}"
+
+
+def max_diff(a, b):
+    return max(abs(x - y) for x, y in zip(a, b))
+
+
+def check_joined_colors(args):
+    """Compare bar segment backgrounds against open side bar and bar middle."""
+    # Usage: joined <png> <mode:open|closed-left> <spec-json-or-base64>
+    png_path = Path(args[0])
+    mode = args[1]
+    spec = decode_json_arg(args[2])
+    width, height, channels, rows = read_png(png_path)
+    ox = spec["origin"]["x"]
+    oy = spec["origin"]["y"]
+
+    def rel(box):
+        return (
+            box["x"] - ox,
+            box["y"] - oy,
+            box["x"] - ox + box["w"],
+            box["y"] - oy + box["h"],
+        )
+
+    tb = rel(spec["title_bar"])
+    sb = rel(spec["status_bar"])
+    mid_x = (tb[0] + tb[2]) // 2
+    tb_mid_rgb, _, _ = dominant_rgb(rows, channels, width, height, mid_x - 30, tb[1] + 2, mid_x + 30, tb[3] - 2)
+    sb_mid_rgb, _, _ = dominant_rgb(rows, channels, width, height, mid_x - 30, sb[1] + 2, mid_x + 30, sb[3] - 2)
+
+    if mode == "open":
+        left_box = rel(spec["left_side_bar"])
+        right_box = rel(spec["right_side_bar"])
+        # Sample interior of left and right side bars (away from label at top).
+        left_bg, _, _ = dominant_rgb(
+            rows, channels, width, height,
+            left_box[0] + 12, left_box[1] + max(40, (left_box[3] - left_box[1]) // 2),
+            left_box[2] - 12, left_box[3] - 12,
+        )
+        right_bg, _, _ = dominant_rgb(
+            rows, channels, width, height,
+            right_box[0] + 12, right_box[1] + max(40, (right_box[3] - right_box[1]) // 2),
+            right_box[2] - 12, right_box[3] - 12,
+        )
+        # Sample title bar & status bar directly above/below the open left and right side bars.
+        tb_left, _, _ = dominant_rgb(
+            rows, channels, width, height,
+            left_box[0] + 8, tb[1] + 2, left_box[2] - 8, tb[3] - 2,
+        )
+        sb_left, _, _ = dominant_rgb(
+            rows, channels, width, height,
+            left_box[0] + 8, sb[1] + 2, left_box[2] - 8, sb[3] - 2,
+        )
+        tb_right, _, _ = dominant_rgb(
+            rows, channels, width, height,
+            right_box[0] + 8, tb[1] + 2, right_box[2] - 8, tb[3] - 2,
+        )
+        sb_right, _, _ = dominant_rgb(
+            rows, channels, width, height,
+            right_box[0] + 8, sb[1] + 2, right_box[2] - 8, sb[3] - 2,
+        )
+
+        tol = 8
+        if max_diff(left_bg, tb_mid_rgb) < 6:
+            raise SystemExit(
+                f"{png_path.name}: side bar bg {fmt_hex(left_bg)} is too close to title bar middle {fmt_hex(tb_mid_rgb)} to distinguish Joined."
+            )
+        checks = [
+            ("title bar over left side bar", tb_left, left_bg),
+            ("status bar under left side bar", sb_left, left_bg),
+            ("title bar over right side bar", tb_right, right_bg),
+            ("status bar under right side bar", sb_right, right_bg),
+        ]
+        for label, actual, expected in checks:
+            if max_diff(actual, expected) > tol:
+                raise SystemExit(
+                    f"{png_path.name}: {label} dominant {fmt_hex(actual)} != side bar {fmt_hex(expected)} "
+                    f"(title middle {fmt_hex(tb_mid_rgb)}, status middle {fmt_hex(sb_mid_rgb)})."
+                )
+        print(
+            f"{png_path.name} [joined open]: side bar={fmt_hex(left_bg)}/{fmt_hex(right_bg)}, "
+            f"title left/mid/right={fmt_hex(tb_left)}/{fmt_hex(tb_mid_rgb)}/{fmt_hex(tb_right)}, "
+            f"status left/mid/right={fmt_hex(sb_left)}/{fmt_hex(sb_mid_rgb)}/{fmt_hex(sb_right)}."
+        )
+    elif mode == "closed-left":
+        # With left side bar closed, the title bar over the former left side bar area returns to title_bar middle color.
+        x0 = max(tb[0] + 4, spec["sample_left_x"] - ox)
+        x1 = min(tb[2] - 4, x0 + 80)
+        tb_left, _, _ = dominant_rgb(rows, channels, width, height, x0, tb[1] + 2, x1, tb[3] - 2)
+        if max_diff(tb_left, tb_mid_rgb) > 8:
+            raise SystemExit(
+                f"{png_path.name} [joined closed-left]: title bar left {fmt_hex(tb_left)} != middle {fmt_hex(tb_mid_rgb)}."
+            )
+        print(
+            f"{png_path.name} [joined closed-left]: title bar left {fmt_hex(tb_left)} matches middle {fmt_hex(tb_mid_rgb)}."
+        )
+    else:
+        raise SystemExit(f"Unknown joined check mode {mode!r}")
+
+
+def load_trace(home):
+    path = Path(home) / "logs/lifecycle.jsonl"
+    rows = []
+    if not path.is_file():
+        return rows
+    for raw in path.read_text(encoding="utf-8", errors="replace").splitlines():
+        try:
+            rows.append(json.loads(raw))
+        except json.JSONDecodeError:
+            continue
+    return rows
+
+
+def check_trace(args):
+    mode, home = args[0], args[1]
+    rows = load_trace(home)
+    groups = [r for r in rows if r.get("kind") == "group-start"]
+    events = [r for r in rows if r.get("kind") == "line"]
+    group_by_id = {g["id"]: g for g in groups}
+
+    if mode == "off":
+        if any(g.get("name") == "window-bars-tour-register" for g in groups):
+            raise SystemExit("WINDOW_BARS_TOUR unset still logged window-bars-tour-register.")
+        print("Verified window-bars-tour-register did not run without WINDOW_BARS_TOUR.")
+        return
+
+    if mode == "count-side-bar-show":
+        expected = int(args[2])
+        actual = sum(1 for g in groups if g.get("name") == "side-bar-show")
+        if actual != expected:
+            raise SystemExit(f"Expected {expected} side-bar-show groups (resizing must log none); found {actual}.")
+        print(f"Verified side-bar-show group count remained {actual} across resize/reset.")
+        return
+
+    if mode == "zoom-refused":
+        refused = [
+            e for e in events
+            if e.get("level") == "INFO"
+            and e.get("message") == "refused"
+            and group_by_id.get(e.get("group"), {}).get("name") == "layout-action"
+            and group_by_id.get(e.get("group"), {}).get("fields", {}).get("action") == "ToggleZoom"
+            and e.get("fields", {}).get("page") == "workspace"
+        ]
+        if not refused:
+            raise SystemExit("Expected INFO 'refused' under layout-action{action=ToggleZoom} with page=workspace.")
+        print(f"Verified ToggleZoom refused under workspace page ({len(refused)} INFO event(s)).")
+        return
+
+    if mode == "session":
+        session_path = Path(home) / "data/session.json"
+        if not session_path.is_file():
+            raise SystemExit(f"Missing {session_path}")
+        data = json.loads(session_path.read_text(encoding="utf-8"))
+        windows = data.get("windows", [])
+        if not windows:
+            raise SystemExit(f"session.json has no windows: {data}")
+        win = windows[0]
+        side_bars = win.get("side_bars", [])
+        pages = win.get("pages", [])
+        if len(side_bars) != 2 or not side_bars[0] or not side_bars[1]:
+            raise SystemExit(f"Expected both side_bars saved in session.json, got {side_bars}")
+        if not side_bars[0].get("open") or not side_bars[1].get("open"):
+            raise SystemExit(f"Expected both side_bars open in session.json, got {side_bars}")
+        if "workspace" not in pages:
+            raise SystemExit(f"Expected 'workspace' in session.json windows[0].pages, got {pages}")
+        print(f"Verified session.json: side_bars={side_bars}, pages={pages}.")
+        return
+
+    raise SystemExit(f"Unknown trace check mode {mode!r}")
+
+
+def check_popup_geometry(args):
+    spec = decode_json_arg(args[0])
+    item = spec["item"]
+    popup_row = spec["popup_row"]
+    win = spec["window"]
+    # Popup opens above Status Bar · Left, left edge near item's left edge, >= 0.5rem (~6px+) from window left.
+    if popup_row["y"] + popup_row["h"] > item["y"] + 4:
+        raise SystemExit(f"Popup row {popup_row} is not above status item {item}.")
+    margin_left = popup_row["x"] - win["x"]
+    if margin_left < 4:
+        raise SystemExit(f"Popup row {popup_row} is too close to window left edge {win['x']} (margin={margin_left}px).")
+    if abs(popup_row["x"] - item["x"]) > 80:
+        raise SystemExit(f"Popup left x={popup_row['x']} is not aligned near item left x={item['x']}.")
+    print(
+        f"Verified popup placement above item: row=({popup_row['x']},{popup_row['y']} {popup_row['w']}x{popup_row['h']}), "
+        f"item=({item['x']},{item['y']}), left_margin={margin_left}px."
+    )
+
+
+def main():
+    cmd = sys.argv[1]
+    if cmd == "joined":
+        check_joined_colors(sys.argv[2:])
+    elif cmd == "trace":
+        check_trace(sys.argv[2:])
+    elif cmd == "popup-geometry":
+        check_popup_geometry(sys.argv[2:])
+    else:
+        raise SystemExit(f"Unknown command {cmd!r}")
+
+
+if __name__ == "__main__":
+    main()

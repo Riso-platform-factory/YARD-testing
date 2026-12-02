@@ -1,1 +1,1 @@
-keyboard-navigation,a11y-preferences,keyboard-layouts,theme-color-registry,vscode-themes,icon-registry
+window-bars,text-area,form-controls

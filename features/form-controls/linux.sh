@@ -1,0 +1,453 @@
+# shellcheck shell=bash
+# shellcheck disable=SC2154,SC2329
+
+fc_atspi() {
+    timeout 16s "$python" "$feature_root/form-controls/linux-atspi.py" "$@" --pid "$app_pid"
+}
+
+fc_check() {
+    "$python" "$feature_root/form-controls/checks.py" "$@"
+}
+
+fc_key() {
+    timeout 5s xdotool key --clearmodifiers "$@"
+}
+
+fc_type() {
+    timeout 8s xdotool type --delay 30 --clearmodifiers "$1"
+}
+
+fc_drag() {
+    local x0=$1 y0=$2 x1=$3 y1=$4 step cx cy
+    timeout 5s xdotool mousemove "$x0" "$y0" mousedown 1
+    for step in 1 2 3 4 5 6 7 8; do
+        cx=$((x0 + (x1 - x0) * step / 8))
+        cy=$((y0 + (y1 - y0) * step / 8))
+        timeout 5s xdotool mousemove "$cx" "$cy"
+        sleep 0.04
+    done
+    timeout 5s xdotool mouseup 1
+}
+
+fc_start() {
+    local enabled=${1:-}
+    if [[ -n $enabled ]]; then
+        export "$tour_variable=$enabled"
+    else
+        unset "$tour_variable"
+    fi
+    start_app
+}
+
+fc_assert_json() {
+    "$python" -c 'import json, sys; d = json.loads(sys.argv[1]); expr = sys.argv[2]
+if not eval(expr, {"__builtins__": {}}, {"d": d, "abs": abs}):
+    raise SystemExit(f"Assertion failed: {expr}; node={d}")' "$1" "$2"
+}
+
+fc_wait_node_expr() {
+    local name=$1 expr=$2 info
+    local deadline=$((SECONDS + 6))
+    while (( SECONDS < deadline )); do
+        info=$(fc_atspi find --name "$name")
+        if "$python" -c 'import json, sys; d = json.loads(sys.argv[1])
+raise SystemExit(0 if eval(sys.argv[2], {"__builtins__": {}}, {"d": d, "abs": abs}) else 1)' "$info" "$expr"; then
+            printf '%s\n' "$info"
+            return 0
+        fi
+        sleep 0.15
+    done
+    printf 'Timed out waiting for %s to satisfy %s; last=%s\n' "$name" "$expr" "$info" >&2
+    return 1
+}
+
+fc_case() {
+    local info step f_name fy dec_info inc_info bx by bw bh cx cy
+
+    case "$case_name" in
+        fc-inactive)
+            fc_start ''
+            sleep 0.4
+            fc_atspi absent --name 'Wrap lines' >/dev/null
+            fc_atspi absent --name 'Font size' >/dev/null
+            fc_atspi absent --name Volume >/dev/null
+            fc_check trace inactive "$case_dir/home"
+            ;;
+
+        fc-toggles-and-disabled)
+            fc_start 1
+            trace form-controls-tour-init
+
+            # Verify initial states of checkboxes and switches.
+            info=$(fc_atspi find --name 'Wrap lines')
+            fc_assert_json "$info" 'not d["checked"] and not d["indeterminate"]'
+            info=$(fc_atspi find --name 'Include headings')
+            fc_assert_json "$info" 'd["checked"]'
+            info=$(fc_atspi find --name 'Select all')
+            fc_assert_json "$info" 'd["indeterminate"]'
+            info=$(fc_atspi find --name Locked)
+            fc_assert_json "$info" 'not d["enabled"] or not d["sensitive"]'
+
+            info=$(fc_atspi find --name 'Show whitespace')
+            fc_assert_json "$info" 'not d["checked"]'
+            info=$(fc_atspi find --name Notifications)
+            fc_assert_json "$info" 'd["checked"]'
+            info=$(fc_atspi find --name 'Sync disabled')
+            fc_assert_json "$info" 'd["checked"] and (not d["enabled"] or not d["sensitive"])'
+
+            # Click Wrap lines -> Checked -> Unchecked.
+            fc_atspi click --name 'Wrap lines' >/dev/null
+            trace form-control-change --field control=checkbox --message 'reporting form control change'
+            fc_wait_node_expr 'Wrap lines' 'd["checked"]' >/dev/null
+            fc_atspi click --name 'Wrap lines' >/dev/null
+            fc_wait_node_expr 'Wrap lines' 'not d["checked"]' >/dev/null
+
+            # Select all: Indeterminate -> Checked.
+            fc_atspi click --name 'Select all' >/dev/null
+            fc_wait_node_expr 'Select all' 'd["checked"] and not d["indeterminate"]' >/dev/null
+
+            # Switch label click: Show whitespace toggles ONCE (Off -> On), not twice.
+            fc_atspi click-right --name 'Show whitespace' >/dev/null
+            trace form-control-change --field control=switch --message 'reporting form control change'
+            fc_wait_node_expr 'Show whitespace' 'd["checked"]' >/dev/null
+
+            # Keyboard focus ring + Space/Enter on Wrap lines.
+            fc_atspi click --name Notifications >/dev/null
+            # Walk with Shift+Tab or start from first control via Tab after clicking empty heading area:
+            # Instead, Tab through until Wrap lines is focused so keyboard focus ring is active.
+            for step in 1 2 3 4 5 6 7 8 9 10 11 12 13 14 15 16 17 18; do
+                fc_key Tab
+                sleep 0.08
+                info=$(fc_atspi focus)
+                f_name=$("$python" -c 'import json,sys; print(json.loads(sys.argv[1])["name"])' "$info")
+                if [[ $f_name == 'Locked' || $f_name == 'Sync disabled' ]]; then
+                    printf 'Tab unexpectedly focused disabled control %s\n' "$f_name" >&2
+                    return 1
+                fi
+                if [[ $f_name == 'Wrap lines' ]]; then
+                    break
+                fi
+            done
+            fc_atspi wait-focus --name 'Wrap lines' >/dev/null
+            sleep 0.15
+            fc_atspi crop --name 'Wrap lines' --out "$case_dir/checkbox-ring.png" >/dev/null
+            fc_check ring "$case_dir/checkbox-ring.png" 'Wrap lines after Tab' present
+
+            fc_key space
+            fc_wait_node_expr 'Wrap lines' 'd["checked"]' >/dev/null
+            fc_key Return
+            fc_wait_node_expr 'Wrap lines' 'not d["checked"]' >/dev/null
+
+            # Disabled controls ignore clicks.
+            fc_atspi click --name Locked >/dev/null
+            fc_atspi click --name 'Sync disabled' >/dev/null
+            sleep 0.2
+            info=$(fc_atspi find --name Locked)
+            fc_assert_json "$info" 'not d["checked"]'
+            info=$(fc_atspi find --name 'Sync disabled')
+            fc_assert_json "$info" 'd["checked"]'
+            fc_check trace no-disabled-change "$case_dir/home"
+            ;;
+
+        fc-radios)
+            fc_start 1
+            trace form-controls-tour-init
+
+            # Verify initial states of Appearance and Density radio groups.
+            info=$(fc_atspi find --name Light --role 'radio button')
+            fc_assert_json "$info" 'd["checked"] or d["selected"]'
+            info=$(fc_atspi find --name Dark --role 'radio button')
+            fc_assert_json "$info" 'not d["checked"]'
+            info=$(fc_atspi find --name 'Follow the system' --role 'radio button')
+            fc_assert_json "$info" 'not d["enabled"] or not d["sensitive"]'
+            info=$(fc_atspi find --name Comfortable --role 'radio button')
+            fc_assert_json "$info" 'not d["checked"]'
+
+            # Tab into Appearance: must land on Light (the checked option), skipping disabled controls.
+            for step in 1 2 3 4 5 6 7 8 9 10; do
+                fc_key Tab
+                sleep 0.08
+                info=$(fc_atspi focus)
+                f_name=$("$python" -c 'import json,sys; print(json.loads(sys.argv[1])["name"])' "$info")
+                if [[ $f_name == 'Light' ]]; then
+                    break
+                fi
+            done
+            fc_atspi wait-focus --name Light >/dev/null
+
+            # Arrows move and check, skip Follow the system, and wrap.
+            fc_key Down
+            fc_atspi wait-focus --name Dark >/dev/null
+            fc_wait_node_expr Dark 'd["checked"] or d["selected"]' >/dev/null
+            trace form-control-change --field control=radio_group --message 'reporting form control change'
+
+            fc_key Down
+            fc_atspi wait-focus --name Light >/dev/null
+            fc_wait_node_expr Light 'd["checked"] or d["selected"]' >/dev/null
+
+            fc_key Up
+            fc_atspi wait-focus --name Dark >/dev/null
+            fc_key Left
+            fc_atspi wait-focus --name Light >/dev/null
+            fc_key Right
+            fc_atspi wait-focus --name Dark >/dev/null
+
+            # One Tab leaves Appearance and enters Density on Comfortable WITHOUT checking it.
+            fc_key Tab
+            fc_atspi wait-focus --name Comfortable >/dev/null
+            info=$(fc_atspi find --name Comfortable --role 'radio button')
+            fc_assert_json "$info" 'not d["checked"]'
+
+            # Space checks Comfortable; arrows move between Comfortable and Compact.
+            fc_key space
+            fc_wait_node_expr Comfortable 'd["checked"] or d["selected"]' >/dev/null
+            fc_key Right
+            fc_atspi wait-focus --name Compact >/dev/null
+            fc_wait_node_expr Compact 'd["checked"] or d["selected"]' >/dev/null
+            fc_key Left
+            fc_atspi wait-focus --name Comfortable >/dev/null
+            fc_key Down
+            fc_atspi wait-focus --name Compact >/dev/null
+            fc_key Up
+            fc_atspi wait-focus --name Comfortable >/dev/null
+
+            # One more Tab leaves Density.
+            fc_key Tab
+            fc_atspi wait-focus --name Name >/dev/null
+            ;;
+
+        fc-text-fields-and-privacy)
+            fc_start 1
+            trace form-controls-tour-init
+
+            # Error toggle on Name: border and description change, then restore.
+            fc_atspi crop --name Name --out "$case_dir/name-normal.png" --scale 100 --pad 4 --extra-bottom 28 >/dev/null
+            fc_atspi click --name 'Toggle required error' --role 'push button' >/dev/null
+            fc_wait_node_expr Name '"Required" in d["description"]' >/dev/null
+            sleep 0.15
+            fc_atspi crop --name Name --out "$case_dir/name-error.png" --scale 100 --pad 4 --extra-bottom 28 >/dev/null
+            fc_check diff-images "$case_dir/name-normal.png" "$case_dir/name-error.png" 30 'Name error state'
+            fc_atspi crop --name Name --out "$case_dir/name-error-2x.png" --scale 200 --pad 4 --extra-bottom 28 >/dev/null
+            fc_check ocr tesseract "$case_dir/name-error-2x.png" --present Required
+            fc_atspi click --name 'Toggle required error' --role 'push button' >/dev/null
+            fc_wait_node_expr Name '"Required" not in d["description"]' >/dev/null
+
+            # Password field: masked bullets, copy refused, never logged.
+            info=$(fc_atspi find --name Password)
+            printf 'Password AT-SPI: %s\n' "$info"
+            fc_atspi crop --name Password --out "$case_dir/password-empty.png" --scale 100 >/dev/null
+            fc_atspi click --name Password >/dev/null
+            sleep 0.1
+            fc_type 'S3cr3tP4ss!'
+            sleep 0.2
+            fc_atspi crop --name Password --out "$case_dir/password-filled.png" --scale 100 >/dev/null
+            fc_check diff-images "$case_dir/password-empty.png" "$case_dir/password-filled.png" 20 'Password bullets rendered'
+            fc_atspi crop --name Password --out "$case_dir/password-filled-2x.png" --scale 200 >/dev/null
+            fc_check ocr tesseract "$case_dir/password-filled-2x.png" --absent 'S3cr3t' --absent 'P4ss'
+            fc_key ctrl+a
+            sleep 0.08
+            fc_key ctrl+c
+            sleep 0.1
+            fc_atspi click --name Name >/dev/null
+            sleep 0.1
+            fc_key ctrl+v
+            sleep 0.15
+            fc_atspi crop --name Name --out "$case_dir/name-after-pw-copy.png" --scale 200 >/dev/null
+            fc_check ocr tesseract "$case_dir/name-after-pw-copy.png" --absent 'S3cr3t' --absent 'P4ss'
+
+            # Code field: max_length(6) cuts 8 typed digits to 6 and logs text-field-limit.
+            fc_atspi click --name Code >/dev/null
+            sleep 0.1
+            fc_type '84729163'
+            trace text-field-limit
+            sleep 0.2
+            fc_atspi crop --name Code --out "$case_dir/code-limit.png" --scale 200 --pad 4 --extra-bottom 32 >/dev/null
+            fc_check ocr tesseract "$case_dir/code-limit.png" --present '6/6' --absent '84729163'
+
+            # Read-only & Disabled fields.
+            info=$(fc_atspi find --name 'Read-only')
+            fc_assert_json "$info" 'd["read_only"] or not d["editable"]'
+            info=$(fc_atspi find --name Disabled)
+            fc_assert_json "$info" 'not d["enabled"] or not d["sensitive"]'
+            fc_atspi click --name 'Read-only' >/dev/null
+            sleep 0.1
+            fc_key ctrl+a
+            sleep 0.08
+            fc_key ctrl+c
+            sleep 0.08
+            fc_type 'NOEDIT_SENTINEL'
+            sleep 0.15
+            fc_atspi click --name Name >/dev/null
+            sleep 0.1
+            fc_key ctrl+v
+            sleep 0.15
+            fc_atspi crop --name Name --out "$case_dir/name-pasted-ro.png" --scale 200 >/dev/null
+            fc_check ocr tesseract "$case_dir/name-pasted-ro.png" --present 'select and copy'
+
+            # Privacy audit: no typed value in logs.
+            fc_check trace no-leaks "$case_dir/home" 'S3cr3tP4ss!' '84729163' '847291' 'NOEDIT_SENTINEL'
+            ;;
+
+        fc-number-fields)
+            fc_start 1
+            trace form-controls-tour-init
+
+            # Initial values and ranges via AT-SPI Value.
+            info=$(fc_atspi wait-value --name 'Font size' --expected 14)
+            fc_assert_json "$info" 'd["min"] == 6 and d["max"] == 72'
+            fy=$("$python" -c 'import json,sys; print(json.loads(sys.argv[1])["bounds"]["y"])' "$info")
+            fc_atspi wait-value --name 'Line height' --expected 1.5 >/dev/null
+
+            # Font size keys: Up, Down, PageUp, PageDown, clamp at 6 (Decrement disabled) and 72 (Increment disabled).
+            fc_atspi click --name 'Font size' >/dev/null
+            sleep 0.1
+            fc_key Up
+            fc_atspi wait-value --name 'Font size' --expected 15 >/dev/null
+            fc_key Down
+            fc_atspi wait-value --name 'Font size' --expected 14 >/dev/null
+            fc_key Page_Up
+            fc_atspi wait-value --name 'Font size' --expected 24 >/dev/null
+            fc_key Page_Down
+            fc_atspi wait-value --name 'Font size' --expected 14 >/dev/null
+            fc_key Page_Down
+            fc_atspi wait-value --name 'Font size' --expected 6 >/dev/null
+            dec_info=$(fc_atspi find --name Decrement --near-y "$fy")
+            fc_assert_json "$dec_info" 'not d["enabled"] or not d["sensitive"]'
+
+            for step in 1 2 3 4 5 6 7; do
+                fc_key Page_Up
+                sleep 0.06
+            done
+            fc_atspi wait-value --name 'Font size' --expected 72 >/dev/null
+            inc_info=$(fc_atspi find --name Increment --near-y "$fy")
+            fc_assert_json "$inc_info" 'not d["enabled"] or not d["sensitive"]'
+
+            # Wheel over Font size must NOT change its value.
+            info=$(fc_atspi find --name 'Font size')
+            bx=$("$python" -c 'import json,sys; print(json.loads(sys.argv[1])["bounds"]["x"])' "$info")
+            by=$("$python" -c 'import json,sys; print(json.loads(sys.argv[1])["bounds"]["y"])' "$info")
+            bw=$("$python" -c 'import json,sys; print(json.loads(sys.argv[1])["bounds"]["w"])' "$info")
+            bh=$("$python" -c 'import json,sys; print(json.loads(sys.argv[1])["bounds"]["h"])' "$info")
+            timeout 5s xdotool mousemove $((bx + bw / 2)) $((by + bh / 2)) click --repeat 5 --delay 40 5
+            sleep 0.2
+            fc_atspi wait-value --name 'Font size' --expected 72 >/dev/null
+
+            # Line height typing, commits, invalid revert, clamp, and decimal stepping (1.1, 1.2, 1.3).
+            fc_atspi click --name 'Line height' >/dev/null
+            sleep 0.1
+            fc_key ctrl+a
+            fc_type '2.5'
+            fc_key Return
+            fc_atspi wait-value --name 'Line height' --expected 2.5 >/dev/null
+
+            fc_key ctrl+a
+            fc_type 'qzNotNum'
+            fc_key Tab
+            fc_atspi wait-value --name 'Line height' --expected 2.5 >/dev/null
+
+            fc_atspi click --name 'Line height' >/dev/null
+            sleep 0.1
+            fc_key ctrl+a
+            fc_type '7,89'
+            fc_key Tab
+            fc_atspi wait-value --name 'Line height' --expected 2.5 >/dev/null
+
+            fc_atspi click --name 'Line height' >/dev/null
+            sleep 0.1
+            fc_key ctrl+a
+            fc_type '9'
+            fc_key Tab
+            fc_atspi wait-value --name 'Line height' --expected 3.0 >/dev/null
+
+            fc_atspi click --name 'Line height' >/dev/null
+            sleep 0.1
+            fc_key ctrl+a
+            fc_type '1'
+            fc_key Return
+            fc_atspi wait-value --name 'Line height' --expected 1.0 >/dev/null
+            fc_key Up Up Up
+            fc_atspi wait-value --name 'Line height' --expected 1.3 >/dev/null
+            fc_atspi crop --name 'Line height' --out "$case_dir/line-height-13.png" --scale 200 >/dev/null
+            fc_check ocr tesseract "$case_dir/line-height-13.png" --present '1\.3' --absent '1\.3000'
+
+            fc_check trace number-commits "$case_dir/home"
+            fc_check trace no-leaks "$case_dir/home" 'qzNotNum' '7,89'
+            ;;
+
+        fc-sliders)
+            fc_start 1
+            trace form-controls-tour-init
+
+            info=$(fc_atspi wait-value --name Volume --expected 50)
+            fc_assert_json "$info" 'd["min"] == 0 and d["max"] == 100'
+            info=$(fc_atspi wait-value --name 'Disabled slider' --expected 25)
+            fc_assert_json "$info" 'not d["enabled"] or not d["sensitive"]'
+
+            # Focus Volume by tabbing from Line height.
+            fc_atspi click --name 'Line height' >/dev/null
+            sleep 0.1
+            fc_key Tab
+            fc_atspi wait-focus --name Volume >/dev/null
+
+            fc_key Right
+            fc_atspi wait-value --name Volume --expected 51 >/dev/null
+            fc_key Left
+            fc_atspi wait-value --name Volume --expected 50 >/dev/null
+            fc_key Page_Up
+            fc_atspi wait-value --name Volume --expected 60 >/dev/null
+            fc_key Page_Down
+            fc_atspi wait-value --name Volume --expected 50 >/dev/null
+            fc_key Home
+            fc_atspi wait-value --name Volume --expected 0 >/dev/null
+            sleep 0.15
+            fc_atspi crop --name Volume --out "$case_dir/slider-min.png" --scale 100 >/dev/null
+
+            fc_key End
+            fc_atspi wait-value --name Volume --expected 100 >/dev/null
+            sleep 0.15
+            fc_atspi crop --name Volume --out "$case_dir/slider-max.png" --scale 100 >/dev/null
+            fc_check diff-images "$case_dir/slider-min.png" "$case_dir/slider-max.png" 40 'Slider 0 vs 100'
+
+            # Space must do nothing on Slider.
+            fc_key space
+            sleep 0.15
+            fc_atspi wait-value --name Volume --expected 100 >/dev/null
+
+            # Drag track to left (~20%) then past right end (+40px outside track -> clamps at 100).
+            info=$(fc_atspi find --name Volume)
+            bx=$("$python" -c 'import json,sys; print(json.loads(sys.argv[1])["bounds"]["x"])' "$info")
+            by=$("$python" -c 'import json,sys; print(json.loads(sys.argv[1])["bounds"]["y"])' "$info")
+            bw=$("$python" -c 'import json,sys; print(json.loads(sys.argv[1])["bounds"]["w"])' "$info")
+            bh=$("$python" -c 'import json,sys; print(json.loads(sys.argv[1])["bounds"]["h"])' "$info")
+            cy=$((by + bh / 2))
+            fc_drag $((bx + bw / 2)) "$cy" $((bx + bw / 5)) "$cy"
+            sleep 0.2
+            info=$(fc_atspi find --name Volume)
+            fc_assert_json "$info" 'd["value"] is not None and d["value"] < 40'
+            fc_drag $((bx + bw / 5)) "$cy" $((bx + bw + 40)) "$cy"
+            fc_atspi wait-value --name Volume --expected 100 >/dev/null
+            trace form-control-change --field control=slider --message 'reporting form control change'
+
+            # Disabled slider ignores click and drag.
+            info=$(fc_atspi find --name 'Disabled slider')
+            bx=$("$python" -c 'import json,sys; print(json.loads(sys.argv[1])["bounds"]["x"])' "$info")
+            by=$("$python" -c 'import json,sys; print(json.loads(sys.argv[1])["bounds"]["y"])' "$info")
+            bw=$("$python" -c 'import json,sys; print(json.loads(sys.argv[1])["bounds"]["w"])' "$info")
+            bh=$("$python" -c 'import json,sys; print(json.loads(sys.argv[1])["bounds"]["h"])' "$info")
+            cy=$((by + bh / 2))
+            fc_drag $((bx + bw / 4)) "$cy" $((bx + bw * 3 / 4)) "$cy"
+            sleep 0.2
+            fc_atspi wait-value --name 'Disabled slider' --expected 25 >/dev/null
+            fc_check trace no-disabled-change "$case_dir/home"
+            ;;
+
+        *)
+            printf 'Unknown form-controls case %s\n' "$case_name" >&2
+            return 1
+            ;;
+    esac
+}
+
+prepare_case() {
+    run_case "$case_name" fc_case
+}
