@@ -1,2 +1,1 @@
-settings-ui
-i18n
+settings-ui,i18n
