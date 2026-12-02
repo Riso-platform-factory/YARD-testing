@@ -36,7 +36,7 @@ if newer:
     skipped = Counter(r["fields"].get("file") for r in events
                       if r["level"] == "INFO" and r["message"] == "save skipped")
     check(skipped == {"state.json": 1, "window.json": 1}, "Unexpected save-skip counts.")
-    matches = re.findall(r"WARN \[yard_migrate[^\]]*\] (state|window)(?:\.json)? has newer version 99, expected 1", diagnostic)
+    matches = re.findall(r"(?m)^\S+\s+WARN\s+\[yard_migrate[^\]]*\] (state|window)(?:\.json)? has newer version 99, expected 1", diagnostic)
     check(Counter(matches) == {"state": 1, "window": 1}, "Expected one newer-version diagnostic per file.")
     check(Counter(trace_warnings) == {"state has newer version 99, expected 1": 1,
                                      "window has newer version 99, expected 1": 1},
@@ -45,7 +45,7 @@ elif name in {"migration-corrupt", "migration-old"}:
     original = b"not JSON" if name == "migration-corrupt" else b'{"version":0,"windows":[]}'
     check((data / "state.json.corrupt.bak").read_bytes() == original, "Corrupt backup bytes differ.")
     check(json.loads((data / "state.json").read_bytes())["version"] == 1, "Fresh state was not written.")
-    check(len(re.findall(r"WARN \[yard_migrate[^\]]*\] state(?:\.json)? is corrupt and was moved aside", diagnostic)) == 1,
+    check(len(re.findall(r"(?m)^\S+\s+WARN\s+\[yard_migrate[^\]]*\] state(?:\.json)? is corrupt and was moved aside", diagnostic)) == 1,
           "Expected one corrupt-state diagnostic.")
     check(trace_warnings == ["state is corrupt and was moved aside"], "Expected one corrupt-state trace warning.")
 elif name == "migration-clean":

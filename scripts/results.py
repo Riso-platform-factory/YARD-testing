@@ -91,6 +91,8 @@ def ocr(args):
     image = Path(args.image)
     image.with_suffix(".txt").write_text(output, encoding="utf-8")
     lines = [" ".join(line.casefold().split()) for line in output.splitlines()]
+    if args.wrapped_phrase:
+        lines = [" ".join(line for line in lines if line)]
 
     def normalize_path(text):
         # OCR can insert spaces within a path or confuse slash direction.
@@ -101,7 +103,7 @@ def ocr(args):
         if Path(expected).is_absolute():
             match = next((n for n, line in enumerate(lines)
                           if normalize_path(expected) == normalize_path(line)), None)
-        elif args.phrase:
+        elif args.phrase or args.wrapped_phrase:
             needle = r"(?<!\w)" + re.escape(expected.casefold().rstrip(".")) + r"(?!\w)"
             match = next((n for n, line in enumerate(lines) if re.search(needle, line)), None)
         else:
@@ -580,6 +582,7 @@ def main():
     recognize.add_argument("image")
     recognize.add_argument("text", nargs="+")
     recognize.add_argument("--phrase", action="store_true")
+    recognize.add_argument("--wrapped-phrase", action="store_true")
     point = commands.add_parser("ocr-point")
     point.add_argument("engine")
     point.add_argument("image")

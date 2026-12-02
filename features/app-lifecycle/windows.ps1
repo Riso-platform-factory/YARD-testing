@@ -21,7 +21,8 @@ function Run-AppLifecycleCase([string]$Name) {
         $script:other = Start-Process $exe -ArgumentList 'dev' -WorkingDirectory $source -PassThru `
             -RedirectStandardOutput (Join-Path $caseDir second-stdout.log) `
             -RedirectStandardError (Join-Path $caseDir second-stderr.log)
-        if (-not $script:other.WaitForExit(15000) -or $script:other.ExitCode -ne 0) { throw 'Second launch did not exit successfully.' }
+        $null = $script:other.Handle
+        Wait-ForwardedYardExit $script:other
         Trace instance-request --message received --event-field paths=0 --event-field urls=0
         Trace app-reopen --field windows=0 --message 'restoring last window'
         $handle = Wait-Observation 'reopened window in the original YARD process' {

@@ -53,8 +53,18 @@ cache_case() {
                 click Reveal
                 trace external-open --field kind=reveal --message 'handed off'
                 wait_until 8 cache_card_crop revealed revealed
+                shot reveal-desktop
+                # The GTK portal can put a modal Open With chooser in front
+                # of YARD when the runner has no directory handler.
+                local chooser
+                chooser=$(xdotool search --onlyvisible --name '^Open With' | sed -n '1p') || chooser=''
+                if [[ -n $chooser ]]; then
+                    timeout 6s xdotool windowactivate --sync "$chooser"
+                    timeout 5s xdotool key --clearmodifiers Escape
+                fi
             fi ;;
     esac
+    timeout 6s xdotool windowactivate --sync "$yard_window"
     timeout 5s xdotool key --clearmodifiers ctrl+q
     wait_until 15 cache_exited
     wait "$app_pid"

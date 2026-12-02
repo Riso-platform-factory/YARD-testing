@@ -33,7 +33,8 @@ function Run-FileAssociationCase([string]$Name) {
         $script:other = Start-Process $exe -ArgumentList @('dev', ('"' + $one + '"')) -WorkingDirectory $source -PassThru `
             -RedirectStandardOutput (Join-Path $caseDir second-stdout.log) `
             -RedirectStandardError (Join-Path $caseDir second-stderr.log)
-        if (-not $script:other.WaitForExit(15000) -or $script:other.ExitCode -ne 0) { throw 'The second file launch did not exit successfully.' }
+        $null = $script:other.Handle
+        Wait-ForwardedYardExit $script:other
         Trace instance-request --message received --event-field paths=1 --event-field urls=0
     }
     if (-not $tour) {
@@ -43,8 +44,7 @@ function Run-FileAssociationCase([string]$Name) {
         if (Find-YardButton $script:yardWindow 'Opened 1 file(s)' -AnyControlType) { throw 'The inactive tour displayed a toast.' }
     } else {
         $label = "Opened $count file(s)"
-        $null = Wait-Observation $label { Find-YardButton $script:yardWindow $label -AnyControlType }
-        Capture delivered $script:yardWindow
+        Wait-YardToast $label delivered
         Trace file-handler-register --field extension=file_open_tour
         $ready = if ($Name -eq 'files-mixed') { 4 } else { 1 }
         if ($Name -ne 'files-forward') { Trace files-ready --field "count=$ready" }

@@ -488,20 +488,75 @@ function Read-Card([string]$Image, [string[]]$Expected, [switch]$Phrase,
     throw ($output -join ' ')
 }
 
+function Wait-ForwardedYardExit($Process) {
+    # The caller acquires Handle immediately after Start-Process, before a
+    # forwarded launch can disappear from PowerShell's process projection.
+    if (-not $Process.WaitForExit(15000)) { throw "Forwarding process PID $($Process.Id) did not exit." }
+    $Process.WaitForExit()
+    $exitCode = $Process.ExitCode
+    Driver-Log "Forwarding process PID $($Process.Id) exit code: $exitCode"
+    if ($null -eq $exitCode -or $exitCode -ne 0) { throw "Unexpected forwarding process exit code: '$exitCode'." }
+}
+
+function Wait-YardToast([string]$Label, [string]$Image, [string]$Action = '') {
+    $dpi = [DesktopInput]::GetDpiForWindow($script:yardHandle) / 96.0
+    $area = $script:yardWindow.Current.BoundingRectangle
+    $windowBounds = [Drawing.Rectangle]::FromLTRB([int]$area.Left, [int]$area.Top, [int]$area.Right, [int]$area.Bottom)
+    $visible = [Drawing.Rectangle]::Intersect([System.Windows.Forms.SystemInformation]::VirtualScreen, $windowBounds)
+    $height = [Math]::Max(1, [int](190 * $dpi))
+    $region = [Drawing.Rectangle]::new(0, [Math]::Max(0, $visible.Height - $height), $visible.Width, $height)
+    $null = Wait-Observation "visible toast '$Label'" {
+        $script:yardWindow = [System.Windows.Automation.AutomationElement]::FromHandle($script:yardHandle)
+        if ($Action -and -not (Find-YardButton $script:yardWindow $Action -AnyControlType)) { return }
+        Capture $Image $script:yardWindow $region
+        if (Find-YardButton $script:yardWindow $Label -AnyControlType) {
+            Driver-Log "UI Automation exposed '$Label'."
+            return $true
+        }
+        $ErrorActionPreference = 'Continue'
+        $ocrArgs = @($report, 'ocr', $tesseract, (Join-Path $caseDir "$Image.png"), $Label, '--wrapped-phrase')
+        $output = & python @ocrArgs 2>&1
+        if ($LASTEXITCODE -eq 0) {
+            Driver-Log ($output -join ' ')
+            return $true
+        }
+    } 8
+}
+
 function Wait-ExplorerSelection([string]$Path) {
     try { $shell = New-Object -ComObject Shell.Application }
     catch { throw [DesktopInputUnavailableException]::new('Explorer automation is unavailable in this desktop session.') }
     $parent = Split-Path -Parent $Path
-    $null = Wait-Observation "Explorer selection of the requested folder" {
-        foreach ($window in $shell.Windows()) {
-            if ($window.LocationURL -and $window.LocationURL.StartsWith('file:', [StringComparison]::OrdinalIgnoreCase)) {
+    $seen = [System.Collections.Generic.HashSet[string]]::new()
+    try {
+        $null = Wait-Observation "Explorer selection of the requested folder" {
+            foreach ($window in $shell.Windows()) {
+                if (-not $window.LocationURL -or -not $window.LocationURL.StartsWith('file:', [StringComparison]::OrdinalIgnoreCase)) { continue }
                 $folder = ([uri]$window.LocationURL).LocalPath.TrimEnd('\')
                 if ($folder -ne $parent.TrimEnd('\')) { continue }
-                foreach ($item in $window.Document.SelectedItems()) {
-                    if ($item.Path -eq $Path) { return $true }
+                $selected = @($window.Document.SelectedItems() | ForEach-Object { $_.Path })
+                [void]$seen.Add("Expected parent opened. Selected item names: $($selected | ForEach-Object { Split-Path -Leaf $_ })")
+                if ($selected -contains $Path) { return $true }
+
+                # Explorer's modern file list can expose selection through UIA
+                # even when its legacy automation document returns no items.
+                $element = [System.Windows.Automation.AutomationElement]::FromHandle([IntPtr]$window.HWND)
+                $leaf = Split-Path -Leaf $Path
+                foreach ($item in Find-Elements $element $descendants @{ Name = $leaf; IsOffscreen = $false }) {
+                    if ($item.Current.ControlType -notin [System.Windows.Automation.ControlType]::ListItem,
+                        [System.Windows.Automation.ControlType]::DataItem) { continue }
+                    $selection = Get-Pattern $item ([System.Windows.Automation.SelectionItemPattern]::Pattern)
+                    if ($selection) {
+                        [void]$seen.Add("UIA row '$leaf' IsSelected=$($selection.Current.IsSelected)")
+                        if ($selection.Current.IsSelected) { return $true }
+                    }
                 }
             }
         }
+    } catch {
+        foreach ($observation in $seen) { Driver-Log $observation }
+        if (-not $seen.Count) { Driver-Log 'Explorer automation did not expose the expected parent.' }
+        throw
     }
     Driver-Log 'Explorer opened the parent and selected the expected folder.'
     Capture explorer

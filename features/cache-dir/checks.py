@@ -18,7 +18,7 @@ elif case == "cache-obstructed":
     if cache.read_bytes() != b"cache obstruction\n":
         raise SystemExit("YARD changed the cache obstruction.")
     diagnostics = "\n".join(p.read_text(encoding="utf-8-sig", errors="replace") for p in logs.glob("yard.log*"))
-    warnings = re.findall(r"WARN \[yard_shell::cache\] the cache folder .*? of cache_tour was not created:", diagnostics)
+    warnings = re.findall(r"(?m)^\S+\s+WARN\s+\[yard_shell::cache\] the cache folder .*? of cache_tour was not created:", diagnostics)
     if len(warnings) != 1:
         raise SystemExit("Expected one cache directory diagnostic warning.")
     groups = {r["id"] for r in trace if r.get("name") == "cache-dir"}

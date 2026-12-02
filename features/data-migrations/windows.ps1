@@ -1,6 +1,7 @@
 ﻿$migrationChecks = Join-Path $PSScriptRoot checks.py
 
 function Run-MigrationCase([string]$Name) {
+    $revealFailure = $null
     $mode = $Name.Substring('migration-'.Length)
     $warning = 'Some saved files are from a newer version or could not be read. They were left untouched.'
     $action = 'Show folder'
@@ -26,16 +27,19 @@ function Run-MigrationCase([string]$Name) {
     Start-Yard $feature.tour $mode
     if ($mode) { Trace migrate-tour-init --field "case=$mode" }
     if ($mode -eq 'newer') {
-        $null = Wait-Observation 'localized warning toast and action' {
-            (Find-YardButton $script:yardWindow $warning -AnyControlType) -and
-                (Find-YardButton $script:yardWindow $action -AnyControlType)
-        }
-        Capture warning $script:yardWindow
+        if ($Name -eq 'migration-newer-vi') {
+            $null = Wait-Observation 'localized warning toast and action' {
+                (Find-YardButton $script:yardWindow $warning -AnyControlType) -and
+                    (Find-YardButton $script:yardWindow $action -AnyControlType)
+            }
+            Capture warning $script:yardWindow
+        } else { Wait-YardToast $warning warning $action }
         Trace toast-show --field kind=warning --message 'timer started'
         if ($Name -eq 'migration-reveal') {
             Click-Yard $action
             Trace external-open --field kind=reveal --message 'handed off'
-            Wait-ExplorerSelection (Join-Path $env:YARD_HOME data)
+            try { Wait-ExplorerSelection (Join-Path $env:YARD_HOME data) }
+            catch { $revealFailure = $_ }
         }
     } else {
         if (Find-YardButton $script:yardWindow $warning -AnyControlType) { throw 'Unexpected warning toast.' }
@@ -46,8 +50,10 @@ function Run-MigrationCase([string]$Name) {
         throw 'YARD did not close cleanly to finish saving its data.'
     }
     $output = & python $migrationChecks $Name $env:YARD_HOME
-    if ($LASTEXITCODE -ne 0) { throw 'Migration saved-file or diagnostics audit failed.' }
+    $code = $LASTEXITCODE
     Driver-Log ($output -join ' ')
+    if ($code -ne 0) { throw 'Migration saved-file or diagnostics audit failed.' }
+    if ($revealFailure) { throw $revealFailure }
 }
 
 function Run-FeatureCase([string]$Name) {

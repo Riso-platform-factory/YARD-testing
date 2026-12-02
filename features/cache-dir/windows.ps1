@@ -1,6 +1,7 @@
 $cacheChecks = Join-Path $PSScriptRoot checks.py
 
 function Run-CacheCase([string]$Name) {
+    $revealFailure = $null
     $root = Join-Path $caseDir 'home/cache'
     $platform = $Name -eq 'cache-localappdata'
     if ($platform) { $root = Join-Path $caseHome Cache }
@@ -31,7 +32,8 @@ function Run-CacheCase([string]$Name) {
             if ($Name -eq 'cache-reveal') {
                 Click-Yard Reveal
                 Trace external-open --field kind=reveal --message 'handed off'
-                Wait-ExplorerSelection $folder
+                try { Wait-ExplorerSelection $folder }
+                catch { $revealFailure = $_ }
             }
         }
     }
@@ -41,8 +43,10 @@ function Run-CacheCase([string]$Name) {
     }
     $auditHome = if ($platform) { $caseHome } else { $env:YARD_HOME }
     $output = & python $cacheChecks $Name $auditHome $folder
-    if ($LASTEXITCODE -ne 0) { throw 'The cache fixture or diagnostics audit failed.' }
+    $code = $LASTEXITCODE
     Driver-Log ($output -join ' ')
+    if ($code -ne 0) { throw 'The cache fixture or diagnostics audit failed.' }
+    if ($revealFailure) { throw $revealFailure }
 }
 
 function Run-FeatureCase([string]$Name) {
