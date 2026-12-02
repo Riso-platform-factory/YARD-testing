@@ -469,12 +469,14 @@ function Click-YardVisibleLabel([string]$Label, [string]$Image) {
 }
 
 function Read-Card([string]$Image, [string[]]$Expected, [switch]$Phrase) {
-    $options = if ($Phrase) { @('--phrase') } else { @() }
+    $imagePath = Join-Path $caseDir "$Image.png"
+    $ocrArguments = @($report, 'ocr', $tesseract, $imagePath) + $Expected
+    if ($Phrase) { $ocrArguments += '--phrase' }
     $timer = [Diagnostics.Stopwatch]::StartNew()
     do {
         Capture $Image $script:yardWindow
         $ErrorActionPreference = 'Continue'
-        $output = & python $report ocr $tesseract (Join-Path $caseDir "$Image.png") @Expected @options 2>&1
+        $output = & python @ocrArguments 2>&1
         $ErrorActionPreference = 'Stop'
         if ($LASTEXITCODE -eq 0) {
             Driver-Log ($output -join ' ')

@@ -12,9 +12,9 @@ def normalize(text):
     return " ".join(unicodedata.normalize("NFC", text).casefold().replace("…", "...").split())
 
 
-def screen(engine, image, language, expected):
+def screen(engine, image, language, expected, segmentation="11"):
     output = subprocess.check_output(
-        [engine, image, "stdout", "-l", language, "--psm", "11"],
+        [engine, image, "stdout", "-l", language, "--psm", segmentation],
         encoding="utf-8", stderr=subprocess.DEVNULL, timeout=10,
     )
     Path(image).with_suffix(".txt").write_text(output, encoding="utf-8")
@@ -60,8 +60,8 @@ def profile(operation, home, locale):
 
 def main():
     operation, *args = sys.argv[1:]
-    if operation == "screen":
-        screen(*args[:3], args[3:])
+    if operation in {"screen", "line"}:
+        screen(*args[:3], args[3:], segmentation="7" if operation == "line" else "11")
     elif operation == "greeting":
         engine, image, source, locale = args
         catalog = json.loads((Path(source) / f"examples/i18n_tour/locales/{locale}.json").read_text(

@@ -21,6 +21,13 @@ settings_recognize() {
         "$python" "$scripts/results.py" ocr tesseract "$case_dir/$image-fields.png" "$@" --phrase
 }
 
+settings_focus_is() {
+    local observed
+    observed=$(a11y current-focus '' --pid "$app_pid" --timeout 1) || return
+    printf 'AT-SPI focus after closing Sort: %s\n' "$observed"
+    [[ $observed == "$1" ]]
+}
+
 settings_key() {
     timeout 5s xdotool key --clearmodifiers "$@"
 }
@@ -57,7 +64,7 @@ settings_case() {
     if [[ $case_name != settings-builtins ]]; then
         settings_target 'Settings editor tour'
     fi
-    local field label
+    local field label previous_focus
     case "$case_name" in
         settings-open)
             card editor 'Settings' 'Preview' 'Page size'
@@ -85,12 +92,20 @@ settings_case() {
             wait_until 5 settings_check sort
             a11y absent name --pid "$app_pid"
             wait_until 8 settings_recognize sort-saved date
-            settings_target Sort
+            # The popover remembers the focus when it opens on mouse-up.
+            # The control processing mouse-down may already have changed focus.
+            a11y select Sort --pid "$app_pid" --press-only
+            if ! previous_focus=$(a11y current-focus '' --pid "$app_pid"); then
+                timeout 5s xdotool mouseup 1
+                return 1
+            fi
+            printf 'AT-SPI focus before opening Sort: %s\n' "$previous_focus"
+            timeout 5s xdotool mouseup 1
             a11y name name --pid "$app_pid"
             sleep 0.2
             settings_key Escape
-            a11y focused Sort --pid "$app_pid"
             a11y absent name --pid "$app_pid"
+            wait_until 5 settings_focus_is "$previous_focus"
             wait_until 8 settings_recognize sort-closed date
             settings_check sort
             ;;

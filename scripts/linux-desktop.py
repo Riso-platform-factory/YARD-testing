@@ -64,6 +64,11 @@ def find(args):
                         name, role = node.get_name(), node.get_role()
                         if name:
                             names.add(name)
+                        if args.operation == "current-focus":
+                            if node.get_state_set().contains(Atspi.StateType.FOCUSED):
+                                print(json.dumps([node.get_role_name(), name or ""]))
+                                return
+                            continue
                         if args.operation == "entry":
                             if role in (Atspi.Role.ENTRY, Atspi.Role.TEXT):
                                 text = node.get_text_iface()
@@ -104,7 +109,10 @@ def find(args):
                                        str(box.y + box.height // 2)]
                             if args.extend:
                                 command += ["keydown", "Control_L"]
-                            command += ["click", "1"]
+                            if args.press_only:
+                                command += ["mousedown", "1", "sleep", "0.15"]
+                            else:
+                                command += ["click", "1"]
                             if args.extend:
                                 command += ["keyup", "Control_L"]
                             subprocess.run(command, check=True, timeout=5)
@@ -191,13 +199,14 @@ def notification(args):
 parser = argparse.ArgumentParser()
 commands = parser.add_subparsers(dest="command", required=True)
 a11y = commands.add_parser("a11y")
-a11y.add_argument("operation", choices=("name", "absent", "focused", "invoke", "select", "entry"))
+a11y.add_argument("operation", choices=("name", "absent", "focused", "current-focus", "invoke", "select", "entry"))
 a11y.add_argument("name")
 a11y.add_argument("--pid", type=int)
 a11y.add_argument("--placeholder")
 a11y.add_argument("--window")
 a11y.add_argument("--timeout", type=float, default=8)
 a11y.add_argument("--extend", action="store_true")
+a11y.add_argument("--press-only", action="store_true")
 a11y.add_argument("--set-text")
 a11y.add_argument("--prompt-contains")
 dbus = commands.add_parser("dbus")

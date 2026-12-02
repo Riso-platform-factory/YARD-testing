@@ -137,7 +137,9 @@ function Run-I18nCase([string]$Name) {
             Trace settings-editor-change --field section=language --field field=locale
             Trace-I18nLocale en
             Invoke-I18nCheck verify $homePath en
-            Read-Card settings-en @('Settings', 'Language', 'Locale')
+            Read-Card settings-en @('Settings', 'Language')
+            $null = Find-I18nControl Locale
+            Driver-Log 'UI Automation verified the English locale field name.'
             Trace menus-set --message menu --event-field name=File --minimum 2
             Trace menus-set --message menu --event-field name=View --minimum 2
             throw [DesktopInputUnavailableException]::new('The open editor and the rebuilt English menu titles were verified. GPUI exposes no native application menu on Windows.')
@@ -147,7 +149,12 @@ function Run-I18nCase([string]$Name) {
             $null = Find-I18nControl 'Bỏ qua'
             Write-UiaTree $script:yardWindow 'toast-vi-uia.csv' -Raw
             Trace toast-show --message 'timer started' --minimum 2
-            Read-I18nCard toast screen @('vie', 'Thông báo từ bản thử ngôn ngữ')
+            $toast = Find-I18nControl 'Thông báo từ bản thử ngôn ngữ'
+            if ($toast.Current.ControlType -ne [System.Windows.Automation.ControlType]::StatusBar) {
+                throw 'UI Automation did not expose the localized informational toast as a status bar.'
+            }
+            Capture toast $script:yardWindow
+            Driver-Log 'UI Automation verified the exact Vietnamese toast title.'
         }
     }
 }
