@@ -18,6 +18,12 @@ public static class KbLayoutInput {
     [DllImport("user32.dll", CharSet = CharSet.Unicode, SetLastError = true)]
     public static extern IntPtr LoadKeyboardLayoutW(string klid, uint flags);
     [DllImport("user32.dll", SetLastError = true)]
+    public static extern bool UnloadKeyboardLayout(IntPtr hkl);
+    [DllImport("user32.dll")]
+    static extern int GetKeyboardLayoutList(int nBuff, [Out] IntPtr[] lpList);
+    [DllImport("user32.dll")]
+    static extern uint MapVirtualKeyExW(uint code, uint mapType, IntPtr hkl);
+    [DllImport("user32.dll", SetLastError = true)]
     static extern bool PostMessageW(IntPtr hWnd, uint msg, UIntPtr wParam, IntPtr lParam);
     [DllImport("user32.dll")]
     static extern uint GetWindowThreadProcessId(IntPtr hWnd, out uint pid);
@@ -70,6 +76,22 @@ public static class KbLayoutInput {
         return GetKeyboardLayout(tid);
     }
 
+    public static IntPtr[] ListLayouts() {
+        int count = GetKeyboardLayoutList(0, null);
+        if (count <= 0) return new IntPtr[0];
+        var list = new IntPtr[count];
+        int filled = GetKeyboardLayoutList(count, list);
+        if (filled <= 0) return new IntPtr[0];
+        if (filled == count) return list;
+        var trimmed = new IntPtr[filled];
+        Array.Copy(list, trimmed, filled);
+        return trimmed;
+    }
+
+    public static ushort ScanForVKey(uint vk, IntPtr hkl) {
+        return (ushort)MapVirtualKeyExW(vk, 0, hkl);
+    }
+
     public static bool RequestLayout(IntPtr hwnd, IntPtr hkl) {
         return PostMessageW(hwnd, WM_INPUTLANGCHANGEREQUEST, UIntPtr.Zero, hkl);
     }
@@ -120,11 +142,13 @@ function Run-KbLayoutCase([string]$Name) {
             Read-KbLayoutCard after-us @('Backtick')
         }
         kblayout-switch {
-            $usHkl = [KbLayoutInput]::LoadKeyboardLayoutW('00000409', 1)
+            $initialLayouts = @([KbLayoutInput]::ListLayouts())
             $deHkl = [KbLayoutInput]::LoadKeyboardLayoutW('00000407', 1)
+            $usHkl = [KbLayoutInput]::LoadKeyboardLayoutW('00000409', 1)
             if ($usHkl -eq [IntPtr]::Zero -or $deHkl -eq [IntPtr]::Zero) {
                 throw [DesktopInputUnavailableException]::new("LoadKeyboardLayoutW could not load US ($usHkl) and German ($deHkl) layouts on this runner.")
             }
+            $deWasLoaded = $initialLayouts -contains $deHkl
             try {
                 Start-Yard $feature.tour '1'
                 Trace keyboard-layout --message 'current layout'
@@ -140,12 +164,25 @@ function Run-KbLayoutCase([string]$Name) {
                 Trace keyboard-layout-tour-layout --message shown
                 Capture switched-de $script:yardWindow
 
-                # Punctuation maps to US physical positions; Ctrl+Shift+Z follows German Z (scan 0x15).
-                Send-LayoutScan @([UInt16]0x1D) ([UInt16]0x1A)
+                $activeHkl = [KbLayoutInput]::GetWindowLayout($script:yardHandle)
+                # GPUI's WindowsKeyboardMapper maps US '[' -> VK_OEM_4 (0xDB) and '`' -> VK_OEM_3 (0xC0)
+                # in the active layout, while letters like 'Z' (0x5A) follow the layout's own VK_Z.
+                $deBracketScan = [KbLayoutInput]::ScanForVKey(0xDB, $deHkl)
+                $deBacktickScan = [KbLayoutInput]::ScanForVKey(0xC0, $deHkl)
+                $deZScan = [KbLayoutInput]::ScanForVKey(0x5A, $deHkl)
+                Driver-Log ("German active HKL=0x{0:X}; scan codes: Bracket(VK_OEM_4)=0x{1:X2}, Backtick(VK_OEM_3)=0x{2:X2}, Z(VK_Z)=0x{3:X2}" -f $activeHkl.ToInt64(), $deBracketScan, $deBacktickScan, $deZScan)
+                if ($deBracketScan -eq 0 -or $deBacktickScan -eq 0 -or $deZScan -eq 0) {
+                    throw "MapVirtualKeyExW returned 0 for German layout HKL 0x$($deHkl.ToInt64().ToString('X'))."
+                }
+                if ($deBracketScan -eq 0x1A -or $deBacktickScan -eq 0x29 -or $deZScan -eq 0x2C) {
+                    throw "German scan codes did not remap away from US positions: bracket=0x$($deBracketScan.ToString('X2')) backtick=0x$($deBacktickScan.ToString('X2')) z=0x$($deZScan.ToString('X2'))."
+                }
+
+                Send-LayoutScan @([UInt16]0x1D) ([UInt16]$deBracketScan)
                 Trace keyboard-layout-tour-action --field 'action=keyboard_layout_tour::Bracket' --message fired
-                Send-LayoutScan @([UInt16]0x1D) ([UInt16]0x29)
+                Send-LayoutScan @([UInt16]0x1D) ([UInt16]$deBacktickScan)
                 Trace keyboard-layout-tour-action --field 'action=keyboard_layout_tour::Backtick' --message fired
-                Send-LayoutScan @([UInt16]0x1D, [UInt16]0x2A) ([UInt16]0x15)
+                Send-LayoutScan @([UInt16]0x1D, [UInt16]0x2A) ([UInt16]$deZScan)
                 Trace keyboard-layout-tour-action --field 'action=keyboard_layout_tour::ShiftZ' --message fired
 
                 # Selecting the same layout again must not trigger another rebuild.
@@ -168,6 +205,9 @@ function Run-KbLayoutCase([string]$Name) {
                         [void][KbLayoutInput]::RequestLayout($script:yardHandle, $usHkl)
                     }
                     [void][KbLayoutInput]::LoadKeyboardLayoutW('00000409', 1)
+                    if (-not $deWasLoaded -and $deHkl -ne [IntPtr]::Zero) {
+                        [void][KbLayoutInput]::UnloadKeyboardLayout($deHkl)
+                    }
                 } catch {}
             }
         }

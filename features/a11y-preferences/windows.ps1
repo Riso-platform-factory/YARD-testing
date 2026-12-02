@@ -67,11 +67,11 @@ public static class A11yPrefsNative {
 
 function Invoke-A11yPrefsCheck {
     $ErrorActionPreference = 'Continue'
-    if ($args.Count -ge 3 -and $args[0] -in @('write-settings', 'check-settings')) {
-        $output = $args[2] | & python $a11yPrefsChecks $args[0] $args[1] '-' 2>&1
-    } else {
-        $output = & python $a11yPrefsChecks @args 2>&1
+    $argv = @($args)
+    if ($argv.Count -ge 3 -and $argv[0] -in @('write-settings', 'check-settings')) {
+        $argv[2] = 'base64:' + [Convert]::ToBase64String([System.Text.Encoding]::UTF8.GetBytes([string]$argv[2]))
     }
+    $output = & python $a11yPrefsChecks @argv 2>&1
     if ($LASTEXITCODE -ne 0) { throw ($output -join ' ') }
     Driver-Log ($output -join ' ')
 }
@@ -110,11 +110,12 @@ function Capture-A11yRect([string]$Image, $Bounds) {
 function Wait-A11yPanelOcr([string]$Image, [string[]]$Patterns) {
     $scale = [DesktopInput]::GetDpiForWindow($script:yardHandle) / 96.0
     $region = [Drawing.Rectangle]::new(0, 0, [int](460 * $scale), [int](260 * $scale))
+    $panelImage = "$Image-panel"
     $timer = [Diagnostics.Stopwatch]::StartNew()
     do {
-        Capture $Image $script:yardWindow $region
+        Capture $panelImage $script:yardWindow $region
         try {
-            Invoke-A11yPrefsCheck panel-ocr $tesseract (Join-Path $caseDir "$Image.png") @Patterns
+            Invoke-A11yPrefsCheck panel-ocr $tesseract (Join-Path $caseDir "$panelImage.png") @Patterns
             return
         } catch {
             $last = $_

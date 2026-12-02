@@ -30,11 +30,11 @@ public static class ColorsClientCapture {
 
 function Invoke-ColorsCheck {
     $ErrorActionPreference = 'Continue'
-    if ($args.Count -ge 3 -and $args[0] -eq 'write-settings') {
-        $output = $args[2] | & python $colorsChecks $args[0] $args[1] '-' 2>&1
-    } else {
-        $output = & python $colorsChecks @args 2>&1
+    $argv = @($args)
+    if ($argv.Count -ge 3 -and $argv[0] -eq 'write-settings') {
+        $argv[2] = 'base64:' + [Convert]::ToBase64String([System.Text.Encoding]::UTF8.GetBytes([string]$argv[2]))
     }
+    $output = & python $colorsChecks @argv 2>&1
     if ($LASTEXITCODE -ne 0) { throw ($output -join ' ') }
     Driver-Log ($output -join ' ')
 }

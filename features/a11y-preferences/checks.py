@@ -1,5 +1,6 @@
 """Settings, PNG pixel/caret diff, OCR panel, and trace checks for a11y-preferences."""
 
+import base64
 import json
 from pathlib import Path
 import re
@@ -138,7 +139,14 @@ def median_patch(rows, channels, cx, cy, radius=2):
 
 
 def load_json_arg(arg):
-    text = sys.stdin.read() if arg == "-" else arg
+    if arg == "-":
+        text = sys.stdin.read()
+    elif arg.startswith("base64:"):
+        text = base64.b64decode(arg[7:]).decode("utf-8-sig")
+    elif arg.startswith("@"):
+        text = Path(arg[1:]).read_text(encoding="utf-8-sig")
+    else:
+        text = arg
     return json.loads(text.lstrip("\ufeff"))
 
 

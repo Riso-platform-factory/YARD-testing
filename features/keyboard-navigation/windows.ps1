@@ -122,16 +122,34 @@ function Get-KbNavFocus {
     }
 }
 
-function Wait-KbNavFocus([string]$Name = $null, [string]$ControlType = $null, [string]$Identity = $null, [string]$NotIdentity = $null) {
-    Wait-Observation "UIA focus (name='$Name' type='$ControlType' id='$Identity')" {
-        $f = Get-KbNavFocus
-        if (-not $f -or -not $f.Identity) { return }
-        if ($null -ne $Name -and $f.Name -cne $Name) { return }
-        if ($null -ne $ControlType -and $f.ControlType -cne $ControlType) { return }
-        if ($null -ne $Identity -and $f.Identity -cne $Identity) { return }
-        if ($null -ne $NotIdentity -and $f.Identity -ceq $NotIdentity) { return }
-        $f
-    } 6
+function Wait-KbNavFocus([string]$Name = '', [string]$ControlType = '', [string]$Identity = '', [string]$NotIdentity = '') {
+    try {
+        Wait-Observation "UIA focus (name='$Name' type='$ControlType' id='$Identity')" {
+            $f = Get-KbNavFocus
+            if (-not $f -or -not $f.Identity) { return }
+            if ($Name -and $f.Name -cne $Name) { return }
+            if ($ControlType -and $f.ControlType -cne $ControlType) { return }
+            if ($Identity -and $f.Identity -cne $Identity) { return }
+            if ($NotIdentity -and $f.Identity -ceq $NotIdentity) { return }
+            $f
+        } 6
+    } catch {
+        $failure = $_
+        try {
+            $raw = [System.Windows.Automation.AutomationElement]::FocusedElement
+            if ($raw) {
+                $rc = $raw.Current
+                Driver-Log "FocusedElement on timeout: name='$($rc.Name)' type='$($rc.ControlType.ProgrammaticName)' pid=$($rc.ProcessId) id='$($raw.GetRuntimeId() -join '.')'"
+            } else {
+                Driver-Log 'FocusedElement on timeout: <null>'
+            }
+        } catch { Driver-Log "Could not read FocusedElement on timeout: $_" }
+        try {
+            $script:yardWindow = [System.Windows.Automation.AutomationElement]::FromHandle($script:yardHandle)
+            Write-UiaTree $script:yardWindow 'kbnav-timeout-uia.csv' -Raw
+        } catch { Driver-Log "Could not dump UIA tree on timeout: $_" }
+        throw $failure
+    }
 }
 
 function Capture-KbNavRect([string]$Image, $Bounds, [int]$Pad = 6) {
@@ -197,6 +215,7 @@ function Run-KbNavCase([string]$Name) {
 
                 Send-KbNavKey Tab
                 $fIcon = Wait-KbNavFocus -Name 'Add' -ControlType 'ControlType.Button'
+                Start-Sleep -Milliseconds 150
                 Capture-KbNavRect 'icon-tab' $fIcon.Bounds
                 Invoke-KbNavCheck ring (Join-Path $caseDir 'icon-tab.png') 'Icon button Add after Tab' present
 
@@ -239,6 +258,7 @@ function Run-KbNavCase([string]$Name) {
                 Send-KbNavKey Tab
                 [void](Wait-KbNavFocus -Identity $fInput.Identity)
                 [KbNavInput]::TypeText('hello')
+                [System.Windows.Forms.Application]::DoEvents()
                 Send-KbNavKey Return
                 Trace keyboard-nav-tour-activate --field 'control=Text input' --message activated --event-field detail=hello
 
@@ -429,6 +449,7 @@ function Run-KbNavCase([string]$Name) {
                 Send-KbNavKey Tab
                 $fInput = Wait-KbNavFocus -Name 'Tour input'
                 [KbNavInput]::TypeText('abc')
+                [System.Windows.Forms.Application]::DoEvents()
                 Send-KbNavKey Left
                 Send-KbNavKey Right
                 Send-KbNavKey Home
