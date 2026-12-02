@@ -26,6 +26,12 @@ YARD is developed and run by hand on macOS. On Linux and Windows, YARD's runner 
 | #30 `app-lifecycle`: what quitting and closing the last window do on each system | `lifecycle_tour` | [#29](../../issues/29) | [#30](../../issues/30) |
 | #31 `data-migrations`: moving saved files to a new format, keeping newer and unreadable ones untouched | `migrate_tour` | [#31](../../issues/31) | [#32](../../issues/32) |
 | #32 `cache-dir`: a cache folder per extension in the system's cache location | `cache_tour` | [#33](../../issues/33) | [#34](../../issues/34) |
+| #33 `keyboard-navigation`: Tab order, focus rings, Space and Enter, modals, and arrows in tab bars, lists, and toolbars | `keyboard_nav_tour` | [#35](../../issues/35) | [#36](../../issues/36) |
+| #34 `a11y-preferences`: high contrast from the system, reduced motion, and text size | `a11y_prefs_tour` | [#37](../../issues/37) | [#38](../../issues/38) |
+| #35 `keyboard-layouts`: shortcuts mapped to the current keyboard layout | `keyboard_layout_tour` | [#39](../../issues/39) | [#40](../../issues/40) |
+| #41 `theme-color-registry`: colors extensions own, and colors users change | `colors_tour` | [#41](../../issues/41) | [#42](../../issues/42) |
+| #42 `vscode-themes`: VS Code themes, from extensions and with live reload | `themes_tour` | [#43](../../issues/43) | [#44](../../issues/44) |
+| #43 `icon-registry`: icons extensions own, and product icon themes | `icons_tour` | [#45](../../issues/45) | [#46](../../issues/46) |
 
 ## How a feature gets here
 
@@ -90,6 +96,12 @@ A feature's test extension is part of the application only while its part is und
 | `app-lifecycle` | `75a5dac` | `LIFECYCLE_TOUR` (`keep-alive`, `quit`) |
 | `data-migrations` | `f4561de` | `MIGRATE_TOUR` (`newer`, `corrupt`, `old`, `clean`) |
 | `cache-dir` | `a2d18cb` | `CACHE_TOUR` (`1`) |
+| `keyboard-navigation` | `a0cb1d3` | `KEYBOARD_NAV_TOUR` (`controls`, `modal`, `composites`) |
+| `a11y-preferences` | `2b2319c` | `A11Y_PREFS_TOUR` (`on`) |
+| `keyboard-layouts` | `7746d82` | `KEYBOARD_LAYOUT_TOUR` (`1`) |
+| `theme-color-registry` | `c335274` | `COLORS_TOUR` (`on`) |
+| `vscode-themes` | `510c9f9` | `THEMES_TOUR` (`on`) |
+| `icon-registry` | `8bd8ba2` | `ICONS_TOUR` (`on`) |
 
 Linux (bash):
 
