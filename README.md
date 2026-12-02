@@ -20,6 +20,8 @@ YARD is developed and run by hand on macOS. On Linux and Windows, YARD's runner 
 | #17 `tray`: an icon in the menu bar or notification area, with a menu of actions (`ext.set_tray`, `remove_tray`, `on_tray_activate`) | `tray_tour` | [#17](../../issues/17) | [#18](../../issues/18) |
 | #18 `autostart`: starting the application at login (`ext.launch_at_login`, `set_launch_at_login`) | `autostart_tour` | [#19](../../issues/19) | [#20](../../issues/20) |
 | #19 `accessibility`: roles and names for screen readers on the UI kit, shell, and command palette (GPUI's AccessKit) | `a11y_tour` | [#21](../../issues/21) | [#22](../../issues/22) |
+| #20 `settings-ui`: a settings editor built from each extension's schema, writing `settings.json` | `settings_editor_tour` | [#23](../../issues/23) | [#24](../../issues/24) |
+| #21 `i18n`: English and Vietnamese strings, chosen in settings or from the system | `i18n_tour` | [#25](../../issues/25) | [#26](../../issues/26) |
 
 ## How a feature gets here
 
@@ -78,6 +80,8 @@ A feature's test extension is part of the application only while its part is und
 | `extension-test-kit` | `856a7ac` | none: runs `cargo test -p yard_test -p command_palette` |
 | `secrets` | `d17d7af` | `SECRETS_TOUR` (`1`) |
 | `tray` | `2177511` | `TRAY_TOUR` (`1`) |
+| `settings-ui` | `0796fb6` | `SETTINGS_EDITOR_TOUR` (`1`) |
+| `i18n` | `02a2f58` | `I18N_TOUR` (`1`) |
 
 Linux (bash):
 
