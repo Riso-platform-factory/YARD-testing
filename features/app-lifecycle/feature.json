@@ -1,0 +1,32 @@
+{
+  "commit": "75a5dac0a28dfa0ab26655f2d57a17ae03257070",
+  "tour": "LIFECYCLE_TOUR",
+  "lifecycle": "lifecycle_tour",
+  "lifecycle_targets": [
+    "yard_app"
+  ],
+  "build_log": "app-lifecycle",
+  "label": "app-lifecycle",
+  "issues": {
+    "linux": 29,
+    "windows": 30
+  },
+  "cases": {
+    "linux": [
+      "lifecycle-default",
+      "lifecycle-quit",
+      "lifecycle-keep-alive",
+      "lifecycle-dock-stay",
+      "lifecycle-dock-reopen",
+      "lifecycle-dock-quit"
+    ],
+    "windows": [
+      "lifecycle-default",
+      "lifecycle-quit",
+      "lifecycle-keep-alive",
+      "lifecycle-dock-stay",
+      "lifecycle-dock-reopen",
+      "lifecycle-dock-quit"
+    ]
+  }
+}

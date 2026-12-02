@@ -1,0 +1,34 @@
+{
+  "commit": "a2d18cb7e5fd3b4b295a88ab33ddf2a016202739",
+  "tour": "CACHE_TOUR",
+  "lifecycle": "cache_tour",
+  "lifecycle_targets": [
+    "yard_app",
+    "yard_paths"
+  ],
+  "build_log": "cache-dir",
+  "label": "cache-dir",
+  "issues": {
+    "linux": 33,
+    "windows": 34
+  },
+  "cases": {
+    "linux": [
+      "cache-inactive",
+      "cache-home",
+      "cache-obstructed",
+      "cache-platform-macos",
+      "cache-reveal",
+      "cache-xdg",
+      "cache-default-linux"
+    ],
+    "windows": [
+      "cache-inactive",
+      "cache-home",
+      "cache-obstructed",
+      "cache-platform-macos",
+      "cache-reveal",
+      "cache-localappdata"
+    ]
+  }
+}

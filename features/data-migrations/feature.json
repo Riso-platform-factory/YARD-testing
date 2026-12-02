@@ -1,0 +1,35 @@
+{
+  "commit": "f4561de8fe968ffc981ade06e1689377fa0fcac5",
+  "tour": "MIGRATE_TOUR",
+  "lifecycle": "migrate_tour",
+  "lifecycle_targets": [
+    "yard_app",
+    "yard_migrate"
+  ],
+  "build_log": "data-migrations",
+  "label": "data-migrations",
+  "issues": {
+    "linux": 31,
+    "windows": 32
+  },
+  "cases": {
+    "linux": [
+      "migration-inactive",
+      "migration-newer",
+      "migration-newer-vi",
+      "migration-corrupt",
+      "migration-old",
+      "migration-clean",
+      "migration-reveal"
+    ],
+    "windows": [
+      "migration-inactive",
+      "migration-newer",
+      "migration-newer-vi",
+      "migration-corrupt",
+      "migration-old",
+      "migration-clean",
+      "migration-reveal"
+    ]
+  }
+}

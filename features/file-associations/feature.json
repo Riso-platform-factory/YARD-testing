@@ -1,0 +1,39 @@
+{
+  "commit": "db92f636a1a2db9716e5a932ed3d9963f8b8a8fc",
+  "tour": "FILE_OPEN_TOUR",
+  "lifecycle": "file_open_tour",
+  "lifecycle_targets": [
+    "yard_app"
+  ],
+  "build_log": "file-associations",
+  "label": "file-associations",
+  "issues": {
+    "linux": 27,
+    "windows": 28
+  },
+  "cases": {
+    "linux": [
+      "files-inactive",
+      "files-single",
+      "files-mixed",
+      "files-flag",
+      "files-unclaimed",
+      "files-forward",
+      "files-package",
+      "files-installed"
+    ],
+    "windows": [
+      "files-inactive",
+      "files-single",
+      "files-mixed",
+      "files-flag",
+      "files-unclaimed",
+      "files-forward",
+      "files-package",
+      "files-installed"
+    ]
+  },
+  "no_app_cases": [
+    "files-package"
+  ]
+}

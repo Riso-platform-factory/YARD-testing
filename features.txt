@@ -1,1 +1,1 @@
-settings-ui,i18n
+settings-ui,i18n,file-associations,app-lifecycle,data-migrations,cache-dir

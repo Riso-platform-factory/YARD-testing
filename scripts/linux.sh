@@ -94,9 +94,13 @@ click() {
 }
 
 start_app() {
-    export YARD_HOME="${case_home:-$case_dir/home}"
-    mkdir -p "$YARD_HOME"
-    (cd "$source_dir" && exec "$CARGO_TARGET_DIR/debug/yard" dev) >stdout.log 2>stderr.log &
+    if [[ ${yard_platform_home:-no} == yes ]]; then
+        unset YARD_HOME
+    else
+        export YARD_HOME="${case_home:-$case_dir/home}"
+        mkdir -p "$YARD_HOME"
+    fi
+    (cd "$source_dir" && exec "$CARGO_TARGET_DIR/debug/yard" dev "$@") >stdout.log 2>stderr.log &
     app_pid=$!
     trace window-open --timeout 40
     wait_until 20 find_window

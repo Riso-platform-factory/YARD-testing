@@ -468,13 +468,14 @@ function Click-YardVisibleLabel([string]$Label, [string]$Image) {
     Driver-Log "Clicked uniquely visible '$Label' using $Image.png and its OCR coordinates."
 }
 
-function Read-Card([string]$Image, [string[]]$Expected, [switch]$Phrase) {
+function Read-Card([string]$Image, [string[]]$Expected, [switch]$Phrase,
+    [Drawing.Rectangle]$Region = [Drawing.Rectangle]::Empty) {
     $imagePath = Join-Path $caseDir "$Image.png"
     $ocrArguments = @($report, 'ocr', $tesseract, $imagePath) + $Expected
     if ($Phrase) { $ocrArguments += '--phrase' }
     $timer = [Diagnostics.Stopwatch]::StartNew()
     do {
-        Capture $Image $script:yardWindow
+        Capture $Image $script:yardWindow $Region
         $ErrorActionPreference = 'Continue'
         $output = & python @ocrArguments 2>&1
         $ErrorActionPreference = 'Stop'
@@ -487,12 +488,36 @@ function Read-Card([string]$Image, [string[]]$Expected, [switch]$Phrase) {
     throw ($output -join ' ')
 }
 
-function Start-Yard([string]$TourVariable, [string]$Tour) {
-    $env:YARD_HOME = if ($caseHome) { $caseHome } else { Join-Path $caseDir home }
-    Set-Item -LiteralPath "Env:$TourVariable" -Value $Tour
-    New-Item -Path $env:YARD_HOME -ItemType Directory -Force | Out-Null
+function Wait-ExplorerSelection([string]$Path) {
+    try { $shell = New-Object -ComObject Shell.Application }
+    catch { throw [DesktopInputUnavailableException]::new('Explorer automation is unavailable in this desktop session.') }
+    $parent = Split-Path -Parent $Path
+    $null = Wait-Observation "Explorer selection of the requested folder" {
+        foreach ($window in $shell.Windows()) {
+            if ($window.LocationURL -and $window.LocationURL.StartsWith('file:', [StringComparison]::OrdinalIgnoreCase)) {
+                $folder = ([uri]$window.LocationURL).LocalPath.TrimEnd('\')
+                if ($folder -ne $parent.TrimEnd('\')) { continue }
+                foreach ($item in $window.Document.SelectedItems()) {
+                    if ($item.Path -eq $Path) { return $true }
+                }
+            }
+        }
+    }
+    Driver-Log 'Explorer opened the parent and selected the expected folder.'
+    Capture explorer
+}
+
+function Start-Yard([string]$TourVariable, [string]$Tour, [string[]]$LaunchArguments = @(), [switch]$PlatformHome) {
+    if ($PlatformHome) { Remove-Item Env:YARD_HOME -ErrorAction SilentlyContinue }
+    else {
+        $env:YARD_HOME = if ($caseHome) { $caseHome } else { Join-Path $caseDir home }
+        New-Item -Path $env:YARD_HOME -ItemType Directory -Force | Out-Null
+    }
+    if ($Tour) { Set-Item -LiteralPath "Env:$TourVariable" -Value $Tour }
+    else { Remove-Item -LiteralPath "Env:$TourVariable" -ErrorAction SilentlyContinue }
     $options = @{
-        ArgumentList = 'dev'; WorkingDirectory = $source; PassThru = $true
+        ArgumentList = @('dev') + @($LaunchArguments | ForEach-Object { '"' + $_ + '"' })
+        WorkingDirectory = $source; PassThru = $true
         RedirectStandardOutput = (Join-Path $caseDir stdout.log)
         RedirectStandardError = (Join-Path $caseDir stderr.log)
     }
