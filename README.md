@@ -22,6 +22,10 @@ YARD is developed and run by hand on macOS. On Linux and Windows, YARD's runner 
 | #19 `accessibility`: roles and names for screen readers on the UI kit, shell, and command palette (GPUI's AccessKit) | `a11y_tour` | [#21](../../issues/21) | [#22](../../issues/22) |
 | #20 `settings-ui`: a settings editor built from each extension's schema, writing `settings.json` | `settings_editor_tour` | [#23](../../issues/23) | [#24](../../issues/24) |
 | #21 `i18n`: English and Vietnamese strings, chosen in settings or from the system | `i18n_tour` | [#25](../../issues/25) | [#26](../../issues/26) |
+| #29 `file-associations`: opening YARD with files, from the command line or the system's file types | `file_open_tour` | [#27](../../issues/27) | [#28](../../issues/28) |
+| #30 `app-lifecycle`: what quitting and closing the last window do on each system | `lifecycle_tour` | [#29](../../issues/29) | [#30](../../issues/30) |
+| #31 `data-migrations`: moving saved files to a new format, keeping newer and unreadable ones untouched | `migrate_tour` | [#31](../../issues/31) | [#32](../../issues/32) |
+| #32 `cache-dir`: a cache folder per extension in the system's cache location | `cache_tour` | [#33](../../issues/33) | [#34](../../issues/34) |
 
 ## How a feature gets here
 
@@ -82,6 +86,10 @@ A feature's test extension is part of the application only while its part is und
 | `tray` | `2177511` | `TRAY_TOUR` (`1`) |
 | `settings-ui` | `0796fb6` | `SETTINGS_EDITOR_TOUR` (`1`) |
 | `i18n` | `02a2f58` | `I18N_TOUR` (`1`) |
+| `file-associations` | `db92f63` | `FILE_OPEN_TOUR` (`on`), with file paths after `dev` |
+| `app-lifecycle` | `75a5dac` | `LIFECYCLE_TOUR` (`keep-alive`, `quit`) |
+| `data-migrations` | `f4561de` | `MIGRATE_TOUR` (`newer`, `corrupt`, `old`, `clean`) |
+| `cache-dir` | `a2d18cb` | `CACHE_TOUR` (`1`) |
 
 Linux (bash):
 
