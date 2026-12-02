@@ -35,6 +35,29 @@ function Click-SettingsControl([string]$Label) {
     Driver-Log "Clicked UI Automation control '$Label'"
 }
 
+function Get-SettingsFocus {
+    $element = [System.Windows.Automation.AutomationElement]::FocusedElement
+    if (-not $element) {
+        return [pscustomobject]@{ Name = $null; ControlType = $null; RuntimeId = $null; InsideYard = $false }
+    }
+    $current = $element.Current
+    $runtimeId = $element.GetRuntimeId() -join '.'
+    $insideYard = $false
+    $walker = [System.Windows.Automation.TreeWalker]::RawViewWalker
+    for ($node = $element; $node; $node = $walker.GetParent($node)) {
+        if ($node.Current.NativeWindowHandle -eq $script:yardHandle.ToInt64()) {
+            $insideYard = $true
+            break
+        }
+    }
+    [pscustomobject]@{
+        Name = $current.Name
+        ControlType = $current.ControlType.ProgrammaticName
+        RuntimeId = $runtimeId
+        InsideYard = $insideYard
+    }
+}
+
 function Set-SettingsInput([string]$Label, [string]$Value, [switch]$Blur) {
     Click-SettingsControl $Label
     Send-SettingsKey '^a{BACKSPACE}'
@@ -91,15 +114,29 @@ function Run-SettingsCase([string]$Name) {
                 -not (Find-YardButton $script:yardWindow name -AnyControlType)
             }
             Read-Card sort-saved @('date') -Phrase
+            $before = Wait-Observation 'stable focus before opening Sort' { Get-SettingsFocus }
+            Driver-Log "UI Automation focus before Sort opened: $($before | ConvertTo-Json -Compress)."
+            if (-not $before.InsideYard -or -not $before.RuntimeId) { throw 'No identifiable focus inside YARD before opening Sort.' }
             Click-SettingsControl Sort
             $null = Find-SettingsControl name
             Start-Sleep -Milliseconds 200
             Send-SettingsKey '{ESC}'
-            $null = Wait-Observation 'focus returned to Sort' {
-                [System.Windows.Automation.AutomationElement]::FocusedElement.Current.Name -ceq 'Sort' -and
-                    -not (Find-YardButton $script:yardWindow name -AnyControlType)
+            try {
+                $null = Wait-Observation 'focus restored and Sort options gone after Escape' {
+                    $after = Get-SettingsFocus
+                    $script:yardWindow = [System.Windows.Automation.AutomationElement]::FromHandle($script:yardHandle)
+                    $after.InsideYard -and $after.RuntimeId -ceq $before.RuntimeId -and
+                        -not (Find-YardButton $script:yardWindow name -AnyControlType)
+                }
+            } catch {
+                $failure = $_
+                try {
+                    $after = Get-SettingsFocus
+                    Driver-Log "UI Automation focus after Escape timeout: $($after | ConvertTo-Json -Compress)."
+                } catch { Driver-Log "Could not query UI Automation focus after Escape timeout. $_" }
+                throw $failure
             }
-            Driver-Log 'UI Automation focus returned to Sort.'
+            Driver-Log "UI Automation restored focus to RuntimeId $($before.RuntimeId)."
             Read-Card sort-closed @('Settings', 'date') -Phrase
             Test-SettingsFile sort
         }
