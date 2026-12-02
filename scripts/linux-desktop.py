@@ -77,7 +77,11 @@ def find(args):
                         if name != args.name:
                             continue
                         if args.operation == "name":
-                            return
+                            if args.placeholder is None or node.get_attributes().get("placeholder-text") == args.placeholder:
+                                print(f"AT-SPI exposed {name!r}" +
+                                      (f" with placeholder {args.placeholder!r}" if args.placeholder else ""))
+                                return
+                            continue
                         if args.operation == "focused":
                             if node.get_state_set().contains(Atspi.StateType.FOCUSED):
                                 print(f"AT-SPI focus returned to {name!r}")
@@ -190,6 +194,7 @@ a11y = commands.add_parser("a11y")
 a11y.add_argument("operation", choices=("name", "absent", "focused", "invoke", "select", "entry"))
 a11y.add_argument("name")
 a11y.add_argument("--pid", type=int)
+a11y.add_argument("--placeholder")
 a11y.add_argument("--window")
 a11y.add_argument("--timeout", type=float, default=8)
 a11y.add_argument("--extend", action="store_true")

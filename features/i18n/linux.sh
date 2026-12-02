@@ -9,8 +9,13 @@ i18n_capture() {
     local image="$case_dir/$1.png"
     local operation=$2
     shift 2
-    timeout 8s import -window "$yard_window" -resize 200% "$image" &&
-        i18n_check "$operation" tesseract "$image" "$@"
+    timeout 8s import -window "$yard_window" -resize 200% "$image" || return
+    if [[ $operation == greeting && $2 == en ]]; then
+        local crop="${image%.png}-card.png"
+        timeout 6s convert "$image" -crop 620x600+0+65 +repage -resize 150% -colorspace gray "$crop" || return
+        image=$crop
+    fi
+    i18n_check "$operation" tesseract "$image" "$@"
 }
 
 i18n_key() {
@@ -78,7 +83,8 @@ i18n_case() {
             trace menus-set --message menu --event-field name=Tệp
             trace menus-set --message menu --event-field name=Xem
             i18n_key ctrl+shift+p
-            wait_until 8 i18n_capture palette screen vie 'Chạy lệnh…'
+            a11y name 'Lệnh' --pid "$app_pid" --placeholder 'Chạy lệnh…'
+            shot palette
             timeout 5s xdotool type --clearmodifiers zzzyardnomatchzzz
             wait_until 8 i18n_capture no-matches screen vie 'Không có kết quả'
             printf 'The palette and rebuilt Vietnamese menu titles were verified. GPUI stores application menus on Linux and exposes no native application menu to open.\n'

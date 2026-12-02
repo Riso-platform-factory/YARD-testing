@@ -10,6 +10,17 @@ settings_target() {
     printf 'Clicked AT-SPI control %s\n' "$1"
 }
 
+settings_recognize() {
+    local image=$1 width height
+    shift
+    timeout 8s import -window "$yard_window" -resize 200% "$case_dir/$image.png" &&
+        read -r width height < <(identify -format '%w %h\n' "$case_dir/$image.png") &&
+        timeout 6s convert "$case_dir/$image.png" \
+            -crop "$((width * 40 / 100))x$((height * 53 / 100))+$((width * 37 / 100))+$((height * 10 / 100))" \
+            +repage -resize 150% -colorspace gray "$case_dir/$image-fields.png" &&
+        "$python" "$scripts/results.py" ocr tesseract "$case_dir/$image-fields.png" "$@" --phrase
+}
+
 settings_key() {
     timeout 5s xdotool key --clearmodifiers "$@"
 }
@@ -63,7 +74,7 @@ settings_case() {
             for label in Preview Sort 'Page size' Greeting; do
                 a11y name "Reset $label" --pid "$app_pid"
             done
-            card modified Modified
+            wait_until 8 settings_recognize modified 'Preview Modified Reset' 'Sort Modified Reset' 'Page size Modified Reset' 'Greeting Modified Reset'
             ;;
         settings-sort-keys)
             settings_target Sort
@@ -73,20 +84,20 @@ settings_case() {
             settings_change sort
             wait_until 5 settings_check sort
             a11y absent name --pid "$app_pid"
-            card sort-saved date
+            wait_until 8 settings_recognize sort-saved date
             settings_target Sort
             a11y name name --pid "$app_pid"
             sleep 0.2
             settings_key Escape
             a11y focused Sort --pid "$app_pid"
             a11y absent name --pid "$app_pid"
-            card sort-closed Settings date
+            wait_until 8 settings_recognize sort-closed date
             settings_check sort
             ;;
         settings-invalid-number)
             settings_input 'Page size' 0
             trace settings-editor-change --field section=settings_editor_tour --field field=page_size --level INFO --message refused
-            card refused 'Enter a number of at least 1.'
+            wait_until 8 settings_recognize refused 'Enter a number of at least 1.'
             settings_check page
             ;;
         settings-reset)
@@ -101,7 +112,7 @@ settings_case() {
             trace external-open --field kind=open --message 'handed off'
             settings_check reload
             trace settings-reload --message changed --event-field section=settings_editor_tour
-            card reloaded Runner-fixture-reloaded Modified
+            wait_until 8 settings_recognize reloaded Runner-fixture-reloaded 'Advanced Modified Reset'
             a11y name 'Reset Advanced' --pid "$app_pid"
             printf 'The hand-off and reload were verified. The runner has no configured desktop JSON editor to verify the associated app opens.\n'
             return 77

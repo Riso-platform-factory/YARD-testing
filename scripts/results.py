@@ -101,6 +101,9 @@ def ocr(args):
         if Path(expected).is_absolute():
             match = next((n for n, line in enumerate(lines)
                           if normalize_path(expected) == normalize_path(line)), None)
+        elif args.phrase:
+            needle = r"(?<!\w)" + re.escape(expected.casefold().rstrip(".")) + r"(?!\w)"
+            match = next((n for n, line in enumerate(lines) if re.search(needle, line)), None)
         else:
             match = next((n for n, line in enumerate(lines) if expected.casefold() == line), None)
         if match is None:
@@ -112,35 +115,58 @@ def ocr(args):
     print(f"{image.name} / {image.with_suffix('.txt').name}: OCR found {args.text}")
 
 
+def word_tokens(text):
+    return re.findall(r"\w+", text.casefold())
+
+
+def ocr_lines(source):
+    groups = defaultdict(list)
+    for row in csv.DictReader(source, delimiter="\t", quoting=csv.QUOTE_NONE):
+        if row["level"] == "5" and row["text"].strip():
+            key = tuple(row[field] for field in ("page_num", "block_num", "par_num", "line_num"))
+            groups[key].append(row)
+    return list(groups.values())
+
+
+def word_box(words):
+    left = min(int(word["left"]) for word in words)
+    top = min(int(word["top"]) for word in words)
+    right = max(int(word["left"]) + int(word["width"]) for word in words)
+    bottom = max(int(word["top"]) + int(word["height"]) for word in words)
+    return left, top, right, bottom
+
+
+def phrase_boxes(lines, text):
+    expected = word_tokens(text)
+    for line in lines:
+        normalized = [(token, word) for word in line for token in word_tokens(word["text"])]
+        for start in range(len(normalized) - len(expected) + 1):
+            window = normalized[start:start + len(expected)]
+            if [token for token, _ in window] == expected:
+                yield word_box([word for _, word in window])
+
+
+def ocr_point(args):
+    output = subprocess.check_output(
+        [args.engine, args.image, "stdout", "--psm", "11", "tsv"],
+        encoding="utf-8", stderr=subprocess.DEVNULL, timeout=10,
+    )
+    image = Path(args.image)
+    image.with_name(image.stem + "-screen.tsv").write_text(output, encoding="utf-8")
+    boxes = list(phrase_boxes(ocr_lines(output.splitlines()), args.label))
+    if len(boxes) != 1:
+        raise SystemExit(f"{image.name}: expected one visible {args.label!r}, found {len(boxes)}.")
+    left, top, right, bottom = boxes[0]
+    print(json.dumps({"x": (left + right) // 4, "y": (top + bottom) // 4}))
+
+
 def notification_box(args):
-    def tokens(text):
-        return re.findall(r"[\w]+", text.casefold())
-
-    def box(words):
-        left = min(int(word["left"]) for word in words)
-        top = min(int(word["top"]) for word in words)
-        right = max(int(word["left"]) + int(word["width"]) for word in words)
-        bottom = max(int(word["top"]) + int(word["height"]) for word in words)
-        return left, top, right, bottom
-
     with open(args.tsv, encoding="utf-8-sig", newline="") as source:
-        groups = defaultdict(list)
-        # Tesseract writes literal quotes in OCR text, including stray opening quotes.
-        for row in csv.DictReader(source, delimiter="\t", quoting=csv.QUOTE_NONE):
-            if row["level"] == "5" and row["text"].strip():
-                key = tuple(row[field] for field in ("page_num", "block_num", "par_num", "line_num"))
-                groups[key].append(row)
-    lines = list(groups.values())
+        lines = ocr_lines(source)
     observed = [" ".join(word["text"] for word in line) for line in lines]
 
     def matches(text):
-        expected = tokens(text)
-        for line in lines:
-            normalized = [(token, word) for word in line for token in tokens(word["text"])]
-            for start in range(len(normalized) - len(expected) + 1):
-                window = normalized[start:start + len(expected)]
-                if [token for token, _ in window] == expected:
-                    yield box([word for _, word in window])
+        return phrase_boxes(lines, text)
 
     point = None
     if args.target == "header":
@@ -163,11 +189,11 @@ def notification_box(args):
                         timestamp = re.match(r"^[\d :]{2,8}[AP]?M\b", stamp, re.I)
                         if not timestamp:
                             continue
-                        left, top, right, bottom = box(line[:len(timestamp[0].split())])
+                        left, top, right, bottom = word_box(line[:len(timestamp[0].split())])
                         if 0 < title[1] - top <= 60 and abs(left - title[0]) <= 30:
                             chevron = next((word for word in line if re.fullmatch(r"[vV⌄∨]+", word["text"])), None)
                             if chevron:
-                                x1, y1, x2, y2 = box([chevron])
+                                x1, y1, x2, y2 = word_box([chevron])
                                 point = ((x1 + x2) // 2, (y1 + y2) // 2)
                             else:
                                 point = (right + max(12, bottom - top + 4), (top + bottom) // 2)
@@ -552,6 +578,11 @@ def main():
     recognize.add_argument("engine")
     recognize.add_argument("image")
     recognize.add_argument("text", nargs="+")
+    recognize.add_argument("--phrase", action="store_true")
+    point = commands.add_parser("ocr-point")
+    point.add_argument("engine")
+    point.add_argument("image")
+    point.add_argument("label")
     locate = commands.add_parser("notification-box")
     locate.add_argument("tsv")
     locate.add_argument("title")
@@ -565,6 +596,8 @@ def main():
         check_trace(arguments)
     elif arguments.command == "ocr":
         ocr(arguments)
+    elif arguments.command == "ocr-point":
+        ocr_point(arguments)
     elif arguments.command == "notification-box":
         notification_box(arguments)
     elif arguments.command == "render":

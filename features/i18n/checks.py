@@ -19,7 +19,17 @@ def screen(engine, image, language, expected):
     )
     Path(image).with_suffix(".txt").write_text(output, encoding="utf-8")
     lines = {normalize(line) for line in output.splitlines()}
-    missing = [text for text in expected if normalize(text) not in lines]
+    # OCR can merge the digit with the noun or read a leading 0/1 as O/I/l.
+    # Only normalize complete English count lines, preserving singular/plural.
+    counts = set()
+    if language == "eng":
+        digits = {"o": "0", "i": "1", "l": "1"}
+        for line in lines:
+            match = re.fullmatch(r"([0125oil])\s*(items?)", line)
+            if match:
+                digit, noun = match.groups()
+                counts.add(f"{digits.get(digit, digit)} {noun}")
+    missing = [text for text in expected if normalize(text) not in lines | counts]
     if missing:
         raise SystemExit(f"{Path(image).name}: OCR missing {missing!r}. See the paired OCR text.")
     print(f"{Path(image).name}: OCR verified {len(expected)} localized text lines.")

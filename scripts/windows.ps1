@@ -423,13 +423,17 @@ function Click-Yard([string]$Label, [switch]$Mouse) {
     [DesktopInput]::ClickWithSendInput($x, $y)
 }
 
-function Capture([string]$Name, $Window) {
+function Capture([string]$Name, $Window, [Drawing.Rectangle]$Region = [Drawing.Rectangle]::Empty) {
     $screen = [System.Windows.Forms.SystemInformation]::VirtualScreen
     $bounds = $screen
     if ($Window) {
         $area = $Window.Current.BoundingRectangle
         $pixels = [Drawing.Rectangle]::FromLTRB([int]$area.Left, [int]$area.Top, [int]$area.Right, [int]$area.Bottom)
         $bounds = [Drawing.Rectangle]::Intersect($screen, $pixels)
+    }
+    if (-not $Region.IsEmpty) {
+        $Region.Offset($bounds.Location)
+        $bounds = [Drawing.Rectangle]::Intersect($bounds, $Region)
     }
     if ($bounds.Width -le 0 -or $bounds.Height -le 0) { throw "Empty screenshot rectangle for $Name" }
     $bitmap = [Drawing.Bitmap]::new($bounds.Width, $bounds.Height)
@@ -449,12 +453,28 @@ function Capture([string]$Name, $Window) {
     }
 }
 
-function Read-Card([string]$Image, [string[]]$Expected) {
+function Click-YardVisibleLabel([string]$Label, [string]$Image) {
+    Focus-Window $script:yardHandle
+    $point = Wait-Observation "one visible OCR match for '$Label'" {
+        Capture $Image $script:yardWindow
+        $ErrorActionPreference = 'Continue'
+        $output = & python $report ocr-point $tesseract (Join-Path $caseDir "$Image.png") $Label 2>&1
+        if ($LASTEXITCODE -eq 0) { $output | ConvertFrom-Json }
+    } 6
+    $area = $script:yardWindow.Current.BoundingRectangle
+    $pixels = [Drawing.Rectangle]::FromLTRB([int]$area.Left, [int]$area.Top, [int]$area.Right, [int]$area.Bottom)
+    $origin = ([Drawing.Rectangle]::Intersect([System.Windows.Forms.SystemInformation]::VirtualScreen, $pixels)).Location
+    [DesktopInput]::ClickWithSendInput(($origin.X + $point.x), ($origin.Y + $point.y))
+    Driver-Log "Clicked uniquely visible '$Label' using $Image.png and its OCR coordinates."
+}
+
+function Read-Card([string]$Image, [string[]]$Expected, [switch]$Phrase) {
+    $options = if ($Phrase) { @('--phrase') } else { @() }
     $timer = [Diagnostics.Stopwatch]::StartNew()
     do {
         Capture $Image $script:yardWindow
         $ErrorActionPreference = 'Continue'
-        $output = & python $report ocr $tesseract (Join-Path $caseDir "$Image.png") @Expected 2>&1
+        $output = & python $report ocr $tesseract (Join-Path $caseDir "$Image.png") @Expected @options 2>&1
         $ErrorActionPreference = 'Stop'
         if ($LASTEXITCODE -eq 0) {
             Driver-Log ($output -join ' ')

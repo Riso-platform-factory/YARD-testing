@@ -14,12 +14,23 @@ function Send-SettingsKey([string]$Keys) {
 
 function Find-SettingsControl([string]$Label) {
     Wait-Observation "settings control '$Label'" {
+        $script:yardWindow = [System.Windows.Automation.AutomationElement]::FromHandle($script:yardHandle)
         Find-YardButton $script:yardWindow $Label -AnyControlType
     }
 }
 
 function Click-SettingsControl([string]$Label) {
-    $control = Find-SettingsControl $Label
+    if ($Label -eq 'Settings editor tour') {
+        Focus-Window $script:yardHandle
+        $script:yardWindow = [System.Windows.Automation.AutomationElement]::FromHandle($script:yardHandle)
+        $control = Find-YardButton $script:yardWindow $Label -AnyControlType
+        if (-not $control) {
+            try { Write-UiaTree $script:yardWindow 'settings-section-uia.csv' -Raw }
+            catch { Driver-Log "Could not capture the raw UIA tree for the settings section. $_" }
+            Click-YardVisibleLabel $Label 'settings-section'
+            return
+        }
+    } else { $control = Find-SettingsControl $Label }
     Click-Element $control
     Driver-Log "Clicked UI Automation control '$Label'"
 }
@@ -67,7 +78,7 @@ function Run-SettingsCase([string]$Name) {
             foreach ($label in 'Preview', 'Sort', 'Page size', 'Greeting') {
                 $null = Find-SettingsControl "Reset $label"
             }
-            Read-Card modified @('Modified')
+            Read-Card modified @('Preview Modified Reset', 'Sort Modified Reset', 'Page size Modified Reset', 'Greeting Modified Reset') -Phrase
         }
         settings-sort-keys {
             Click-SettingsControl Sort
@@ -79,7 +90,7 @@ function Run-SettingsCase([string]$Name) {
             $null = Wait-Observation 'Sort options close after Enter' {
                 -not (Find-YardButton $script:yardWindow name -AnyControlType)
             }
-            Read-Card sort-saved @('date')
+            Read-Card sort-saved @('date') -Phrase
             Click-SettingsControl Sort
             $null = Find-SettingsControl name
             Start-Sleep -Milliseconds 200
@@ -89,13 +100,13 @@ function Run-SettingsCase([string]$Name) {
                     -not (Find-YardButton $script:yardWindow name -AnyControlType)
             }
             Driver-Log 'UI Automation focus returned to Sort.'
-            Read-Card sort-closed @('Settings', 'date')
+            Read-Card sort-closed @('Settings', 'date') -Phrase
             Test-SettingsFile sort
         }
         settings-invalid-number {
             Set-SettingsInput 'Page size' 0
             Trace settings-editor-change --field section=settings_editor_tour --field field=page_size --level INFO --message refused
-            Read-Card refused @('Enter a number of at least 1.')
+            Read-Card refused @('Enter a number of at least 1.') -Phrase
             Test-SettingsFile page
         }
         settings-reset {
@@ -111,7 +122,7 @@ function Run-SettingsCase([string]$Name) {
             Test-SettingsFile reload
             Focus-Window $script:yardHandle
             Trace settings-reload --message changed --event-field section=settings_editor_tour
-            Read-Card reloaded @('Runner-fixture-reloaded', 'Modified')
+            Read-Card reloaded @('Runner-fixture-reloaded', 'Advanced Modified Reset') -Phrase
             $null = Find-SettingsControl 'Reset Advanced'
             throw [DesktopInputUnavailableException]::new('The hand-off and reload were verified. The runner has no configured desktop JSON editor to verify the associated app opens.')
         }

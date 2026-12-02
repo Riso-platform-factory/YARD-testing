@@ -10,7 +10,11 @@ function Invoke-I18nCheck {
 function Read-I18nCard([string]$Image, [string]$Operation, [string[]]$Expected) {
     $timer = [Diagnostics.Stopwatch]::StartNew()
     do {
-        Capture $Image $script:yardWindow
+        if ($Operation -eq 'greeting' -and $Expected[1] -eq 'en') {
+            $scale = [DesktopInput]::GetDpiForWindow($script:yardHandle) / 96.0
+            $region = [Drawing.Rectangle]::new(0, [int](32 * $scale), [int](340 * $scale), [int](300 * $scale))
+            Capture $Image $script:yardWindow $region
+        } else { Capture $Image $script:yardWindow }
         try {
             Invoke-I18nCheck $Operation $tesseract (Join-Path $caseDir "$Image.png") @Expected
             return
@@ -24,13 +28,27 @@ function Read-I18nCard([string]$Image, [string]$Operation, [string[]]$Expected) 
 
 function Find-I18nControl([string]$Label) {
     Wait-Observation "localized control '$Label'" {
+        $script:yardWindow = [System.Windows.Automation.AutomationElement]::FromHandle($script:yardHandle)
         Find-YardButton $script:yardWindow $Label -AnyControlType
     }
 }
 
 function Click-I18nControl([string]$Label) {
-    Click-Element (Find-I18nControl $Label)
-    Driver-Log "Clicked UI Automation control '$Label'"
+    if ($Label -eq 'Change language') {
+        Focus-Window $script:yardHandle
+        $script:yardWindow = [System.Windows.Automation.AutomationElement]::FromHandle($script:yardHandle)
+        $control = Find-YardButton $script:yardWindow $Label -AnyControlType
+        if (-not $control) {
+            try { Write-UiaTree $script:yardWindow 'change-language-uia.csv' -Raw }
+            catch { Driver-Log "Could not capture the raw UIA tree for the language button. $_" }
+            Click-YardVisibleLabel $Label 'change-language'
+            return
+        }
+    } else { $control = Find-I18nControl $Label }
+    if ($Label -eq 'Ngôn ngữ' -or $Label -eq 'Mã ngôn ngữ') {
+        Click-Element $control
+    } else { Invoke-Element $control }
+    Driver-Log "Activated UI Automation control '$Label'"
 }
 
 function Send-I18nKey([string]$Keys) {
@@ -81,6 +99,11 @@ function Run-I18nCase([string]$Name) {
         $null = Find-I18nControl Dismiss
         Write-UiaTree $script:yardWindow 'toast-en-uia.csv' -Raw
         Click-I18nControl Dismiss
+        Trace toast-hide --field reason=dismiss-button
+        $null = Wait-Observation 'English toast dismiss control to disappear' {
+            $script:yardWindow = [System.Windows.Automation.AutomationElement]::FromHandle($script:yardHandle)
+            -not (Find-YardButton $script:yardWindow Dismiss -AnyControlType)
+        }
     }
     Click-I18nControl 'Change language'
     Trace-I18nLocale vi
@@ -92,7 +115,12 @@ function Run-I18nCase([string]$Name) {
             Trace menus-set --message menu --event-field 'name=Tệp'
             Trace menus-set --message menu --event-field 'name=Xem'
             Send-I18nKey '^+p'
-            Read-I18nCard palette screen @('vie', 'Chạy lệnh…')
+            $null = Wait-Observation 'localized palette placeholder' {
+                $command = Find-YardButton $script:yardWindow 'Lệnh' -AnyControlType
+                $command -and $command.Current.HelpText -ceq 'Chạy lệnh…'
+            }
+            Capture palette $script:yardWindow
+            Driver-Log 'UI Automation HelpText verified the Vietnamese palette placeholder.'
             Send-I18nKey 'zzzyardnomatchzzz'
             Read-I18nCard no-matches screen @('vie', 'Không có kết quả')
             throw [DesktopInputUnavailableException]::new('The palette and rebuilt Vietnamese menu titles were verified. GPUI stores application menus on Windows and exposes no native application menu to open.')
@@ -101,7 +129,9 @@ function Run-I18nCase([string]$Name) {
             Send-I18nKey '^,'
             Trace settings-editor-open --message opened
             Click-I18nControl 'Ngôn ngữ'
-            Read-I18nCard settings-vi screen @('vie', 'Cài đặt', 'Ngôn ngữ', 'Mã ngôn ngữ')
+            Read-I18nCard settings-vi screen @('vie', 'Cài đặt', 'Ngôn ngữ')
+            $null = Find-I18nControl 'Mã ngôn ngữ'
+            Driver-Log 'UI Automation verified the Vietnamese locale field name.'
             Click-I18nControl 'Mã ngôn ngữ'
             Send-I18nKey '^aen{ENTER}'
             Trace settings-editor-change --field section=language --field field=locale
