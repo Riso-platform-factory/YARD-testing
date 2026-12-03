@@ -36,6 +36,8 @@ YARD is developed and run by hand on macOS. On Linux and Windows, YARD's runner 
 | #55 `text-area`: a multi-line text input, with AccessKit text runs and selection | `text_area_tour` | [#49](../../issues/49) | [#50](../../issues/50) |
 | #56 `form-controls`: checkboxes, switches, radio groups, text fields, number fields, and sliders | `form_controls_tour` | [#51](../../issues/51) | [#52](../../issues/52) |
 | #57 `context-menu`: right-click menus, menu buttons, popovers, and the text inputs' default menu | `context_menu_tour` | [#53](../../issues/53) | [#54](../../issues/54) |
+| #58 `app-menu-bar`: the application's menus drawn in the title bar on Linux and Windows, with the keyboard | `app_menu_bar_tour` | [#55](../../issues/55) | [#56](../../issues/56) |
+| #80 `ui-design-rules`: Zed's visual rules for the kit and every tour's card | `context_menu_tour`, `form_controls_tour`, `app_menu_bar_tour`, `text_area_tour` | [#57](../../issues/57) | [#58](../../issues/58) |
 
 ## How a feature gets here
 
@@ -110,6 +112,8 @@ A feature's test extension is part of the application only while its part is und
 | `text-area` | `e785a89` | `TEXT_AREA_TOUR` (`1`) |
 | `form-controls` | `8d701df` | `FORM_CONTROLS_TOUR` (`1`) |
 | `context-menu` | `b9830bb` | `CONTEXT_MENU_TOUR` (`1`) |
+| `app-menu-bar` | `c40524b` | `APP_MENU_BAR_TOUR` (`1`) |
+| `ui-design-rules` | `c40524b` | `CONTEXT_MENU_TOUR`, `FORM_CONTROLS_TOUR`, `APP_MENU_BAR_TOUR`, `TEXT_AREA_TOUR` (`1`) |
 
 Linux (bash):
 

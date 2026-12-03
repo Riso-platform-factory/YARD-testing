@@ -13,8 +13,8 @@
   "build_log": "ui-design-rules",
   "label": "ui-design-rules",
   "issues": {
-    "linux": 0,
-    "windows": 0
+    "linux": 57,
+    "windows": 58
   },
   "cases": {
     "linux": [

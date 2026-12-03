@@ -9,8 +9,8 @@
   "build_log": "app-menu-bar",
   "label": "app-menu-bar",
   "issues": {
-    "linux": 0,
-    "windows": 0
+    "linux": 55,
+    "windows": 56
   },
   "cases": {
     "linux": [
