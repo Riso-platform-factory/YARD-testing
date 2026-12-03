@@ -1,0 +1,34 @@
+{
+  "commit": "5081c94e920e30aad5f5da3cff3263a923f0fd13",
+  "tour": "APP_MENU_BAR_TOUR",
+  "lifecycle": "app_menu_bar_tour",
+  "lifecycle_targets": [
+    "yard_shell",
+    "yard_ui"
+  ],
+  "build_log": "app-menu-bar",
+  "label": "app-menu-bar",
+  "issues": {
+    "linux": 0,
+    "windows": 0
+  },
+  "cases": {
+    "linux": [
+      "amb-inactive",
+      "amb-bar-pointer-items",
+      "amb-availability-redraw-overlays",
+      "amb-collapse",
+      "amb-keyboard",
+      "amb-accessibility"
+    ],
+    "windows": [
+      "amb-inactive",
+      "amb-bar-pointer-items",
+      "amb-availability-redraw-overlays",
+      "amb-collapse",
+      "amb-keyboard",
+      "amb-accessibility",
+      "amb-windows-underlines"
+    ]
+  }
+}

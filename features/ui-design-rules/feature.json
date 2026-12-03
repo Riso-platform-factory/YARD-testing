@@ -1,0 +1,34 @@
+{
+  "commit": "5081c94e920e30aad5f5da3cff3263a923f0fd13",
+  "tour": "CONTEXT_MENU_TOUR",
+  "lifecycle": "yard_ui",
+  "lifecycle_targets": [
+    "context_menu_tour",
+    "form_controls_tour",
+    "app_menu_bar_tour",
+    "text_area_tour",
+    "yard_shell",
+    "yard_settings"
+  ],
+  "build_log": "ui-design-rules",
+  "label": "ui-design-rules",
+  "issues": {
+    "linux": 0,
+    "windows": 0
+  },
+  "cases": {
+    "linux": [
+      "ui-context-menu",
+      "ui-form-controls",
+      "ui-app-menu-bar",
+      "ui-spot-check"
+    ],
+    "windows": [
+      "ui-context-menu",
+      "ui-form-controls",
+      "ui-app-menu-bar",
+      "ui-spot-check",
+      "ui-windows-close-hover"
+    ]
+  }
+}
