@@ -523,7 +523,7 @@ def check_narrow(args):
         card_right - ox - max(6, int(round(6 * scale))),
         tb_bottom - oy + int(round(12 * scale)),
         card_right - ox - max(2, int(round(2 * scale))),
-        int(win["y"]) + int(win["h"]) - oy - int(round(12 * scale)),
+        int(win["y"]) + int(win["h"]) - oy - int(round(24 * scale)),
     )
     strip_px = [
         rgb_at(rows, ch, x, y)

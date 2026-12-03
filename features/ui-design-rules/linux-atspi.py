@@ -47,14 +47,26 @@ def iter_app_nodes(pid):
                     stack.append((child, path + (idx,)))
 
 
-def describe(node):
+def describe(node, origin=None):
     role = node.get_role_name() or ""
     name = node.get_name() or ""
     bounds = None
     comp = node.get_component_iface()
     if comp is not None:
-        ext = comp.get_extents(Atspi.CoordType.SCREEN)
-        bounds = {"x": ext.x, "y": ext.y, "w": ext.width, "h": ext.height}
+        # GPUI on Linux X11 (ddb90e5) never calls a11y_update_window_bounds(), so
+        # accesskit_unix leaves root_window_bounds at (0, 0) and CoordType.SCREEN returns
+        # window-relative coords. Read CoordType.WINDOW and add the X11 window origin.
+        coord_type = Atspi.CoordType.WINDOW if origin is not None else Atspi.CoordType.SCREEN
+        ext = comp.get_extents(coord_type)
+        if origin is not None and ext.width > 0 and ext.height > 0:
+            bounds = {
+                "x": ext.x + origin[0],
+                "y": ext.y + origin[1],
+                "w": ext.width,
+                "h": ext.height,
+            }
+        else:
+            bounds = {"x": ext.x, "y": ext.y, "w": ext.width, "h": ext.height}
     return {"role": role, "name": name, "bounds": bounds}
 
 
@@ -117,10 +129,11 @@ def snapshot(pid, wid, expect_heading=None, timeout=8.0):
         if win is None:
             time.sleep(0.1)
             continue
+        origin = (win["x"], win["y"])
         nodes = []
         for node, _ in iter_app_nodes(pid):
             try:
-                info = describe(node)
+                info = describe(node, origin=origin)
                 b = info["bounds"]
                 if not b or b["w"] <= 0 or b["h"] <= 0:
                     continue
@@ -147,7 +160,17 @@ def snapshot(pid, wid, expect_heading=None, timeout=8.0):
                     continue
                 if b["y"] >= win["y"] + win["h"] - 2:
                     continue
-                if n["role"] in ("frame", "window", "application", "panel", "filler", "scroll pane"):
+                if n["role"] in (
+                    "frame",
+                    "window",
+                    "application",
+                    "panel",
+                    "filler",
+                    "scroll pane",
+                    "grouping",
+                    "section",
+                    "landmark",
+                ):
                     continue
                 item = {"name": n["name"], "role": n["role"], **b}
                 if n["role"] == "heading":

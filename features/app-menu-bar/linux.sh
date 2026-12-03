@@ -2,7 +2,18 @@
 # shellcheck disable=SC2154,SC2329
 
 amb_atspi() {
-    timeout 16s "$python" "$feature_root/app-menu-bar/linux-atspi.py" "$@" --pid "$app_pid"
+    local has_wid=no arg
+    for arg in "$@"; do
+        if [[ $arg == --wid ]]; then
+            has_wid=yes
+            break
+        fi
+    done
+    if [[ $has_wid == no && -n ${yard_window:-} ]]; then
+        timeout 16s "$python" "$feature_root/app-menu-bar/linux-atspi.py" "$@" --pid "$app_pid" --wid "$yard_window"
+    else
+        timeout 16s "$python" "$feature_root/app-menu-bar/linux-atspi.py" "$@" --pid "$app_pid"
+    fi
 }
 
 amb_check() {
@@ -26,6 +37,7 @@ amb_move_click() {
 amb_drag() {
     local x0=$1 y0=$2 x1=$3 y1=$4 step cx cy
     timeout 5s xdotool mousemove "$x0" "$y0" mousedown 1
+    sleep 0.04
     for step in 1 2 3 4 5 6 7 8; do
         cx=$((x0 + (x1 - x0) * step / 8))
         cy=$((y0 + (y1 - y0) * step / 8))

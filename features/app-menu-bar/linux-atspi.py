@@ -55,15 +55,27 @@ def parse_attr_int(attrs, key):
     return int(s) if s.isdigit() else s
 
 
-def describe(node, path):
+def describe(node, path, origin=None):
     role = node.get_role_name() or ""
     name = node.get_name() or ""
     state = node.get_state_set()
     bounds = None
     comp = node.get_component_iface()
     if comp is not None:
-        ext = comp.get_extents(Atspi.CoordType.SCREEN)
-        bounds = {"x": ext.x, "y": ext.y, "w": ext.width, "h": ext.height}
+        # GPUI on Linux X11 (ddb90e5) never calls a11y_update_window_bounds(), so
+        # accesskit_unix leaves root_window_bounds at (0, 0) and CoordType.SCREEN returns
+        # window-relative coords. Read CoordType.WINDOW and add the X11 window origin.
+        coord_type = Atspi.CoordType.WINDOW if origin is not None else Atspi.CoordType.SCREEN
+        ext = comp.get_extents(coord_type)
+        if origin is not None and ext.width > 0 and ext.height > 0:
+            bounds = {
+                "x": ext.x + origin[0],
+                "y": ext.y + origin[1],
+                "w": ext.width,
+                "h": ext.height,
+            }
+        else:
+            bounds = {"x": ext.x, "y": ext.y, "w": ext.width, "h": ext.height}
     action_iface = node.get_action_iface()
     n_actions = 0
     if action_iface is not None:
@@ -191,14 +203,14 @@ def clamp_to_box(wb, x, y):
     return cx, cy
 
 
-def find_node(pid, name=None, role=None, roles=None, timeout=6.0):
+def find_node(pid, name=None, role=None, roles=None, timeout=6.0, origin=None):
     deadline = time.monotonic() + timeout
     seen = set()
     role_set = set(roles) if roles else ({role} if role is not None else None)
     while time.monotonic() < deadline:
         for node, path in iter_app_nodes(pid):
             try:
-                info = describe(node, path)
+                info = describe(node, path, origin=origin)
                 if info["name"] or info["role"] in ("menu", "menu bar", "dialog", "entry", "text"):
                     seen.add((info["role"], info["name"]))
                 if name is not None and info["name"] != name:
@@ -214,7 +226,7 @@ def find_node(pid, name=None, role=None, roles=None, timeout=6.0):
     )
 
 
-def find_menubar(pid, expected_name=None, expected_count=None, timeout=6.0):
+def find_menubar(pid, expected_name=None, expected_count=None, timeout=6.0, origin=None):
     deadline = time.monotonic() + timeout
     last = None
     while time.monotonic() < deadline:
@@ -222,12 +234,12 @@ def find_menubar(pid, expected_name=None, expected_count=None, timeout=6.0):
             try:
                 if (node.get_role_name() or "") != "menu bar":
                     continue
-                info = describe(node, path)
+                info = describe(node, path, origin=origin)
                 items = []
                 for idx in range(node.get_child_count()):
                     child = node.get_child_at_index(idx)
                     if child is not None:
-                        items.append(describe(child, path + (idx,)))
+                        items.append(describe(child, path + (idx,), origin=origin))
                 info["items"] = items
                 last = info
                 if expected_name is not None and info["name"] != expected_name:
@@ -243,7 +255,7 @@ def find_menubar(pid, expected_name=None, expected_count=None, timeout=6.0):
     )
 
 
-def find_menu(pid, contains_item=None, timeout=6.0):
+def find_menu(pid, contains_item=None, timeout=6.0, origin=None):
     deadline = time.monotonic() + timeout
     last_menus = []
     while time.monotonic() < deadline:
@@ -252,12 +264,12 @@ def find_menu(pid, contains_item=None, timeout=6.0):
             try:
                 if (node.get_role_name() or "") != "menu":
                     continue
-                m_info = describe(node, path)
+                m_info = describe(node, path, origin=origin)
                 items = []
                 for idx in range(node.get_child_count()):
                     child = node.get_child_at_index(idx)
                     if child is not None:
-                        items.append(describe(child, path + (idx,)))
+                        items.append(describe(child, path + (idx,), origin=origin))
                 m_info["items"] = items
                 menus.append(m_info)
             except GLib.Error:
@@ -298,7 +310,7 @@ def wait_menu_absent(pid, contains_item=None, timeout=6.0):
     raise SystemExit(f"AT-SPI menu (contains={contains_item!r}) remained open.")
 
 
-def wait_focus(pid, *, name=None, role=None, identity=None, timeout=5.0):
+def wait_focus(pid, *, name=None, role=None, identity=None, timeout=5.0, origin=None):
     deadline = time.monotonic() + timeout
     last = None
     while time.monotonic() < deadline:
@@ -306,7 +318,7 @@ def wait_focus(pid, *, name=None, role=None, identity=None, timeout=5.0):
             try:
                 if not node.get_state_set().contains(Atspi.StateType.FOCUSED):
                     continue
-                info = describe(node, path)
+                info = describe(node, path, origin=origin)
                 last = info
                 if name is not None and info["name"] != name:
                     continue
@@ -429,17 +441,24 @@ def main():
     parser.add_argument("--timeout", type=float, default=6.0)
     args = parser.parse_args()
 
+    wb = None
+    origin = None
+    if args.op not in ("window-box", "window-ids", "absent", "menu-absent"):
+        wb = window_box_for_pid(args.pid, args.wid)
+        if wb is not None:
+            origin = (wb["x"], wb["y"])
+
     if args.op == "find":
-        info, _ = find_node(args.pid, args.name, args.role, timeout=args.timeout)
+        info, _ = find_node(args.pid, args.name, args.role, timeout=args.timeout, origin=origin)
         print(json.dumps(info))
     elif args.op == "find-text":
-        info, _ = find_node(args.pid, args.name, roles=("entry", "text"), timeout=args.timeout)
+        info, _ = find_node(args.pid, args.name, roles=("entry", "text"), timeout=args.timeout, origin=origin)
         print(json.dumps(info))
     elif args.op == "find-all":
         found = []
         for node, path in iter_app_nodes(args.pid):
             try:
-                info = describe(node, path)
+                info = describe(node, path, origin=origin)
                 if args.name is not None and info["name"] != args.name:
                     continue
                 if args.role is not None and info["role"] != args.role:
@@ -469,13 +488,13 @@ def main():
             time.sleep(0.08)
         raise SystemExit(f"AT-SPI node name={args.name!r} role={args.role!r} remained present.")
     elif args.op == "find-menubar":
-        print(json.dumps(find_menubar(args.pid, args.name, args.count, args.timeout)))
+        print(json.dumps(find_menubar(args.pid, args.name, args.count, args.timeout, origin=origin)))
     elif args.op == "find-menu":
-        print(json.dumps(find_menu(args.pid, args.contains, args.timeout)))
+        print(json.dumps(find_menu(args.pid, args.contains, args.timeout, origin=origin)))
     elif args.op == "menu-absent":
         print(json.dumps(wait_menu_absent(args.pid, args.contains, args.timeout)))
     elif args.op == "focus":
-        print(json.dumps(wait_focus(args.pid, timeout=args.timeout)))
+        print(json.dumps(wait_focus(args.pid, timeout=args.timeout, origin=origin)))
     elif args.op == "wait-focus":
         print(
             json.dumps(
@@ -485,15 +504,15 @@ def main():
                     role=args.role,
                     identity=args.identity,
                     timeout=args.timeout,
+                    origin=origin,
                 )
             )
         )
     elif args.op in ("click", "right-click", "hover"):
-        info, _ = find_node(args.pid, args.name, args.role, timeout=args.timeout)
+        info, _ = find_node(args.pid, args.name, args.role, timeout=args.timeout, origin=origin)
         b = info["bounds"]
         if not b or b["w"] <= 0 or b["h"] <= 0:
             raise SystemExit(f"No bounds for {args.op} on {info}")
-        wb = window_box_for_pid(args.pid, args.wid)
         cx, cy = clamp_to_box(wb, b["x"] + b["w"] // 2, b["y"] + b["h"] // 2)
         cmd = ["xdotool", "mousemove", str(cx), str(cy)]
         if args.op == "click":
@@ -503,7 +522,7 @@ def main():
         subprocess.run(cmd, check=True, timeout=5)
         print(json.dumps({"node": info, "x": cx, "y": cy}))
     elif args.op == "invoke":
-        info, node = find_node(args.pid, args.name, args.role, timeout=args.timeout)
+        info, node = find_node(args.pid, args.name, args.role, timeout=args.timeout, origin=origin)
         action_iface = node.get_action_iface()
         if action_iface is None or action_iface.get_n_actions() == 0:
             raise SystemExit(f"AT-SPI node {info} exposes no actions to invoke.")
@@ -524,9 +543,9 @@ def main():
         print(json.dumps([{"id": wid, "bounds": box} for wid, box in good]))
     elif args.op == "crop":
         if args.name is None and args.role in ("entry", "text"):
-            info, _ = find_node(args.pid, None, roles=("entry", "text"), timeout=args.timeout)
+            info, _ = find_node(args.pid, None, roles=("entry", "text"), timeout=args.timeout, origin=origin)
         else:
-            info, _ = find_node(args.pid, args.name, args.role, timeout=args.timeout)
+            info, _ = find_node(args.pid, args.name, args.role, timeout=args.timeout, origin=origin)
         crop_bounds(
             info["bounds"],
             args.out,
