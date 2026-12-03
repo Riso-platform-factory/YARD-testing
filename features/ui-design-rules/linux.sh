@@ -34,7 +34,7 @@ print(v)' "$1" "$2"
 
 ui_resize_window() {
     local w=$1 h=$2 x=${3:-100} y=${4:-60}
-    timeout 5s xdotool windowmove --sync "$yard_window" -- "$x" "$y"
+    timeout 5s xdotool windowmove --sync "$yard_window" "$x" "$y"
     timeout 5s xdotool windowsize --sync "$yard_window" "$w" "$h"
     local deadline=$((SECONDS + 5)) box bw bh
     while (( SECONDS < deadline )); do
@@ -56,7 +56,7 @@ ui_park_pointer() {
     wy=$(ui_json_field "$box" y)
     ww=$(ui_json_field "$box" w)
     wh=$(ui_json_field "$box" h)
-    timeout 5s xdotool mousemove -- $((wx + ww - 20)) $((wy + wh - 20))
+    timeout 5s xdotool mousemove $((wx + ww - 20)) $((wy + wh - 20))
 }
 
 ui_capture_window() {

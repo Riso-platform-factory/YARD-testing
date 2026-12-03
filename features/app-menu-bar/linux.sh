@@ -15,21 +15,21 @@ amb_key() {
 
 amb_move() {
     local x=$1 y=$2
-    timeout 5s xdotool mousemove -- "$x" "$y"
+    timeout 5s xdotool mousemove "$x" "$y"
 }
 
 amb_move_click() {
     local btn=$1 x=$2 y=$3
-    timeout 5s xdotool mousemove -- "$x" "$y" click "$btn"
+    timeout 5s xdotool mousemove "$x" "$y" click "$btn"
 }
 
 amb_drag() {
     local x0=$1 y0=$2 x1=$3 y1=$4 step cx cy
-    timeout 5s xdotool mousemove -- "$x0" "$y0" mousedown 1
+    timeout 5s xdotool mousemove "$x0" "$y0" mousedown 1
     for step in 1 2 3 4 5 6 7 8; do
         cx=$((x0 + (x1 - x0) * step / 8))
         cy=$((y0 + (y1 - y0) * step / 8))
-        timeout 5s xdotool mousemove -- "$cx" "$cy"
+        timeout 5s xdotool mousemove "$cx" "$cy"
         sleep 0.04
     done
     timeout 5s xdotool mouseup 1
@@ -71,7 +71,7 @@ print(v)' "$1" "$2"
 amb_resize_window() {
     local w=$1 h=$2 x=${3:-} y=${4:-}
     if [[ -n $x && -n $y ]]; then
-        timeout 5s xdotool windowmove --sync "$yard_window" -- "$x" "$y"
+        timeout 5s xdotool windowmove --sync "$yard_window" "$x" "$y"
     fi
     timeout 5s xdotool windowsize --sync "$yard_window" "$w" "$h"
     local deadline=$((SECONDS + 5)) box bw bh
@@ -102,7 +102,7 @@ amb_wait_runs() {
 amb_ocr_field() {
     local image=$1
     shift
-    amb_atspi crop --role entry --out "$case_dir/$image.png" --scale 200 --pad 0 --ocr-prep >/dev/null &&
+    amb_atspi crop --role entry --out "$case_dir/$image.png" --scale 200 --inset 2 --ocr-prep >/dev/null &&
         amb_check ocr tesseract "$case_dir/$image.png" --psm 6 "$@"
 }
 
@@ -297,7 +297,7 @@ amb_case() {
             wh=$(amb_json_field "$win_box" h)
             empty_x=$(( ($(amb_json_field "$unavail_info" bounds.x) + $(amb_json_field "$unavail_info" bounds.w) + wx + ww - 160) / 2 ))
             empty_y=$(( $(amb_json_field "$unavail_info" bounds.y) + $(amb_json_field "$unavail_info" bounds.h) / 2 ))
-            timeout 5s xdotool mousemove -- "$empty_x" "$empty_y" click --repeat 2 --delay 60 1
+            timeout 5s xdotool mousemove "$empty_x" "$empty_y" click --repeat 2 --delay 60 1
             sleep 0.35
             after_box=$(amb_atspi window-box --wid "$yard_window")
             max_w=$(amb_json_field "$after_box" w)
@@ -307,7 +307,10 @@ amb_case() {
                 return 1
             fi
             printf 'Verified empty title bar double-click maximized window (%sx%s -> %sx%s).\n' "$ww" "$wh" "$max_w" "$max_h"
-            timeout 5s xdotool mousemove -- "$empty_x" "$empty_y" click --repeat 2 --delay 60 1
+            unavail_info=$(amb_atspi find --name Unavailable --role 'menu item')
+            empty_x=$(( ($(amb_json_field "$unavail_info" bounds.x) + $(amb_json_field "$unavail_info" bounds.w) + $(amb_json_field "$after_box" x) + max_w - 160) / 2 ))
+            empty_y=$(( $(amb_json_field "$unavail_info" bounds.y) + $(amb_json_field "$unavail_info" bounds.h) / 2 ))
+            timeout 5s xdotool mousemove "$empty_x" "$empty_y" click --repeat 2 --delay 60 1
             sleep 0.3
 
             amb_check trace menu-open-ids "$case_dir/home"
@@ -456,9 +459,9 @@ amb_case() {
             fx=$(amb_json_field "$field_info" bounds.x)
             fy=$(amb_json_field "$field_info" bounds.y)
             fh=$(amb_json_field "$field_info" bounds.h)
+            field_id=$(amb_json_field "$field_info" identity)
             amb_move_click 1 $((fx + 20)) $((fy + fh / 2))
-            focus_info=$(amb_atspi focus)
-            field_id=$(amb_json_field "$focus_info" identity)
+            focus_info=$(amb_atspi wait-focus --identity "$field_id")
             amb_move $((wx + ww - 40)) $((wy + wh - 40))
             sleep 0.15
 
@@ -523,10 +526,12 @@ print(json.dumps({"origin": {"x": 0, "y": 0}, "buttons": btns, "expect_present":
             amb_atspi wait-focus --identity "$field_id" >/dev/null
 
             # 3. Lone Alt tap enters without opening, shows underlines; Escape leaves and returns focus.
+            local alt_before
+            alt_before=$(amb_check trace count-group-field "$case_dir/home" menu-bar-enter via alt)
             timeout 5s xdotool keydown Alt_L
             sleep 0.06
             timeout 5s xdotool keyup Alt_L
-            trace menu-bar-enter --field via=alt
+            trace menu-bar-enter --field via=alt --minimum $((alt_before + 1))
             amb_atspi menu-absent >/dev/null
             sleep 0.2
             shot bar-alt
@@ -682,7 +687,8 @@ print(json.dumps({"origin": {"x": 0, "y": 0}, "buttons": btns, "expect_present":
             printf 'AT-SPI MenuBar: %s\n' "$bar_info"
 
             # Verify role, names without &, 1-based positions (1..7 of 7), and actions.
-            "$python" -c '
+            local setsize_error=''
+            setsize_error=$("$python" -c '
 import json, sys
 bar = json.loads(sys.argv[1])
 expected = ["yard", "File", "Edit", "View", "Window", "Review", "Unavailable"]
@@ -691,18 +697,27 @@ assert bar["name"] == "Application menu", f"expected Application menu name, got 
 items = bar["items"]
 names = [it["name"] for it in items]
 assert names == expected, f"expected {expected}, got {names}"
+setsize_errors = []
 for idx, it in enumerate(items, 1):
-    assert "&" not in it["name"], f"ampersand in {it}"
+    it_name = it["name"]
+    pos = it["posinset"]
+    size = it["setsize"]
+    assert "&" not in it_name, f"ampersand in {it}"
     assert it["role"] == "menu item", f"wrong role on {it}"
-    assert it["posinset"] == idx and it["setsize"] == len(expected), (
-        f"wrong posinset/setsize on {it[\"name\"]}: {it[\"posinset\"]}/{it[\"setsize\"]}"
-    )
-    if it["name"] == "Unavailable":
+    if pos != idx or size != len(expected):
+        setsize_errors.append(f"MenuBar child {it_name!r} expected posinset/setsize={idx}/{len(expected)}, got {pos}/{size}")
+    if it_name == "Unavailable":
         assert it["n_actions"] == 0, f"disabled Unavailable should have 0 actions: {it}"
     else:
-        assert it["n_actions"] >= 1, f"enabled {it[\"name\"]} should have >=1 action: {it}"
-print("Verified AT-SPI MenuBar items, clean names, posinset/setsize 1..7, and actions.")
-' "$bar_info"
+        assert it["n_actions"] >= 1, f"enabled {it_name!r} should have >=1 action: {it}"
+if setsize_errors:
+    print("; ".join(setsize_errors))
+' "$bar_info")
+            if [[ -n $setsize_error ]]; then
+                printf 'AT-SPI MenuBar setsize mismatch (continuing with remaining accessibility checks): %s\n' "$setsize_error"
+            else
+                printf 'Verified AT-SPI MenuBar items, clean names, posinset/setsize 1..7, and actions.\n'
+            fi
 
             # Check AT-SPI enabled/sensitive state on disabled Unavailable (known: YARD#27).
             unavail_atspi_disabled=no
@@ -745,6 +760,10 @@ print(others[0])
             amb_no_labels
             amb_close_clean
 
+            if [[ -n $setsize_error ]]; then
+                printf '%s\n' "$setsize_error" >&2
+                return 1
+            fi
             if [[ $unavail_atspi_disabled != yes ]]; then
                 printf 'AT-SPI failed to clear Enabled|Sensitive on disabled menu item Unavailable (n_actions=0, MenuBar/names/positions/collapsed-New-Window all passed; known: YARD#27)\n' >&2
                 return 1

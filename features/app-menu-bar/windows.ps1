@@ -477,14 +477,26 @@ function Get-AmbFocusInfo {
     }
 }
 
-function Wait-AmbFocus([string]$Name = '', [string]$Identity = '', [int]$Seconds = 6) {
-    Wait-Observation "UIA focus (name='$Name' id='$Identity')" {
-        $f = Get-AmbFocusInfo
-        if (-not $f) { return $null }
-        if ($Name -and $f.name -cne $Name) { return $null }
-        if ($Identity -and $f.identity -cne $Identity) { return $null }
-        return $f
-    } $Seconds
+function Wait-AmbFocus([string]$Name = '', [string]$Identity = '', [string]$ControlType = '', [int]$Seconds = 6) {
+    $lastFocus = $null
+    try {
+        Wait-Observation "UIA focus (name='$Name' type='$ControlType' id='$Identity')" {
+            $f = Get-AmbFocusInfo
+            if (-not $f) { return $null }
+            $lastFocus = $f
+            if ($Name -and $f.name -cne $Name) { return $null }
+            if ($ControlType -and $f.controlType -cne $ControlType) { return $null }
+            if ($Identity -and $f.identity -cne $Identity) { return $null }
+            return $f
+        } $Seconds
+    } catch {
+        if ($lastFocus) {
+            Driver-Log "Last UIA focus on timeout: name='$($lastFocus.name)' type='$($lastFocus.controlType)' id='$($lastFocus.identity)'"
+        } else {
+            Driver-Log 'Last UIA focus on timeout: <null>'
+        }
+        throw
+    }
 }
 
 function Get-AmbEditValue($EditEl) {
@@ -781,6 +793,11 @@ function Run-FeatureCase([string]$Name) {
                     throw "Double-click empty title bar did not maximize: before=$($curWin | ConvertTo-Json -Compress) after=$($maxWin | ConvertTo-Json -Compress)"
                 }
                 Driver-Log "Verified empty title bar double-click maximized window ($($curWin.w)x$($curWin.h) -> $($maxWin.w)x$($maxWin.h))."
+                $ub = (Wait-AmbNode -Name 'Unavailable' -ControlType 'ControlType.MenuItem').Current.BoundingRectangle
+                $minBtn = Find-AmbNode -Name 'Minimize' -ControlType 'ControlType.Button'
+                $rightLimit = if ($minBtn) { [int]$minBtn.Current.BoundingRectangle.X } else { $maxWin.x + $maxWin.w - 160 }
+                $emptyX = [int]((($ub.X + $ub.Width) + $rightLimit) / 2)
+                $emptyY = [int]($ub.Y + $ub.Height / 2)
                 DoubleClick-AmbPoint $emptyX $emptyY
                 Start-Sleep -Milliseconds 250
 
@@ -928,7 +945,7 @@ function Run-FeatureCase([string]$Name) {
                 $field = Wait-AmbNode -ControlType 'ControlType.Edit'
                 $fb = $field.Current.BoundingRectangle
                 [void](Click-AmbPoint ([int]($fb.X + 20)) ([int]($fb.Y + $fb.Height / 2)))
-                $fieldFocus = Wait-AmbFocus
+                $fieldFocus = Wait-AmbFocus -ControlType 'ControlType.Edit'
                 $fieldId = $fieldFocus.identity
                 [void](Move-AmbCursor ($win.x + $win.w - 40) ($win.y + $win.h - 40))
                 Start-Sleep -Milliseconds 150
@@ -983,8 +1000,9 @@ function Run-FeatureCase([string]$Name) {
                 [void](Wait-AmbFocus -Identity $fieldId)
 
                 # 3. Lone Alt tap enters without opening + underlines visible + Escape restores focus.
+                $altBefore = [int](Get-AmbCheckStdout trace count-group-field $homePath menu-bar-enter via alt)
                 Send-AmbModifierTap @('LAlt')
-                Trace menu-bar-enter --field via=alt
+                Trace menu-bar-enter --field via=alt --minimum ($altBefore + 1)
                 Wait-AmbMenuAbsent
                 Start-Sleep -Milliseconds 200
                 [void](Capture-AmbWindow bar-alt)
@@ -1131,6 +1149,7 @@ function Run-FeatureCase([string]$Name) {
 
                 $bar = Wait-AmbMenuBar -ExpectedName 'Application menu' -ExpectedCount 7
                 $expected = @('yard', 'File', 'Edit', 'View', 'Window', 'Review', 'Unavailable')
+                $setSizeErrors = [System.Collections.Generic.List[string]]::new()
                 for ($i = 0; $i -lt $expected.Count; $i++) {
                     $it = $bar.items[$i]
                     $c = $it.Current
@@ -1145,7 +1164,7 @@ function Run-FeatureCase([string]$Name) {
                         [AmbNativeUia]::PositionInSet, [AmbNativeUia]::SizeOfSet)
                     $pos = $props[0]; $size = $props[1]
                     if ($pos -ne ($i + 1) -or $size -ne $expected.Count) {
-                        throw "MenuBar child '$($c.Name)' expected PositionInSet=$($i + 1)/$($expected.Count), got $pos/$size"
+                        $setSizeErrors.Add("MenuBar child '$($c.Name)' expected PositionInSet=$($i + 1)/$($expected.Count), got $pos/$size")
                     }
                     if ($c.Name -ceq 'Unavailable') {
                         if ($c.IsEnabled) { throw 'Expected Unavailable IsEnabled=false.' }
@@ -1153,7 +1172,11 @@ function Run-FeatureCase([string]$Name) {
                         if (-not $c.IsEnabled) { throw "Expected '$($c.Name)' IsEnabled=true." }
                     }
                 }
-                Driver-Log 'Verified UIA MenuBar "Application menu", 7 clean MenuItem names, PositionInSet/SizeOfSet 1..7, and disabled Unavailable.'
+                if ($setSizeErrors.Count -gt 0) {
+                    Driver-Log "UIA PositionInSet/SizeOfSet mismatch (continuing with remaining accessibility checks): $($setSizeErrors -join '; ')"
+                } else {
+                    Driver-Log 'Verified UIA MenuBar "Application menu", 7 clean MenuItem names, PositionInSet/SizeOfSet 1..7, and disabled Unavailable.'
+                }
 
                 # Verify ExpandCollapsePattern on Review.
                 $reviewBtn = Wait-AmbNode -Name 'Review' -ControlType 'ControlType.MenuItem'
@@ -1207,6 +1230,9 @@ function Run-FeatureCase([string]$Name) {
 
                 Assert-AmbNoLabels $homePath
                 Close-AmbAllWindows
+                if ($setSizeErrors.Count -gt 0) {
+                    throw ($setSizeErrors -join '; ')
+                }
             }
 
             amb-windows-underlines {

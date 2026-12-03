@@ -357,6 +357,17 @@ def check_trace(args):
         print(sum(1 for g in groups if g.get("name") == name))
         return
 
+    if mode == "count-group-field":
+        name, key, val = args[2], args[3], args[4]
+        print(
+            sum(
+                1
+                for g in groups
+                if g.get("name") == name and str(g.get("fields", {}).get(key)) == val
+            )
+        )
+        return
+
     if mode == "assert-group-count":
         name = args[2]
         expected = int(args[3])
@@ -447,6 +458,10 @@ def check_trace(args):
 
 
 def main():
+    if hasattr(sys.stdout, "reconfigure"):
+        sys.stdout.reconfigure(encoding="utf-8", errors="replace")
+    if hasattr(sys.stderr, "reconfigure"):
+        sys.stderr.reconfigure(encoding="utf-8", errors="replace")
     cmd = sys.argv[1]
     if cmd == "underlines":
         check_underlines(sys.argv[2:])

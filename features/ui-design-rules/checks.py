@@ -173,7 +173,7 @@ def find_text_bands(rows, ch, w, h, x0, y0, x1, y1, bg):
         # Skip horizontal divider lines (1-2px wide full-width bars already filtered by len >= 4).
         band_max = max(c for _, c in band)
         top_y = band[0][0]
-        base_thresh = max(2, int(round(0.25 * band_max)))
+        base_thresh = max(2, int(round(0.45 * band_max)))
         base_y = max(y for y, c in band if c >= base_thresh)
         results.append({
             "top": top_y,
@@ -440,10 +440,15 @@ def check_tour_card(args):
             if by + bh > int(win["y"]) + int(win["h"]) - oy - 6 or bw < 16 or bh < 10:
                 continue
             inset = max(2, int(round(2 * scale)))
-            lbg = sample_local_bg(rows, ch, w, h, bx + inset, by + inset, bx + bw - inset, by + bh - inset)
+            left_inset = inset
+            role_lc = str(box.get("role", "")).lower()
+            if role_lc in ("controltype.radiobutton", "controltype.checkbox", "radio button", "check box"):
+                if bw > int(round(36 * scale)):
+                    left_inset = max(inset, int(round(20 * scale)))
+            lbg = sample_local_bg(rows, ch, w, h, bx + left_inset, by + inset, bx + bw - inset, by + bh - inset)
             obands = find_text_bands(
                 rows, ch, w, h,
-                bx + inset, by + inset, bx + bw - inset, by + bh - inset,
+                bx + left_inset, by + inset, bx + bw - inset, by + bh - inset,
                 lbg,
             )
             if obands:
@@ -623,6 +628,10 @@ def write_settings(args):
 
 
 def main():
+    if hasattr(sys.stdout, "reconfigure"):
+        sys.stdout.reconfigure(encoding="utf-8", errors="replace")
+    if hasattr(sys.stderr, "reconfigure"):
+        sys.stderr.reconfigure(encoding="utf-8", errors="replace")
     cmd = sys.argv[1]
     if cmd == "write-settings":
         write_settings(sys.argv[2:])

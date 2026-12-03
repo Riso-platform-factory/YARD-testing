@@ -495,7 +495,7 @@ def main():
             raise SystemExit(f"No bounds for {args.op} on {info}")
         wb = window_box_for_pid(args.pid, args.wid)
         cx, cy = clamp_to_box(wb, b["x"] + b["w"] // 2, b["y"] + b["h"] // 2)
-        cmd = ["xdotool", "mousemove", "--", str(cx), str(cy)]
+        cmd = ["xdotool", "mousemove", str(cx), str(cy)]
         if args.op == "click":
             cmd += ["click", "1"]
         elif args.op == "right-click":
