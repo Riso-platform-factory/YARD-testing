@@ -31,7 +31,14 @@
         {
           "target": "gpui::window",
           "message": "handling active status change for window .+: window not found",
-          "source": "gpui/src/window\\.rs:"
+          "source": "gpui/src/window\\.rs:",
+          "match_closed_window": true
+        },
+        {
+          "target": "gpui::window",
+          "message": "dispatching input for window .+: window not found",
+          "source": "gpui/src/window\\.rs:2249$",
+          "match_closed_window": true
         },
         {
           "target": "gpui_windows::platform",

@@ -260,8 +260,18 @@ def diagnostic_check(name, os_name, preflight, expected_errors, check_trace_erro
 
     unexpected_trace = []
     started = set()
+    closed_windows = set()
+    closed_window_any = False
     messages = defaultdict(Counter)
     for number, (_, group), line in trace_lines(logs / "lifecycle.jsonl"):
+        if group["name"] == "window-close":
+            wid = group["fields"].get("window")
+            if isinstance(wid, int):
+                closed_windows.add(wid)
+            else:
+                closed_window_any = True
+        elif group["name"] == "app-shutdown":
+            closed_window_any = True
         known_trace = False
         for rule in rules:
             conditions = rule["after"].get(group["name"])
@@ -272,6 +282,13 @@ def diagnostic_check(name, os_name, preflight, expected_errors, check_trace_erro
                 continue
             for index, pattern in enumerate(rule["patterns"]):
                 if line["target"] == pattern["target"] and re.fullmatch(pattern["message"], line["message"]):
+                    if pattern.get("match_closed_window"):
+                        wid_match = re.search(r"\bWindowId\((\d+)v(\d+)\)", line["message"])
+                        if not wid_match:
+                            continue
+                        wid = (int(wid_match.group(2)) << 32) | int(wid_match.group(1))
+                        if not closed_window_any and wid not in closed_windows:
+                            continue
                     messages[issue][index, line["level"], line["message"]] += 1
                     known_trace = True
                     break
