@@ -59,6 +59,7 @@ YARD is developed and run by hand on macOS. On Linux and Windows, YARD's runner 
 | #77 `global-shortcuts`: system-wide shortcuts registered through the handle | `global_shortcuts_tour` | [#95](../../issues/95) | [#96](../../issues/96) |
 | #78 `spellcheck`: the system's spell checker in text inputs, with suggestions in the context menu | `spellcheck_tour` | [#97](../../issues/97) | [#98](../../issues/98) |
 | #79 `printing`: print and export to PDF for a view | `printing_tour` | [#99](../../issues/99) | [#100](../../issues/100) |
+| #36 `managed-config`: settings an organization locks for everyone (theme, proxy, automatic updates) | `managed_config_tour` | [#101](../../issues/101) | [#102](../../issues/102) |
 
 ## How a feature gets here
 
