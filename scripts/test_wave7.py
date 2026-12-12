@@ -2,6 +2,8 @@
 import importlib.util
 import json
 import os
+import shlex
+import subprocess
 from pathlib import Path
 import tempfile
 import unittest
@@ -21,6 +23,7 @@ sample = module('sample-checks')
 features = module('features')
 observe = module('tour-observe')
 job_errors = module('case_errors')
+controls = module('tour-controls')
 
 
 class RunnerEvidence(unittest.TestCase):
@@ -150,6 +153,25 @@ class RunnerEvidence(unittest.TestCase):
 
     def test_simulated_error_cannot_be_allowed_in_another_case(self):
         self.assertFalse(job_errors.simulated_job_error('background-jobs-progress-smoke', job_errors.TARGET, job_errors.MESSAGE))
+
+    def test_content_close_selection_rejects_ambiguous_caption_matches(self):
+        self.assertEqual(controls.content_button([(100,'content'),(10,'caption')]), 'content')
+        self.assertIsNone(controls.content_button([(10,'caption')]))
+        self.assertIsNone(controls.content_button([(10,'caption'),(10,'other')]))
+        self.assertIsNone(controls.content_button([(10,'caption'),(100,'content'),(200,'other')]))
+
+    def test_sample_window_predicate_waits_for_a_distinct_visible_window(self):
+        script = Path(__file__).with_name('sample-case.sh')
+        command = "set -euo pipefail; feature_root=. slug=fixture; source " + shlex.quote(str(script)) + "\n"
+        command += """app_pid=7; yard_window=10; second=''
+xdotool() { printf '%s\\n' "$TASK_WINDOW_IDS"; }
+TASK_WINDOW_IDS=10
+if sample_find_second_window; then exit 1; fi
+TASK_WINDOW_IDS=$'10\\n20'
+sample_find_second_window
+[[ $second == 20 ]]
+"""
+        subprocess.run(['bash','-c',command], check=True)
 
     def test_known_native_finding_keeps_other_failures(self):
         path = Path(__file__).parents[1] / 'features/app-menu-bar/report.py'

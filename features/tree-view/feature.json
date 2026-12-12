@@ -72,10 +72,7 @@
       "value": "empty",
       "steps": [
         {
-          "focus": "One node"
-        },
-        {
-          "key": "Down"
+          "pointer": "The only node"
         },
         {
           "click": "Remove active"
@@ -83,7 +80,6 @@
         {
           "trace": {
             "group": "tree-set-roots",
-            "fields": {},
             "group_fields": {
               "roots": 0
             }

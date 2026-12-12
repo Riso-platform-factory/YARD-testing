@@ -11,3 +11,7 @@ macOS is intentionally run by the lead, matching stability roadmap S17, rather t
 The run 1 failure audit is recorded outside this public repository. These are the final configured observations; expected content and diagnostic failures remain required.
 
 Pocket Tasks uses POCKET_TASKS_HOME, POCKET_TASKS_LIFECYCLE and Pocket Tasks.log; native caption assertions follow the desktop layout read from gsettings. No desktop setting is changed.
+
+## Run 2 native-window synchronization
+
+After the second window-open lifecycle group, wait for an actual distinct visible X11 window before activating and closing it. A lifecycle group begins before the native window is mapped; saved-file and clean-close assertions remain required.

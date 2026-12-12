@@ -14,11 +14,24 @@ function Run-FeatureCase([string]$Name) {
         $after = 0
         foreach ($line in @(Get-TourSpec $Name steps)) {
             $kind, $value = $line -split "`t", 2
-            if ($kind -in @('click','focus','key','type')) {
+            if ($kind -in @('click','focus','key','type','pointer','content_click')) {
                 $after = @(Get-Content (Join-Path $caseDir home/logs/lifecycle.jsonl)).Count
             }
             switch ($kind) {
                 click { Click-Yard $value }
+                pointer {
+                    $element = Wait-Observation "tree item $value" { Find-Element $script:yardWindow @{ Name = $value; ControlType = [System.Windows.Automation.ControlType]::TreeItem } }
+                    Click-Element $element
+                }
+                content_click {
+                    $element = Wait-Observation "content button $value below caption" {
+                        $buttons = @(Get-RawUiaDescendants $script:yardWindow | Where-Object {
+                            $_.Current.Name -ceq $value -and $_.Current.ControlType -eq $buttonType -and -not $_.Current.IsOffscreen
+                        } | Sort-Object { $_.Current.BoundingRectangle.Y })
+                        if ($buttons.Count -eq 2 -and $buttons[1].Current.BoundingRectangle.Y -gt $buttons[0].Current.BoundingRectangle.Y -and $buttons[1].Current.IsEnabled) { $buttons[1] }
+                    }
+                    Invoke-Element $element
+                }
                 focus {
                     $element = Wait-Observation "named control $value" { Find-Element $script:yardWindow @{ Name = $value } }
                     $element.SetFocus()

@@ -26,9 +26,9 @@ sample_case() {
             if [[ $layout == *maximize* ]]; then a11y name Maximize --pid "$app_pid"; fi
             timeout 5s xdotool key --clearmodifiers ctrl+shift+n
             trace window-open --minimum 2
-            local second
-            second=$(xdotool search --onlyvisible --pid "$app_pid" | grep -vx "$yard_window" | head -1)
-            [[ -n $second ]]
+            local second=''
+            # window-open is logged before the native window is mapped.
+            wait_until 15 sample_find_second_window
             timeout 5s xdotool windowactivate --sync "$second" key --clearmodifiers alt+F4
             wait_until 10 sample_one_window
             if [[ $case_name == *two-process ]]; then
@@ -49,6 +49,17 @@ sample_case() {
             app_pid=''
             ;;
     esac
+}
+sample_find_second_window() {
+    local ids wid
+    ids=$(xdotool search --onlyvisible --pid "$app_pid" 2>/dev/null) || return 1
+    for wid in $ids; do
+        if [[ $wid != "$yard_window" ]]; then
+            second=$wid
+            return 0
+        fi
+    done
+    return 1
 }
 sample_one_window() { [[ $(xdotool search --onlyvisible --pid "$app_pid" | wc -l) -eq 1 ]]; }
 sample_second_exited() { ! kill -0 "$other_pid" 2>/dev/null; }

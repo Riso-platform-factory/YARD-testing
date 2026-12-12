@@ -36,3 +36,7 @@ The run 1 failure audit is recorded outside this public repository. These are th
 
 - `tree-view-large-smoke`: [{"click": "Expand all"}, {"trace": {"group": "tree-expand-all", "fields": {}}}, {"click": "Jump to deep node"}, {"click": "Collapse all"}, {"trace": {"group": "tree-collapse-all", "fields": {}}}, {"click": "Indent guides"}, {"screen": "Guides off"}]
 - `tree-view-empty-smoke`: [{"focus": "One node"}, {"key": "Down"}, {"click": "Remove active"}, {"trace": {"group": "tree-set-roots", "fields": {}, "group_fields": {"roots": 0}}}, {"screen": "0 nodes"}]
+
+## Run 2 harness correction
+
+`tree-view-empty-smoke`: [{"pointer": "The only node"}, {"click": "Remove active"}, {"trace": {"group": "tree-set-roots", "group_fields": {"roots": 0}}}, {"screen": "0 nodes"}]

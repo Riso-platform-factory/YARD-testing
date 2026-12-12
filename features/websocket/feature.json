@@ -41,10 +41,25 @@
           "click": "Send text"
         },
         {
+          "screen": "A hello from the tour"
+        },
+        {
           "click": "Send binary"
         },
         {
-          "click": "Close"
+          "screen": "Binary reply: 4 bytes"
+        },
+        {
+          "content_click": "Close"
+        },
+        {
+          "trace": {
+            "group": "button-click",
+            "completed": true,
+            "group_fields": {
+              "id": "websocket-tour-close"
+            }
+          }
         },
         {
           "trace": {
@@ -56,7 +71,7 @@
           }
         },
         {
-          "screen": "Closed"
+          "screen": "Closed with code 1000"
         }
       ]
     },
