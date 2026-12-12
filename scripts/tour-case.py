@@ -6,6 +6,7 @@ import argparse
 import json
 from pathlib import Path
 import time
+from case_errors import JobFailureTrace
 
 
 def check(home, spec, after=0):
@@ -19,14 +20,23 @@ def check(home, spec, after=0):
             except json.JSONDecodeError:
                 break  # A live writer may be finishing its final record.
         groups = {r['id']: r for r in records if r['kind'] == 'group-start'}
+        starts = {r['id']: i for i, r in enumerate(records, 1) if r['kind'] == 'group-start'}
         matches = []
         for index, row in enumerate(records, 1):
-            group = groups.get(row.get('group'))
-            if row['kind'] != 'line' or not group:
+            completed = spec.get('completed', False)
+            group = groups.get(row.get('id') if completed else row.get('group'))
+            if row['kind'] != ('group-end' if completed else 'line') or not group:
                 continue
             if index <= after:
                 continue
             if group['name'] == spec['group']:
+                if any(str(group['fields'].get(k)) != str(v)
+                       for k, v in spec.get('group_fields', {}).items()):
+                    continue
+                if completed and row.get('outcome') != 'success':
+                    continue
+                if completed and starts[group['id']] <= after:
+                    continue
                 fields = row.get('fields', {})
                 if all(str(fields.get(k)) == str(v) for k, v in spec.get('fields', {}).items()):
                     matches.append(row)
@@ -38,13 +48,14 @@ def check(home, spec, after=0):
         time.sleep(.2)
 
 
-def privacy(home, manifest):
+def privacy(home, manifest, case_name=None):
     path = home / 'logs/lifecycle.jsonl'
     groups = {}
     forbidden = {'text', 'word', 'suggestion', 'url', 'path', 'paths',
                  'file_name', 'filename', 'printer', 'title', 'chord', 'token',
                  'event_id', 'event_name', 'data', 'headers', 'close_reason'}
     prefixes = tuple(manifest['privacy_groups'])
+    job_trace = JobFailureTrace(case_name)
     for log in (home / 'logs').glob('yard.log*'):
         content = log.read_text(errors='replace')
         if any(marker in content for marker in manifest.get('private_markers', [])):
@@ -55,13 +66,17 @@ def privacy(home, manifest):
             groups[row['id']] = row
         group = row if row['kind'] == 'group-start' else groups.get(row.get('group'))
         if group and group['name'].startswith(prefixes):
+            expected_job_error = job_trace.observe(group, row)
             if row.get('level') == 'ERROR':
-                raise SystemExit('ERROR in observed feature group')
+                if not expected_job_error:
+                    raise SystemExit('Unexpected ERROR in observed feature group')
             if forbidden.intersection(row.get('fields', {})):
                 raise SystemExit('Private field in feature operation; inspect local evidence')
             for marker in manifest.get('private_markers', []):
                 if marker in raw:
                     raise SystemExit('Fixture content leaked in feature operation')
+    if job_trace.problems():
+        raise SystemExit('; '.join(job_trace.problems()))
     print('Feature operation fields contain no forbidden private fields or fixture markers.')
 
 
@@ -81,7 +96,7 @@ def main():
         spec = case['steps'][args.step]['trace'] if args.step is not None else json.loads(args.spec)
         check(args.home, spec, args.after)
     elif args.operation == 'privacy':
-        privacy(args.home, manifest)
+        privacy(args.home, manifest, args.case)
     elif args.operation == 'steps':
         for step in case.get('steps', []):
             kind, value = next(iter(step.items()))

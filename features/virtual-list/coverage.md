@@ -31,3 +31,11 @@ All remaining actions, visual judgement, timing, assistive technology announceme
 | `scroll-area` | Scroll each area with the wheel and a trackpad, diagonally too; drag each scrollbar; scroll at an area's edge. | The two-axis area scrolls both ways, one axis per wheel event, with both scrollbars and no overlap at the corner. The horizontal area scrolls only sideways; the fitting area shows no scrollbar. At an area's edge the card itself scrolls. The status line shows each area's offset. | Partial: startup and only the configured actions above; all other expectations remain hand checks |
 | `empty` | Look at the empty list; `tab` into the one-row list; press "Remove active". | The empty list shows its muted text. Removing the only row leaves an empty list with no active row, and focus stays on it. | Partial: startup and only the configured actions above; all other expectations remain hand checks |
 | Accessibility (with `large` and `empty`) | Read the tree with VoiceOver (macOS), Accessibility Insights (Windows), or Accerciser (Linux). | A list named after the tour with its row count; built rows as list items with their labels and positions; the active row described as "Item N of M". Rows that are not built are not in the tree. The pinned adapters do not pass every property (see the contract). | Hand: roles, properties and announcements remain |
+
+## Run 1 harness corrections
+
+The run 1 failure audit is recorded outside this public repository. These are the final configured observations; expected content and diagnostic failures remain required.
+
+- `virtual-list-large-smoke`: [{"click": "Middle"}, {"screen": "50000"}, {"click": "Last"}, {"screen": "99999"}, {"click": "Insert above"}, {"trace": {"group": "virtual-list-splice", "fields": {}}}, {"click": "First"}, {"screen": "Active 0"}]
+- `virtual-list-chat-smoke`: [{"click": "Add message"}, {"trace": {"group": "virtual-list-splice", "fields": {}}}, {"click": "Grow last"}, {"screen": "messages"}]
+- `virtual-list-empty-smoke`: [{"click": "Remove active"}, {"trace": {"group": "virtual-list-splice", "fields": {}}}]

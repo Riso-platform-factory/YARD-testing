@@ -67,13 +67,16 @@
           "click": "Add message"
         },
         {
-          "click": "Grow last"
-        },
-        {
           "trace": {
             "group": "virtual-list-splice",
             "fields": {}
           }
+        },
+        {
+          "click": "Grow last"
+        },
+        {
+          "screen": "messages"
         }
       ]
     },

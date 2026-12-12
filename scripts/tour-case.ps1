@@ -29,7 +29,7 @@ function Run-FeatureCase([string]$Name) {
                     [Windows.Forms.SendKeys]::SendWait($keys[$value])
                 }
                 type { [Windows.Forms.SendKeys]::SendWait($value) }
-                screen { Read-Card "step-$index" @($value) }
+                screen { Read-Card "step-$index" @($value) -Phrase }
                 trace {
                     $manifest = Join-Path $PSScriptRoot "../features/$($feature.slug)/feature.json"
                     # Read JSON from the manifest, avoiding PowerShell 5.1 native

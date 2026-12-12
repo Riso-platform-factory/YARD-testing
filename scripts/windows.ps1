@@ -575,6 +575,10 @@ function Start-Yard([string]$TourVariable, [string]$Tour, [string[]]$LaunchArgum
     if ($feature.executable) {
         $binary = Join-Path $env:CARGO_TARGET_DIR "debug/$($feature.executable).exe"
         $arguments = @()
+        if ($feature.executable -eq 'pocket_tasks') {
+            $env:POCKET_TASKS_HOME = $env:YARD_HOME
+            $env:POCKET_TASKS_LIFECYCLE = 'info,yard_shell=debug,yard_ui=debug,tasks=debug'
+        }
     }
     $options = @{
         WorkingDirectory = $source; PassThru = $true

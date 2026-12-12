@@ -53,13 +53,21 @@
           "click": "Watch the note"
         },
         {
+          "screen": "Watching for native events"
+        },
+        {
           "click": "Change"
         },
         {
           "trace": {
             "group": "file-watch",
-            "fields": {}
+            "fields": {
+              "changed": 1
+            }
           }
+        },
+        {
+          "screen": "Changed"
         }
       ]
     },
@@ -93,5 +101,8 @@
     "extension-data-dir"
   ],
   "check_trace_errors": true,
-  "private_markers": []
+  "private_markers": [],
+  "lifecycle_trace_targets": [
+    "yard_shell::file_watch"
+  ]
 }

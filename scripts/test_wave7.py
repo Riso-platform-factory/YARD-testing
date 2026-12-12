@@ -1,6 +1,7 @@
 """Regression checks for stale evidence, privacy and saved-file comparisons."""
 import importlib.util
 import json
+import os
 from pathlib import Path
 import tempfile
 import unittest
@@ -18,6 +19,8 @@ def module(name):
 tour = module('tour-case')
 sample = module('sample-checks')
 features = module('features')
+observe = module('tour-observe')
+job_errors = module('case_errors')
 
 
 class RunnerEvidence(unittest.TestCase):
@@ -69,7 +72,84 @@ class RunnerEvidence(unittest.TestCase):
         plan = features.selected_features('app-menu-bar,ui-design-rules,printing,three-system-checks')
         self.assertEqual(len(plan), 4)
         self.assertTrue(all(row['issue'] > 0 for row in features.issue_matrix(plan)))
-        self.assertEqual(features.issue_matrix(features.selected_features('printing')), [])
+        pending = features.selected_features('printing')
+        pending[0]['issues'] = {'linux':0, 'windows':0}
+        self.assertEqual(features.issue_matrix(pending), [])
+
+    def test_completed_group_needs_no_debug_line(self):
+        records = [dict(kind='group-start',id=1,name='locale-formatter-init',fields={'kind':'number'}),
+                   dict(kind='group-end',id=1,outcome='success')]
+        (self.home/'logs/lifecycle.jsonl').write_text(''.join(json.dumps(r)+'\n' for r in records))
+        tour.check(self.home, {'group':'locale-formatter-init','completed':True,'group_fields':{'kind':'number'}})
+
+    def test_caption_phrase_keeps_word_boundaries_and_opposite_states(self):
+        self.assertTrue(observe.contains('Saved, 1 pages', 'Saved'))
+        self.assertTrue(observe.contains('Row 50000', '50000'))
+        self.assertFalse(observe.contains('Unsaved', 'Saved'))
+        self.assertFalse(observe.contains('Not registered', 'Registered'))
+
+    def test_formatter_started_before_input_is_not_new_evidence(self):
+        records = [dict(kind='group-start',id=1,name='locale-formatter-init',fields={}),
+                   dict(kind='group-end',id=1,outcome='success')]
+        (self.home/'logs/lifecycle.jsonl').write_text(''.join(json.dumps(r)+'\n' for r in records))
+        with patch.object(tour.time, 'monotonic', side_effect=[0,20]):
+            with self.assertRaises(SystemExit):
+                tour.check(self.home, {'group':'locale-formatter-init','completed':True}, after=1)
+
+    def test_product_diagnostic_error_is_not_skipped(self):
+        logs = self.home / 'sample/home/logs'
+        logs.mkdir(parents=True)
+        (logs / 'Pocket Tasks.log').write_text('2026-12-12T00:00:00Z ERROR [fixture] synthetic failure\n')
+        with patch.dict(os.environ, RESULTS=str(self.home)):
+            report = module('results')
+            detail, failed, *_ = report.diagnostic_check('sample','linux',None,[], diagnostic_log='Pocket Tasks.log')
+            self.assertTrue(failed)
+            self.assertIn('synthetic failure', detail)
+
+    def test_simulated_job_error_allowance_is_exact_and_counted(self):
+        for scenario in ('single', 'duplicate-log', 'duplicate-trace', 'duplicate-event', 'missing-event',
+                         'private-message', 'private-field', 'private-event-field', 'wrong-reason',
+                         'wrong-result', 'event-other-group', 'other-error', 'missing'):
+            with self.subTest(scenario=scenario):
+                root = self.home / scenario
+                home = root / job_errors.CASE / 'home'
+                logs = home / 'logs'
+                logs.mkdir(parents=True)
+                error = dict(kind='line', group=1, level='ERROR', target=job_errors.TARGET,
+                             message=job_errors.MESSAGE, fields={})
+                event = dict(error, message='background job failed', fields={'reason':'failed'})
+                result = dict(error, level='DEBUG', message='finished', fields={'result':'failed'})
+                records = [dict(kind='group-start', id=1, name='job-run', fields=job_errors.GROUP_FIELDS), error, event, result]
+                diagnostic = f'2026-12-12T00:00:00Z ERROR [{job_errors.TARGET}] {job_errors.MESSAGE}\n'
+                if scenario == 'duplicate-log': diagnostic *= 2
+                if scenario == 'duplicate-trace': records.append(dict(error))
+                if scenario == 'duplicate-event': records.append(dict(event))
+                if scenario == 'missing-event': records.remove(event)
+                if scenario == 'private-message': error['message'] += ' private fixture title'
+                if scenario == 'private-field': error['fields'] = {'title':'private fixture title'}
+                if scenario == 'private-event-field': event['fields']['title'] = 'private fixture title'
+                if scenario == 'wrong-reason': event['fields'] = {'reason':'private error text'}
+                if scenario == 'wrong-result': result['fields'] = {'result':'succeeded'}
+                if scenario == 'event-other-group':
+                    records.insert(0, dict(records[0], id=2))
+                    event['group'] = 2
+                if scenario == 'other-error': records.append(dict(error, target='other', message='unexpected'))
+                if scenario == 'missing': records = records[:1]; diagnostic = ''
+                (logs/'lifecycle.jsonl').write_text(''.join(json.dumps(r)+'\n' for r in records))
+                (logs/'yard.log').write_text(diagnostic)
+                with patch.dict(os.environ, RESULTS=str(root)):
+                    report = module('results')
+                    _, failed, *_ = report.diagnostic_check(job_errors.CASE,'linux',None,[],True)
+                    self.assertEqual(failed, scenario != 'single')
+                manifest = {'privacy_groups':['job-']}
+                if scenario in ('single', 'duplicate-log'):
+                    tour.privacy(home, manifest, job_errors.CASE)
+                else:
+                    with self.assertRaises(SystemExit):
+                        tour.privacy(home, manifest, job_errors.CASE)
+
+    def test_simulated_error_cannot_be_allowed_in_another_case(self):
+        self.assertFalse(job_errors.simulated_job_error('background-jobs-progress-smoke', job_errors.TARGET, job_errors.MESSAGE))
 
     def test_known_native_finding_keeps_other_failures(self):
         path = Path(__file__).parents[1] / 'features/app-menu-bar/report.py'

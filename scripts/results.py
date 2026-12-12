@@ -12,6 +12,7 @@ import sys
 import time
 
 from features import REPO, selected_features
+from case_errors import CASE as JOB_FAILURE_CASE, JobFailureTrace, simulated_job_error
 
 ROOT = Path(os.environ["RESULTS"])
 DIAGNOSTICS = json.loads((REPO / "scripts/diagnostics.json").read_text(encoding="utf-8"))
@@ -225,13 +226,14 @@ def matches_diagnostic(rule, target, message):
 
 
 def diagnostic_check(name, os_name, preflight, expected_errors, check_trace_errors=False, *,
-                     home=None, check_warnings=False, expected_trace_errors=(), allowed_messages=None):
+                     home=None, check_warnings=False, expected_trace_errors=(), allowed_messages=None,
+                     diagnostic_log='yard.log'):
     directory = ROOT / name
     logs = (home if home is not None else directory / "home") / "logs"
     levels = {"WARN", "ERROR"} if check_warnings else {"ERROR"}
     trace_allowed = Counter()
     log_allowed = Counter()
-    paths = [logs / filename for filename in ("yard.log.old", "yard.log")
+    paths = [logs / filename for filename in (diagnostic_log + '.old', diagnostic_log)
              if (logs / filename).is_file()]
     rules = [rule for rule in DIAGNOSTICS["known_issues"] if rule["os"] == os_name]
     environment_rules = [rule for rule in DIAGNOSTICS["environment"] if rule["os"] == os_name]
@@ -259,11 +261,14 @@ def diagnostic_check(name, os_name, preflight, expected_errors, check_trace_erro
                      and (not rule.get("requires_dnd_toggle") or toggled_dnd or probe_toggled)), None)
 
     unexpected_trace = []
+    job_trace = JobFailureTrace(name)
+    expected_job_log_count = 0
     started = set()
     closed_windows = set()
     closed_window_any = False
     messages = defaultdict(Counter)
     for number, (_, group), line in trace_lines(logs / "lifecycle.jsonl"):
+        expected_job_trace = job_trace.observe(group, line)
         if group["name"] == "window-close":
             wid = group["fields"].get("window")
             if isinstance(wid, int):
@@ -295,6 +300,8 @@ def diagnostic_check(name, os_name, preflight, expected_errors, check_trace_erro
         if not line or line["level"] not in levels:
             continue
         level, target, message = line["level"], line["target"], line["message"]
+        if expected_job_trace:
+            continue
         if known_trace or environment_rule(target, message):
             if allowed_messages is not None:
                 # Console events append structured fields after the message.
@@ -315,7 +322,8 @@ def diagnostic_check(name, os_name, preflight, expected_errors, check_trace_erro
     runs = []
     for path in paths:
         for line in path.read_text(encoding="utf-8-sig", errors="replace").splitlines():
-            if re.match(r"^\S+\s+INFO\s+\[yard_log::diagnostic_log\]\s+yard\b.*\bstarting$", line) or not runs:
+            product_name = re.escape(Path(diagnostic_log).stem)
+            if re.match(r"^\S+\s+INFO\s+\[yard_log::diagnostic_log\]\s+" + product_name + r"\b.*\bstarting$", line) or not runs:
                 runs.append([])
             runs[-1].append((path.name, line))
 
@@ -343,6 +351,12 @@ def diagnostic_check(name, os_name, preflight, expected_errors, check_trace_erro
             if not match or match[1] not in levels:
                 continue
             level, target, message = match.groups()
+            if level == 'ERROR' and simulated_job_error(name, target, message):
+                expected_job_log_count += 1
+                if expected_job_log_count == 1:
+                    continue
+                unexpected.append(f'{path_name}: duplicate simulated-job ERROR')
+                continue
             if level == "ERROR" and any(matches_diagnostic(rule, target, message) for rule in expected_errors):
                 continue
             rule = environment_rule(target, message)
@@ -367,6 +381,10 @@ def diagnostic_check(name, os_name, preflight, expected_errors, check_trace_erro
         # The same event can appear in both files and once in the console.
         allowed_messages.update(trace_allowed | log_allowed)
     levels_label = "WARN or ERROR" if check_warnings else "ERROR"
+    if name == JOB_FAILURE_CASE:
+        unexpected_trace.extend(job_trace.problems())
+        if expected_job_log_count != 1:
+            unexpected.append(f'Expected exactly one sanitized simulated-job diagnostic ERROR; found {expected_job_log_count}')
     parts = []
     if platform_restarts:
         toggle_context = "in this case" if toggled_dnd else "in preflight"
@@ -380,7 +398,7 @@ def diagnostic_check(name, os_name, preflight, expected_errors, check_trace_erro
                         for entry in known_issues]
         parts.append("Known: " + ", ".join(descriptions) + ".")
     if unexpected:
-        parts.append(f"FAIL: {len(unexpected)} unexpected yard.log {levels_label} line(s). First entries:\n"
+        parts.append(f"FAIL: {len(unexpected)} unexpected {diagnostic_log} {levels_label} line(s). First entries:\n"
                      + "\n".join(unexpected[:3]))
     if unexpected_trace:
         parts.append(f"FAIL: {len(unexpected_trace)} unexpected lifecycle {levels_label} lines. First entries:\n"
@@ -388,7 +406,7 @@ def diagnostic_check(name, os_name, preflight, expected_errors, check_trace_erro
     if not paths:
         parts.append("No YARD diagnostic log available.")
     elif not known_issues and not unexpected and not platform_restarts:
-        parts.append(f"No failing yard.log {levels_label} lines.")
+        parts.append(f"No failing {diagnostic_log} {levels_label} lines.")
     if paths:
         parts.extend(f"{rule['issue']}: {known[rule['issue']]} {rule['summary']}"
                      for rule in rules if "summary" in rule)
@@ -433,15 +451,17 @@ def read_case(name, os_name):
     environment = 0
     platform_restarts = 0
     known_issues = []
-    has_log = (directory / "home/logs/yard.log").is_file()
     feature = next(f for f in report_features()
                    if name in f["cases"][os_name] or name == f.get("preflight", {}).get(os_name))
+    diagnostic_log = feature.get('diagnostic_log', 'yard.log')
+    has_log = (directory / 'home/logs' / diagnostic_log).is_file()
     preflight = feature.get("preflight", {}).get(os_name)
     expected_errors = feature.get("expected_errors", {}).get(os_name, {}).get(name, [])
     if (feature.get("tour") and name != preflight and name not in feature.get("no_app_cases", ())
             and ((directory / "result.txt").is_file() or has_log)):
         diagnostic, diagnostic_failed, environment, platform_restarts, known_issues = diagnostic_check(
-            name, os_name, preflight, expected_errors, feature.get("check_trace_errors", False)
+            name, os_name, preflight, expected_errors, feature.get("check_trace_errors", False),
+            diagnostic_log=diagnostic_log
         )
         (directory / "diagnostic-check.txt").write_text(diagnostic + "\n", encoding="utf-8")
         diagnostic_override = platform_restarts or diagnostic_failed or (interaction_status == "PASS" and not has_log)
@@ -454,7 +474,7 @@ def read_case(name, os_name):
             detail = detail.strip() + " " + diagnostic
     evidence = sorted(
         f.relative_to(ROOT).as_posix() for f in directory.rglob("*")
-        if f.is_file() and (f.name in {"checks.txt", "yard.log", "yard.log.old", "dbus.log",
+        if f.is_file() and (f.name in {"checks.txt", "yard.log", "yard.log.old", diagnostic_log, diagnostic_log + '.old', "dbus.log",
                                      "lifecycle.jsonl", "stdout.log", "stderr.log", "portal.log",
                                      "second-stdout.log", "second-stderr.log",
                                      "portal-interfaces.txt", "diagnostic-check.txt",

@@ -28,16 +28,33 @@
       "value": "formats",
       "steps": [
         {
-          "click": "English"
-        },
-        {
-          "screen": "1,234,567"
+          "click": "Tiếng Việt"
         },
         {
           "trace": {
             "group": "locale-formatter-init",
-            "fields": {}
+            "completed": true,
+            "group_fields": {
+              "kind": "number",
+              "style": "decimal"
+            }
           }
+        },
+        {
+          "click": "English"
+        },
+        {
+          "trace": {
+            "group": "locale-formatter-init",
+            "completed": true,
+            "group_fields": {
+              "kind": "number",
+              "style": "decimal"
+            }
+          }
+        },
+        {
+          "screen": "1,234,567"
         }
       ]
     },

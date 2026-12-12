@@ -6,7 +6,7 @@ function Run-FeatureCase([string]$Name) {
             return
         }
         Start-Yard $feature.tour ''
-        Read-Card sample @('Tasks')
+        Read-Card sample @('Pocket Tasks')
         Write-UiaTree $script:yardWindow 'native-chrome-uia.csv' -Raw
         foreach ($label in @('Minimize', 'Maximize', 'Close')) {
             $button = Find-YardButton $script:yardWindow $label

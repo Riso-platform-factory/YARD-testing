@@ -75,5 +75,8 @@
     "job-"
   ],
   "check_trace_errors": true,
-  "private_markers": []
+  "private_markers": [
+    "Failing job",
+    "background jobs tour private simulated failure"
+  ]
 }

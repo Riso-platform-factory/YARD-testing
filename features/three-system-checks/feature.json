@@ -34,5 +34,6 @@
   "no_app_cases": [
     "three-system-checks-shell-tests"
   ],
-  "check_trace_errors": true
+  "check_trace_errors": true,
+  "diagnostic_log": "Pocket Tasks.log"
 }

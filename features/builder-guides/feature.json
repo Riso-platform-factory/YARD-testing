@@ -26,5 +26,6 @@
   "no_app_cases": [
     "builder-guides-sample-tests"
   ],
-  "check_trace_errors": true
+  "check_trace_errors": true,
+  "diagnostic_log": "Pocket Tasks.log"
 }

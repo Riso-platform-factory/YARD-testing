@@ -4,18 +4,26 @@ yard_no_dev=yes
 feature_build_script="$feature_root/$slug/build.py"
 
 sample_case() {
+    # Product variables come from Pocket Tasks' product name, not YARD's.
+    export POCKET_TASKS_HOME="$case_dir/home"
+    export POCKET_TASKS_LIFECYCLE="info,yard_shell=debug,yard_ui=debug,tasks=debug"
     case "$case_name" in
         *shell-tests) (cd "$source_dir" && "$python" "$scripts/sample-checks.py" shell-tests .) ;;
         *sample-tests) (cd "$source_dir" && "$python" "$scripts/sample-checks.py" sample-tests .) ;;
         *)
             start_app
-            card sample 'Tasks'
+            card sample 'Pocket Tasks'
             # Read native X11 protocol and the actual caption accessibility nodes.
             xprop -id "$yard_window" _NET_WM_PID _NET_WM_WINDOW_TYPE > "$case_dir/native-chrome.txt"
             grep -q "$app_pid" "$case_dir/native-chrome.txt"
             a11y name Close --pid "$app_pid"
-            a11y name Minimize --pid "$app_pid"
-            a11y name Maximize --pid "$app_pid"
+            # GPUI follows the desktop's button layout; GNOME's default on
+            # this X11 runner requests only Close. Inspect, never set, it.
+            local layout
+            layout=$(gsettings get org.gnome.desktop.wm.preferences button-layout)
+            printf 'Desktop caption layout: %s\n' "$layout" >> "$case_dir/native-chrome.txt"
+            if [[ $layout == *minimize* ]]; then a11y name Minimize --pid "$app_pid"; fi
+            if [[ $layout == *maximize* ]]; then a11y name Maximize --pid "$app_pid"; fi
             timeout 5s xdotool key --clearmodifiers ctrl+shift+n
             trace window-open --minimum 2
             local second

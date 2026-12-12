@@ -35,7 +35,7 @@ def main():
     source = Path(sys.argv[1])
     binary = Path(os.environ['CARGO_TARGET_DIR']) / 'debug/pocket_tasks'
     with tempfile.TemporaryDirectory(prefix='yard-three-system-') as folder:
-        env = dict(os.environ, YARD_HOME=folder, YARD_LIFECYCLE='info,yard_shell=debug')
+        env = dict(os.environ, POCKET_TASKS_HOME=folder, POCKET_TASKS_LIFECYCLE='info,yard_shell=debug')
         processes = []
         try:
             first = subprocess.Popen([binary], cwd=source, env=env, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)

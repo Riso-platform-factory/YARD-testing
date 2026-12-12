@@ -3,6 +3,11 @@ tour_spec() {
     "$python" "$scripts/tour-case.py" "$feature_root/$slug/feature.json" "$case_name" "$@"
 }
 
+tour_caption() {
+    timeout 8s import -window "$yard_window" -resize 200% "$case_dir/step-$index.png"
+    "$python" "$scripts/tour-observe.py" "$case_dir/step-$index.png" "$1" --pid "$app_pid"
+}
+
 tour_case() {
     export "$tour_variable=$(tour_spec value)"
     start_app
@@ -18,7 +23,7 @@ tour_case() {
             focus) timeout 16s "$python" "$feature_root/app-menu-bar/linux-atspi.py" click --pid "$app_pid" --wid "$yard_window" --name "$value" >/dev/null ;;
             key) timeout 5s xdotool key --clearmodifiers "$value" ;;
             type) timeout 5s xdotool type --clearmodifiers -- "$value" ;;
-            screen) card "step-$index" "$value" ;;
+            screen) wait_until 10 tour_caption "$value" ;;
             trace) tour_spec check --home "$case_dir/home" --step "$index" --after "$after" ;;
             *) printf 'Unknown tour step\n' >&2; return 1 ;;
         esac

@@ -75,7 +75,10 @@ def main():
             for target in [feature.get("lifecycle"), *feature.get("lifecycle_targets", [])]
             if target
         )
-        print("".join(f",{name}=debug" for name in names))
+        trace_targets = dict.fromkeys(target for feature in plan
+                                      for target in feature.get('lifecycle_trace_targets', []))
+        print("".join(f",{name}=debug" for name in names) +
+              "".join(f",{name}=trace" for name in trace_targets))
     else:
         print(json.dumps(plan))
 
