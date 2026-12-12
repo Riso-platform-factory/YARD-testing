@@ -148,6 +148,53 @@ sample_original_closed
 """
         subprocess.run(['bash', '-c', command], check=True)
 
+    def test_close_policy_requires_fresh_completed_boolean_decision(self):
+        path = self.home / 'logs/lifecycle.jsonl'
+        for value, expected in [(False, 'exit'), (True, 'resident')]:
+            rows = [dict(kind='group-start', id=7, name='last-window-closed',
+                         fields={'keep_alive': value}),
+                    dict(kind='group-end', id=7, outcome='success')]
+            path.write_text(''.join(json.dumps(row) + '\n' for row in rows))
+            self.assertEqual(sample.close_policy(self.home, 0), expected)
+            with self.assertRaises(ValueError):
+                sample.close_policy(self.home, 2)
+            path.write_text(json.dumps(rows[0]) + '\n')
+            with self.assertRaises(ValueError):
+                sample.close_policy(self.home, 0)
+        for value in [None, 'False', 0]:
+            rows[0]['fields']['keep_alive'] = value
+            path.write_text(''.join(json.dumps(row) + '\n' for row in rows))
+            with self.assertRaises(ValueError):
+                sample.close_policy(self.home, 0)
+
+    def test_sample_live_process_shutting_down_is_not_treated_as_resident(self):
+        script = Path(__file__).with_name('sample-case.sh')
+        command = 'set -euo pipefail; feature_root=. slug=fixture; source ' + shlex.quote(str(script)) + '\n'
+        command += 'case_dir=' + shlex.quote(str(self.home)) + '\n'
+        command += 'scripts=' + shlex.quote(str(script.parent)) + '\n'
+        command += """case_name=builder-guides-sample-smoke
+sample_prepare_home() { POCKET_TASKS_HOME=$case_dir; python=python3; }
+start_app() { app_pid=7; yard_window=99; }
+card() { :; }
+a11y() { :; }
+xprop() { echo 7; }
+gsettings() { echo close; }
+shot() { :; }
+kill() { return 0; } # PID remains live during shutdown.
+trace() { [[ $1 != last-window-closed ]]; } # Wrong resident branch must fail.
+timeout() {
+    if [[ $* == *alt+F4* ]]; then
+        printf '%s\\n' '{"kind":"group-start","id":9,"name":"last-window-closed","fields":{"keep_alive":false}}' '{"kind":"group-end","id":9,"outcome":"success"}' >> "$case_dir/logs/lifecycle.jsonl"
+    fi
+}
+wait_until() { :; }
+wait() { :; }
+sample_case
+[[ -z $app_pid ]]
+"""
+        (self.home / 'logs/lifecycle.jsonl').write_text('')
+        subprocess.run(['bash', '-c', command], check=True)
+
     def test_formatter_started_before_input_is_not_new_evidence(self):
         records = [dict(kind='group-start',id=1,name='locale-formatter-init',fields={}),
                    dict(kind='group-end',id=1,outcome='success')]

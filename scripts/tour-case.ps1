@@ -33,8 +33,19 @@ function Run-FeatureCase([string]$Name) {
                     Invoke-Element $element
                 }
                 focus {
-                    $element = Wait-Observation "named control $value" { Find-Element $script:yardWindow @{ Name = $value } }
+                    $element = Wait-Observation "named focusable control $value" {
+                        $script:yardWindow = [System.Windows.Automation.AutomationElement]::FromHandle($script:yardHandle)
+                        $found = Find-Element $script:yardWindow @{ Name = $value; IsKeyboardFocusable = $true; IsOffscreen = $false }
+                        if ($found) { return $found }
+                        Get-RawUiaDescendants $script:yardWindow | Where-Object {
+                            $_.Current.Name -ceq $value -and $_.Current.IsKeyboardFocusable -and -not $_.Current.IsOffscreen
+                        } | Select-Object -First 1
+                    }
                     $element.SetFocus()
+                    [void](Wait-Observation "focus on $value" {
+                        $focused = [System.Windows.Automation.AutomationElement]::FocusedElement
+                        $focused -and [System.Windows.Automation.Automation]::Compare($focused, $element)
+                    })
                 }
                 key {
                     $keys = @{ 'ctrl+a' = '^a'; 'ctrl+c' = '^c'; 'Return' = '{ENTER}'; 'Escape' = '{ESC}'; 'Tab' = '{TAB}'; 'space' = ' '; 'Down' = '{DOWN}'; 'Right' = '{RIGHT}' }

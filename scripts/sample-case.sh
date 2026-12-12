@@ -54,9 +54,12 @@ sample_case() {
                 "$python" "$scripts/sample-checks.py" unchanged "$POCKET_TASKS_HOME" --evidence "$case_dir/saved-before.json"
             fi
             shot sample-final
+            local close_after close_policy
+            close_after=$(wc -l < "$POCKET_TASKS_HOME/logs/lifecycle.jsonl")
             timeout 5s xdotool windowactivate --sync "$yard_window" key --clearmodifiers alt+F4
             wait_until 15 sample_original_closed
-            if kill -0 "$app_pid" 2>/dev/null; then
+            close_policy=$("$python" "$scripts/sample-checks.py" close-policy "$POCKET_TASKS_HOME" --after "$close_after")
+            if [[ $close_policy == resident ]]; then
                 # Preserve the native Close assertion even on a tray-backed
                 # resident. A real forwarded activation reopens that same PID;
                 # then production Quit must exit it cleanly.

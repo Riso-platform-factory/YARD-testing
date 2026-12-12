@@ -44,13 +44,16 @@ function Run-FeatureCase([string]$Name) {
             if ($LASTEXITCODE -ne 0) { throw 'Saved files changed after second launch' }
         }
         Capture sample-final
+        $closeAfter = @(Get-Content (Join-Path $caseDir home/logs/lifecycle.jsonl)).Count
         $pattern = Get-Pattern $script:yardWindow ([System.Windows.Automation.WindowPattern]::Pattern)
         $pattern.Close()
         [void](Wait-Observation 'original sample window closed' {
             $script:app.Refresh()
             $script:app.HasExited -or [DesktopInput]::FindWindow($script:app.Id, 'Zed::Window', '') -eq [IntPtr]::Zero
         })
-        if (-not $script:app.HasExited) {
+        $closePolicy = & python (Join-Path $PSScriptRoot sample-checks.py) close-policy (Join-Path $caseDir home) --after $closeAfter
+        if ($LASTEXITCODE -ne 0) { throw 'Missing fresh last-window Close decision' }
+        if ($closePolicy -ceq 'resident') {
             # Close can leave the real tray-backed process resident. Prove this
             # policy, reopen that same PID through forwarding, then test Quit.
             Trace last-window-closed --field keep_alive=True
