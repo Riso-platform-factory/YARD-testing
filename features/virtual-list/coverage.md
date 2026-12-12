@@ -1,0 +1,33 @@
+# virtual-list runner coverage
+
+YARD `afcf4bcdabd3784dcce8d6cd2a1e8e122edde350`; `VIRTUAL_LIST_TOUR`; target `virtual_list_tour`.
+
+Each named smoke case checks the rendered title by OCR and its init lifecycle group; captures a screenshot; checks operation fields for private data; the frame checks diagnostic ERRORs. No application evidence is staged.
+
+## linux
+
+- `virtual-list-large-smoke` (`large`): [{"click": "Middle"}, {"screen": "50000"}, {"click": "Last"}, {"screen": "99999"}, {"click": "Insert above"}, {"trace": {"group": "virtual-list-splice", "fields": {}}}, {"click": "First"}, {"screen": "Active 0"}]
+- `virtual-list-chat-smoke` (`chat`): [{"click": "Add message"}, {"click": "Grow last"}, {"trace": {"group": "virtual-list-splice", "fields": {}}}]
+- `virtual-list-scroll-area-smoke` (`scroll-area`): startup observation only; no interaction is certified.
+- `virtual-list-empty-smoke` (`empty`): [{"click": "Remove active"}, {"trace": {"group": "virtual-list-splice", "fields": {}}}]
+
+All remaining actions, visual judgement, timing, assistive technology announcements, system integration and restarts in the following source cases remain for a person.
+
+## windows
+
+- `virtual-list-large-smoke` (`large`): [{"click": "Middle"}, {"screen": "50000"}, {"click": "Last"}, {"screen": "99999"}, {"click": "Insert above"}, {"trace": {"group": "virtual-list-splice", "fields": {}}}, {"click": "First"}, {"screen": "Active 0"}]
+- `virtual-list-chat-smoke` (`chat`): [{"click": "Add message"}, {"click": "Grow last"}, {"trace": {"group": "virtual-list-splice", "fields": {}}}]
+- `virtual-list-scroll-area-smoke` (`scroll-area`): startup observation only; no interaction is certified.
+- `virtual-list-empty-smoke` (`empty`): [{"click": "Remove active"}, {"trace": {"group": "virtual-list-splice", "fields": {}}}]
+
+All remaining actions, visual judgement, timing, assistive technology announcements, system integration and restarts in the following source cases remain for a person.
+
+| Case | What to do | What to look for | Runner coverage |
+|---|---|---| --- |
+| `large` | Scroll with the wheel and by dragging the scrollbar; press "First", "Middle", and "Last". | 100,000 rows of one, several, and many lines scroll smoothly; the status line's built range stays short after every jump (`trace` lines for the rows built stay short too). A jump shows its row in one frame. Dragging the scrollbar never leaps over a whole region at once. | Partial: startup and only the configured actions above; all other expectations remain hand checks |
+| `large`, changes | Scroll to the middle; press "Insert above", then "Grow row"; `tab` into the list, move to a row, and press "Remove active". | Inserting rows above and a row above growing do not move the rows you are reading. Removing the active row makes the nearest row active, and focus stays in the list. `virtual-list-splice{removed, added, total}` at `debug`. | Partial: startup and only the configured actions above; all other expectations remain hand checks |
+| `large`, keys | `tab` into the list; use `up`/`down`, `pageup`/`pagedown`, `home`/`end` (and `cmd-up`/`cmd-down` on macOS, `ctrl-home`/`ctrl-end` elsewhere); press `enter` and `space`; click a row; `tab` out and back. | The active row has a focus ring and is always shown, also a row taller than the view (its top). Page keys move by the rows that were visible. `enter`, `space`, and a click activate the row: `virtual-list-activate{index, via}` at `debug`. Coming back with `tab` restores the active row. Keys do not reach the window around the list. | Partial: startup and only the configured actions above; all other expectations remain hand checks |
+| `chat` | Press "Add message" several times, then "Grow last"; turn on "Stream"; scroll up while it streams; press "Jump to bottom"; press "Load older". | While following, new and growing messages keep the end in view. Scrolling up stops following: the view stays put while messages arrive, and "Jump to bottom" appears; pressing it (or scrolling back to the very end, or `end`) resumes. Loading older messages does not move what you are reading. `virtual-list-follow{following}` only when following starts or stops. The scrollbar shows only while scrolling. | Partial: startup and only the configured actions above; all other expectations remain hand checks |
+| `scroll-area` | Scroll each area with the wheel and a trackpad, diagonally too; drag each scrollbar; scroll at an area's edge. | The two-axis area scrolls both ways, one axis per wheel event, with both scrollbars and no overlap at the corner. The horizontal area scrolls only sideways; the fitting area shows no scrollbar. At an area's edge the card itself scrolls. The status line shows each area's offset. | Partial: startup and only the configured actions above; all other expectations remain hand checks |
+| `empty` | Look at the empty list; `tab` into the one-row list; press "Remove active". | The empty list shows its muted text. Removing the only row leaves an empty list with no active row, and focus stays on it. | Partial: startup and only the configured actions above; all other expectations remain hand checks |
+| Accessibility (with `large` and `empty`) | Read the tree with VoiceOver (macOS), Accessibility Insights (Windows), or Accerciser (Linux). | A list named after the tour with its row count; built rows as list items with their labels and positions; the active row described as "Item N of M". Rows that are not built are not in the tree. The pinned adapters do not pass every property (see the contract). | Hand: roles, properties and announcements remain |

@@ -1,0 +1,84 @@
+{
+  "commit": "afcf4bcdabd3784dcce8d6cd2a1e8e122edde350",
+  "tour": "IMAGES_TOUR",
+  "lifecycle": "images_tour",
+  "lifecycle_targets": [
+    "yard_shell",
+    "yard_ui",
+    "yard_http"
+  ],
+  "build_log": "images",
+  "label": "images",
+  "issues": {
+    "linux": 0,
+    "windows": 0
+  },
+  "cases": {
+    "linux": [
+      "images-sources-smoke",
+      "images-avatars-smoke",
+      "images-remote-smoke"
+    ],
+    "windows": [
+      "images-sources-smoke",
+      "images-avatars-smoke",
+      "images-remote-smoke"
+    ]
+  },
+  "runner": {
+    "images-sources-smoke": {
+      "value": "sources",
+      "steps": [
+        {
+          "trace": {
+            "group": "image-load",
+            "fields": {
+              "result": "loaded"
+            }
+          }
+        }
+      ]
+    },
+    "images-avatars-smoke": {
+      "value": "avatars",
+      "steps": []
+    },
+    "images-remote-smoke": {
+      "value": "remote",
+      "steps": [
+        {
+          "trace": {
+            "group": "image-load",
+            "fields": {
+              "result": "loaded"
+            }
+          }
+        },
+        {
+          "click": "Reload"
+        },
+        {
+          "trace": {
+            "group": "image-load",
+            "fields": {
+              "result": "cached"
+            }
+          }
+        },
+        {
+          "click": "Go offline"
+        },
+        {
+          "click": "Reload"
+        }
+      ]
+    }
+  },
+  "title": "Images",
+  "init": "images-tour-init",
+  "privacy_groups": [
+    "image-"
+  ],
+  "check_trace_errors": true,
+  "private_markers": []
+}

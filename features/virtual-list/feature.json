@@ -1,0 +1,106 @@
+{
+  "commit": "afcf4bcdabd3784dcce8d6cd2a1e8e122edde350",
+  "tour": "VIRTUAL_LIST_TOUR",
+  "lifecycle": "virtual_list_tour",
+  "lifecycle_targets": [
+    "yard_shell",
+    "yard_ui",
+    "yard_http"
+  ],
+  "build_log": "virtual-list",
+  "label": "virtual-list",
+  "issues": {
+    "linux": 0,
+    "windows": 0
+  },
+  "cases": {
+    "linux": [
+      "virtual-list-large-smoke",
+      "virtual-list-chat-smoke",
+      "virtual-list-scroll-area-smoke",
+      "virtual-list-empty-smoke"
+    ],
+    "windows": [
+      "virtual-list-large-smoke",
+      "virtual-list-chat-smoke",
+      "virtual-list-scroll-area-smoke",
+      "virtual-list-empty-smoke"
+    ]
+  },
+  "runner": {
+    "virtual-list-large-smoke": {
+      "value": "large",
+      "steps": [
+        {
+          "click": "Middle"
+        },
+        {
+          "screen": "50000"
+        },
+        {
+          "click": "Last"
+        },
+        {
+          "screen": "99999"
+        },
+        {
+          "click": "Insert above"
+        },
+        {
+          "trace": {
+            "group": "virtual-list-splice",
+            "fields": {}
+          }
+        },
+        {
+          "click": "First"
+        },
+        {
+          "screen": "Active 0"
+        }
+      ]
+    },
+    "virtual-list-chat-smoke": {
+      "value": "chat",
+      "steps": [
+        {
+          "click": "Add message"
+        },
+        {
+          "click": "Grow last"
+        },
+        {
+          "trace": {
+            "group": "virtual-list-splice",
+            "fields": {}
+          }
+        }
+      ]
+    },
+    "virtual-list-scroll-area-smoke": {
+      "value": "scroll-area",
+      "steps": []
+    },
+    "virtual-list-empty-smoke": {
+      "value": "empty",
+      "steps": [
+        {
+          "click": "Remove active"
+        },
+        {
+          "trace": {
+            "group": "virtual-list-splice",
+            "fields": {}
+          }
+        }
+      ]
+    }
+  },
+  "title": "Virtual list",
+  "init": "virtual-list-tour-init",
+  "privacy_groups": [
+    "virtual-list-"
+  ],
+  "check_trace_errors": true,
+  "private_markers": []
+}

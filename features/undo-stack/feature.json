@@ -1,0 +1,91 @@
+{
+  "commit": "afcf4bcdabd3784dcce8d6cd2a1e8e122edde350",
+  "tour": "UNDO_STACK_TOUR",
+  "lifecycle": "undo_stack_tour",
+  "lifecycle_targets": [
+    "yard_shell",
+    "yard_ui",
+    "yard_http"
+  ],
+  "build_log": "undo-stack",
+  "label": "undo-stack",
+  "issues": {
+    "linux": 0,
+    "windows": 0
+  },
+  "cases": {
+    "linux": [
+      "undo-stack-list-smoke",
+      "undo-stack-groups-smoke",
+      "undo-stack-saved-smoke"
+    ],
+    "windows": [
+      "undo-stack-list-smoke",
+      "undo-stack-groups-smoke",
+      "undo-stack-saved-smoke"
+    ]
+  },
+  "runner": {
+    "undo-stack-list-smoke": {
+      "value": "list",
+      "steps": [
+        {
+          "click": "Add Item"
+        },
+        {
+          "trace": {
+            "group": "undo-stack-edit",
+            "fields": {
+              "result": "recorded"
+            }
+          }
+        }
+      ]
+    },
+    "undo-stack-groups-smoke": {
+      "value": "groups",
+      "steps": [
+        {
+          "click": "Add Two Items"
+        },
+        {
+          "trace": {
+            "group": "undo-stack-edit",
+            "fields": {
+              "result": "recorded"
+            }
+          }
+        }
+      ]
+    },
+    "undo-stack-saved-smoke": {
+      "value": "saved",
+      "steps": [
+        {
+          "click": "Add Item"
+        },
+        {
+          "click": "Save"
+        },
+        {
+          "trace": {
+            "group": "undo-stack-save",
+            "fields": {
+              "result": "saved"
+            }
+          }
+        },
+        {
+          "screen": "Saved"
+        }
+      ]
+    }
+  },
+  "title": "Undo stack",
+  "init": "undo-stack-tour-init",
+  "privacy_groups": [
+    "undo-stack-"
+  ],
+  "check_trace_errors": true,
+  "private_markers": []
+}

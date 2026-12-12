@@ -1,0 +1,61 @@
+{
+  "commit": "afcf4bcdabd3784dcce8d6cd2a1e8e122edde350",
+  "tour": "ICON_SET_TOUR",
+  "lifecycle": "icon_set_tour",
+  "lifecycle_targets": [
+    "yard_shell",
+    "yard_ui",
+    "yard_http"
+  ],
+  "build_log": "icon-set",
+  "label": "icon-set",
+  "issues": {
+    "linux": 0,
+    "windows": 0
+  },
+  "cases": {
+    "linux": [
+      "icon-set-compare-smoke",
+      "icon-set-gallery-smoke"
+    ],
+    "windows": [
+      "icon-set-compare-smoke",
+      "icon-set-gallery-smoke"
+    ]
+  },
+  "runner": {
+    "icon-set-compare-smoke": {
+      "value": "compare",
+      "steps": []
+    },
+    "icon-set-gallery-smoke": {
+      "value": "gallery",
+      "steps": [
+        {
+          "focus": "Search by icon ID"
+        },
+        {
+          "type": "zzz"
+        },
+        {
+          "trace": {
+            "group": "icon-set-tour-filter",
+            "fields": {
+              "matches": 0
+            }
+          }
+        },
+        {
+          "screen": "No matching icons"
+        }
+      ]
+    }
+  },
+  "title": "Built-in icons",
+  "init": "icon-set-tour-init",
+  "privacy_groups": [
+    "icon-set-tour-filter"
+  ],
+  "check_trace_errors": true,
+  "private_markers": []
+}

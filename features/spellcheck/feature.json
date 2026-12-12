@@ -1,0 +1,54 @@
+{
+  "commit": "afcf4bcdabd3784dcce8d6cd2a1e8e122edde350",
+  "tour": "SPELLCHECK_TOUR",
+  "lifecycle": "spellcheck_tour",
+  "lifecycle_targets": [
+    "yard_shell",
+    "yard_ui",
+    "yard_http"
+  ],
+  "build_log": "spellcheck",
+  "label": "spellcheck",
+  "issues": {
+    "linux": 0,
+    "windows": 0
+  },
+  "cases": {
+    "linux": [
+      "spellcheck-fields-smoke-linux",
+      "spellcheck-menu-smoke"
+    ],
+    "windows": [
+      "spellcheck-fields-smoke",
+      "spellcheck-menu-smoke"
+    ]
+  },
+  "runner": {
+    "spellcheck-fields-smoke-linux": {
+      "value": "fields",
+      "steps": [
+        {
+          "screen": "unavailable"
+        }
+      ]
+    },
+    "spellcheck-menu-smoke": {
+      "value": "menu",
+      "steps": []
+    },
+    "spellcheck-fields-smoke": {
+      "value": "fields",
+      "steps": []
+    }
+  },
+  "title": "Spellcheck",
+  "init": "spellcheck-tour-init",
+  "privacy_groups": [
+    "spellcheck-"
+  ],
+  "check_trace_errors": true,
+  "private_markers": [
+    "The libary opens early",
+    "Chek the adress"
+  ]
+}

@@ -1,0 +1,30 @@
+{
+  "commit": "afcf4bcdabd3784dcce8d6cd2a1e8e122edde350",
+  "tour": "WAVE7_SAMPLE",
+  "lifecycle": "yard_shell",
+  "lifecycle_targets": [
+    "yard_app",
+    "tasks"
+  ],
+  "executable": "pocket_tasks",
+  "build_log": "builder-guides",
+  "label": "builder-guides",
+  "issues": {
+    "linux": 0,
+    "windows": 0
+  },
+  "cases": {
+    "linux": [
+      "builder-guides-sample-tests",
+      "builder-guides-sample-smoke"
+    ],
+    "windows": [
+      "builder-guides-sample-tests",
+      "builder-guides-sample-smoke"
+    ]
+  },
+  "no_app_cases": [
+    "builder-guides-sample-tests"
+  ],
+  "check_trace_errors": true
+}

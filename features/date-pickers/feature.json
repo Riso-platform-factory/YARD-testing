@@ -1,0 +1,82 @@
+{
+  "commit": "afcf4bcdabd3784dcce8d6cd2a1e8e122edde350",
+  "tour": "DATE_PICKERS_TOUR",
+  "lifecycle": "date_pickers_tour",
+  "lifecycle_targets": [
+    "yard_shell",
+    "yard_ui",
+    "yard_http"
+  ],
+  "build_log": "date-pickers",
+  "label": "date-pickers",
+  "issues": {
+    "linux": 0,
+    "windows": 0
+  },
+  "cases": {
+    "linux": [
+      "date-pickers-date-smoke",
+      "date-pickers-time-smoke",
+      "date-pickers-range-smoke"
+    ],
+    "windows": [
+      "date-pickers-date-smoke",
+      "date-pickers-time-smoke",
+      "date-pickers-range-smoke"
+    ]
+  },
+  "runner": {
+    "date-pickers-date-smoke": {
+      "value": "date",
+      "steps": [
+        {
+          "click": "Bounded date"
+        },
+        {
+          "trace": {
+            "group": "picker-open",
+            "fields": {}
+          }
+        },
+        {
+          "key": "Escape"
+        }
+      ]
+    },
+    "date-pickers-time-smoke": {
+      "value": "time",
+      "steps": [
+        {
+          "screen": "Time bounds"
+        },
+        {
+          "screen": "Appointment time"
+        }
+      ]
+    },
+    "date-pickers-range-smoke": {
+      "value": "range",
+      "steps": [
+        {
+          "click": "Report range"
+        },
+        {
+          "trace": {
+            "group": "picker-open",
+            "fields": {}
+          }
+        },
+        {
+          "key": "Escape"
+        }
+      ]
+    }
+  },
+  "title": "Date pickers",
+  "init": "date-pickers-tour-init",
+  "privacy_groups": [
+    "picker-"
+  ],
+  "check_trace_errors": true,
+  "private_markers": []
+}

@@ -1,0 +1,56 @@
+{
+  "commit": "afcf4bcdabd3784dcce8d6cd2a1e8e122edde350",
+  "tour": "LOCALE_FORMATS_TOUR",
+  "lifecycle": "locale_formats_tour",
+  "lifecycle_targets": [
+    "yard_shell",
+    "yard_ui",
+    "yard_http"
+  ],
+  "build_log": "locale-formats",
+  "label": "locale-formats",
+  "issues": {
+    "linux": 0,
+    "windows": 0
+  },
+  "cases": {
+    "linux": [
+      "locale-formats-formats-smoke",
+      "locale-formats-settings-smoke"
+    ],
+    "windows": [
+      "locale-formats-formats-smoke",
+      "locale-formats-settings-smoke"
+    ]
+  },
+  "runner": {
+    "locale-formats-formats-smoke": {
+      "value": "formats",
+      "steps": [
+        {
+          "click": "English"
+        },
+        {
+          "screen": "1,234,567"
+        },
+        {
+          "trace": {
+            "group": "locale-formatter-init",
+            "fields": {}
+          }
+        }
+      ]
+    },
+    "locale-formats-settings-smoke": {
+      "value": "settings",
+      "steps": []
+    }
+  },
+  "title": "Locale formats",
+  "init": "locale-formats-tour-init",
+  "privacy_groups": [
+    "locale-formatter-init"
+  ],
+  "check_trace_errors": true,
+  "private_markers": []
+}

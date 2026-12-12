@@ -1,0 +1,93 @@
+{
+  "commit": "afcf4bcdabd3784dcce8d6cd2a1e8e122edde350",
+  "tour": "TREE_VIEW_TOUR",
+  "lifecycle": "tree_view_tour",
+  "lifecycle_targets": [
+    "yard_shell",
+    "yard_ui",
+    "yard_http"
+  ],
+  "build_log": "tree-view",
+  "label": "tree-view",
+  "issues": {
+    "linux": 0,
+    "windows": 0
+  },
+  "cases": {
+    "linux": [
+      "tree-view-large-smoke",
+      "tree-view-lazy-smoke",
+      "tree-view-selection-smoke",
+      "tree-view-empty-smoke"
+    ],
+    "windows": [
+      "tree-view-large-smoke",
+      "tree-view-lazy-smoke",
+      "tree-view-selection-smoke",
+      "tree-view-empty-smoke"
+    ]
+  },
+  "runner": {
+    "tree-view-large-smoke": {
+      "value": "large",
+      "steps": [
+        {
+          "click": "Expand all"
+        },
+        {
+          "trace": {
+            "group": "tree-expand-all",
+            "fields": {}
+          }
+        },
+        {
+          "click": "Jump to deep node"
+        },
+        {
+          "click": "Collapse all"
+        },
+        {
+          "trace": {
+            "group": "tree-collapse-all",
+            "fields": {}
+          }
+        },
+        {
+          "click": "Indent guides"
+        },
+        {
+          "screen": "Guides off"
+        }
+      ]
+    },
+    "tree-view-lazy-smoke": {
+      "value": "lazy",
+      "steps": []
+    },
+    "tree-view-selection-smoke": {
+      "value": "selection",
+      "steps": []
+    },
+    "tree-view-empty-smoke": {
+      "value": "empty",
+      "steps": [
+        {
+          "click": "Remove active"
+        },
+        {
+          "trace": {
+            "group": "tree-set-roots",
+            "fields": {}
+          }
+        }
+      ]
+    }
+  },
+  "title": "Tree view",
+  "init": "tree-view-tour-init",
+  "privacy_groups": [
+    "tree-"
+  ],
+  "check_trace_errors": true,
+  "private_markers": []
+}

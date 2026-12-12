@@ -568,6 +568,8 @@ def render(os_name):
         issue_dir = ROOT / "issues"
         issue_dir.mkdir(exist_ok=True)
         for issue in dict.fromkeys(f["issues"][os_name] for f in plan):
+            if issue <= 0:
+                continue  # Issue drafts have not been published yet.
             groups = [(feature, group) for feature, group in feature_rows if feature["issues"][os_name] == issue]
             issue_markdown = render_markdown(
                 os_name, image, system, run_url, harness_ref, harness_sha,

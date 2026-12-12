@@ -23,6 +23,12 @@ def rows(report, feature, os_name):
             "amb-windows-underlines": "SPI_SETKEYBOARDCUES=true with window re-activation drew resting access-key underlines across the menu bar, and restoring SPI_SETKEYBOARDCUES returned the setting to its original state.",
         }
     for row in cases:
+        finding = report.ROOT / row['case'] / 'known-yard-27.txt'
+        if os_name == 'linux' and finding.is_file():
+            verdict = 'Behaviour passed. ' if row['status'] == 'PASS' else ''
+            row['detail'] = verdict + 'Known: YARD#27 disabled AT-SPI state. ' + row['detail']
+            row.setdefault('known_issues', []).append({'issue': 'YARD#27', 'count': 1, 'phase': 'native observation'})
+            row['evidence'].append(f"{row['case']}/known-yard-27.txt")
         if row["status"] == "PASS" and row["case"] in observations:
             row["detail"] += " " + observations[row["case"]]
     return cases

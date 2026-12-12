@@ -1,0 +1,88 @@
+{
+  "commit": "afcf4bcdabd3784dcce8d6cd2a1e8e122edde350",
+  "tour": "DATA_TABLE_TOUR",
+  "lifecycle": "data_table_tour",
+  "lifecycle_targets": [
+    "yard_shell",
+    "yard_ui",
+    "yard_http"
+  ],
+  "build_log": "data-table",
+  "label": "data-table",
+  "issues": {
+    "linux": 0,
+    "windows": 0
+  },
+  "cases": {
+    "linux": [
+      "data-table-wide-smoke",
+      "data-table-selection-smoke",
+      "data-table-copy-smoke",
+      "data-table-empty-smoke"
+    ],
+    "windows": [
+      "data-table-wide-smoke",
+      "data-table-selection-smoke",
+      "data-table-copy-smoke",
+      "data-table-empty-smoke"
+    ]
+  },
+  "runner": {
+    "data-table-wide-smoke": {
+      "value": "wide",
+      "steps": [
+        {
+          "trace": {
+            "group": "table-set-rows",
+            "fields": {}
+          }
+        },
+        {
+          "screen": "daily counts"
+        }
+      ]
+    },
+    "data-table-selection-smoke": {
+      "value": "selection",
+      "steps": [
+        {
+          "trace": {
+            "group": "table-set-rows",
+            "fields": {}
+          }
+        },
+        {
+          "screen": "selected"
+        }
+      ]
+    },
+    "data-table-copy-smoke": {
+      "value": "copy",
+      "steps": []
+    },
+    "data-table-empty-smoke": {
+      "value": "empty",
+      "steps": [
+        {
+          "screen": "Nothing to show"
+        },
+        {
+          "click": "Replace row"
+        },
+        {
+          "trace": {
+            "group": "table-set-rows",
+            "fields": {}
+          }
+        }
+      ]
+    }
+  },
+  "title": "Data table",
+  "init": "data-table-tour-init",
+  "privacy_groups": [
+    "table-"
+  ],
+  "check_trace_errors": true,
+  "private_markers": []
+}

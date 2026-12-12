@@ -100,7 +100,9 @@ start_app() {
         export YARD_HOME="${case_home:-$case_dir/home}"
         mkdir -p "$YARD_HOME"
     fi
-    (cd "$source_dir" && exec "$CARGO_TARGET_DIR/debug/yard" dev "$@") >stdout.log 2>stderr.log &
+    local launch_args=()
+    if [[ ${yard_no_dev:-no} != yes ]]; then launch_args+=(dev); fi
+    (cd "$source_dir" && exec "$CARGO_TARGET_DIR/debug/${yard_binary:-yard}" "${launch_args[@]}" "$@") >stdout.log 2>stderr.log &
     app_pid=$!
     trace window-open --timeout 40
     wait_until 20 find_window
@@ -260,6 +262,7 @@ load_case_file() {
 run_feature() {
     local slug=$1 commit=$2 build_log=$3 tour_variable=$4 case_name
     local feature_build_script=''
+    local yard_binary=yard yard_no_dev=no
     # The sourced feature reads its tour variable through Bash dynamic scope.
     : "$tour_variable"
     shift 4

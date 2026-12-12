@@ -1,0 +1,52 @@
+{
+  "commit": "afcf4bcdabd3784dcce8d6cd2a1e8e122edde350",
+  "tour": "SYSTEM_EVENTS_TOUR",
+  "lifecycle": "system_events_tour",
+  "lifecycle_targets": [
+    "yard_shell",
+    "yard_ui",
+    "yard_http"
+  ],
+  "build_log": "system-events",
+  "label": "system-events",
+  "issues": {
+    "linux": 0,
+    "windows": 0
+  },
+  "cases": {
+    "linux": [
+      "system-events-observe-smoke",
+      "system-events-keep-awake-smoke"
+    ],
+    "windows": [
+      "system-events-observe-smoke",
+      "system-events-keep-awake-smoke"
+    ]
+  },
+  "runner": {
+    "system-events-observe-smoke": {
+      "value": "observe",
+      "steps": [
+        {
+          "trace": {
+            "group": "system-events-start",
+            "fields": {}
+          }
+        }
+      ]
+    },
+    "system-events-keep-awake-smoke": {
+      "value": "keep-awake",
+      "steps": []
+    }
+  },
+  "title": "System events",
+  "init": "system-events-tour-init",
+  "privacy_groups": [
+    "system-events-start",
+    "system-event",
+    "system-keep-awake"
+  ],
+  "check_trace_errors": true,
+  "private_markers": []
+}

@@ -43,7 +43,7 @@ def selected_features(selection=None):
 def issue_matrix(plan):
     return [{"os": system, "issue": issue}
             for system in SYSTEMS
-            for issue in dict.fromkeys(feature["issues"][system] for feature in plan)]
+            for issue in dict.fromkeys(feature["issues"][system] for feature in plan) if issue > 0]
 
 
 def main():

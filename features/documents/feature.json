@@ -1,0 +1,97 @@
+{
+  "commit": "afcf4bcdabd3784dcce8d6cd2a1e8e122edde350",
+  "tour": "DOCUMENTS_TOUR",
+  "lifecycle": "documents_tour",
+  "lifecycle_targets": [
+    "yard_shell",
+    "yard_ui",
+    "yard_http"
+  ],
+  "build_log": "documents",
+  "label": "documents",
+  "issues": {
+    "linux": 0,
+    "windows": 0
+  },
+  "cases": {
+    "linux": [
+      "documents-recent-smoke",
+      "documents-unsaved-smoke",
+      "documents-watch-smoke",
+      "documents-data-smoke"
+    ],
+    "windows": [
+      "documents-recent-smoke",
+      "documents-unsaved-smoke",
+      "documents-watch-smoke",
+      "documents-data-smoke"
+    ]
+  },
+  "runner": {
+    "documents-recent-smoke": {
+      "value": "recent",
+      "steps": [
+        {
+          "click": "Open the first notes.note"
+        },
+        {
+          "trace": {
+            "group": "recent-record",
+            "fields": {}
+          }
+        }
+      ]
+    },
+    "documents-unsaved-smoke": {
+      "value": "unsaved",
+      "steps": []
+    },
+    "documents-watch-smoke": {
+      "value": "watch",
+      "steps": [
+        {
+          "click": "Watch the note"
+        },
+        {
+          "click": "Change"
+        },
+        {
+          "trace": {
+            "group": "file-watch",
+            "fields": {}
+          }
+        }
+      ]
+    },
+    "documents-data-smoke": {
+      "value": "data",
+      "steps": [
+        {
+          "click": "Use the data folder"
+        },
+        {
+          "trace": {
+            "group": "extension-data-dir",
+            "fields": {}
+          }
+        },
+        {
+          "click": "Write a marker"
+        },
+        {
+          "click": "Read the marker"
+        }
+      ]
+    }
+  },
+  "title": "Documents",
+  "init": "documents-tour-init",
+  "privacy_groups": [
+    "recent-",
+    "document-close-check",
+    "file-watch",
+    "extension-data-dir"
+  ],
+  "check_trace_errors": true,
+  "private_markers": []
+}

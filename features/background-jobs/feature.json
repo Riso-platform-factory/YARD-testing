@@ -1,0 +1,79 @@
+{
+  "commit": "afcf4bcdabd3784dcce8d6cd2a1e8e122edde350",
+  "tour": "BACKGROUND_JOBS_TOUR",
+  "lifecycle": "background_jobs_tour",
+  "lifecycle_targets": [
+    "yard_shell",
+    "yard_ui",
+    "yard_http"
+  ],
+  "build_log": "background-jobs",
+  "label": "background-jobs",
+  "issues": {
+    "linux": 0,
+    "windows": 0
+  },
+  "cases": {
+    "linux": [
+      "background-jobs-progress-smoke",
+      "background-jobs-many-smoke",
+      "background-jobs-failure-smoke",
+      "background-jobs-quit-smoke"
+    ],
+    "windows": [
+      "background-jobs-progress-smoke",
+      "background-jobs-many-smoke",
+      "background-jobs-failure-smoke",
+      "background-jobs-quit-smoke"
+    ]
+  },
+  "runner": {
+    "background-jobs-progress-smoke": {
+      "value": "progress",
+      "steps": [
+        {
+          "click": "Start known progress"
+        },
+        {
+          "trace": {
+            "group": "job-run",
+            "fields": {
+              "result": "succeeded"
+            }
+          }
+        }
+      ]
+    },
+    "background-jobs-many-smoke": {
+      "value": "many",
+      "steps": []
+    },
+    "background-jobs-failure-smoke": {
+      "value": "failure",
+      "steps": [
+        {
+          "click": "Start a failing job"
+        },
+        {
+          "trace": {
+            "group": "job-run",
+            "fields": {
+              "result": "failed"
+            }
+          }
+        }
+      ]
+    },
+    "background-jobs-quit-smoke": {
+      "value": "quit",
+      "steps": []
+    }
+  },
+  "title": "Background jobs",
+  "init": "background-jobs-tour-init",
+  "privacy_groups": [
+    "job-"
+  ],
+  "check_trace_errors": true,
+  "private_markers": []
+}

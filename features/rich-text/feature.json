@@ -1,0 +1,88 @@
+{
+  "commit": "afcf4bcdabd3784dcce8d6cd2a1e8e122edde350",
+  "tour": "RICH_TEXT_TOUR",
+  "lifecycle": "rich_text_tour",
+  "lifecycle_targets": [
+    "yard_shell",
+    "yard_ui",
+    "yard_http"
+  ],
+  "build_log": "rich-text",
+  "label": "rich-text",
+  "issues": {
+    "linux": 0,
+    "windows": 0
+  },
+  "cases": {
+    "linux": [
+      "rich-text-spans-smoke",
+      "rich-text-links-smoke",
+      "rich-text-truncate-smoke",
+      "rich-text-selectable-smoke"
+    ],
+    "windows": [
+      "rich-text-spans-smoke",
+      "rich-text-links-smoke",
+      "rich-text-truncate-smoke",
+      "rich-text-selectable-smoke"
+    ]
+  },
+  "runner": {
+    "rich-text-spans-smoke": {
+      "value": "spans",
+      "steps": [
+        {
+          "screen": "Inline styles"
+        }
+      ]
+    },
+    "rich-text-links-smoke": {
+      "value": "links",
+      "steps": []
+    },
+    "rich-text-truncate-smoke": {
+      "value": "truncate",
+      "steps": [
+        {
+          "screen": "One line"
+        },
+        {
+          "screen": "Two lines"
+        }
+      ]
+    },
+    "rich-text-selectable-smoke": {
+      "value": "selectable",
+      "steps": [
+        {
+          "focus": "Selectable sample"
+        },
+        {
+          "key": "ctrl+a"
+        },
+        {
+          "key": "ctrl+c"
+        },
+        {
+          "trace": {
+            "group": "rich-text-copy",
+            "fields": {}
+          }
+        },
+        {
+          "key": "Escape"
+        }
+      ]
+    }
+  },
+  "title": "Rich text",
+  "init": "rich-text-tour-init",
+  "privacy_groups": [
+    "rich-text-",
+    "external-open"
+  ],
+  "check_trace_errors": true,
+  "private_markers": [
+    "This release adds keyboard navigation"
+  ]
+}

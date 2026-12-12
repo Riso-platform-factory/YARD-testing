@@ -1,0 +1,110 @@
+{
+  "commit": "afcf4bcdabd3784dcce8d6cd2a1e8e122edde350",
+  "tour": "PRINTING_TOUR",
+  "lifecycle": "printing_tour",
+  "lifecycle_targets": [
+    "yard_shell",
+    "yard_ui",
+    "yard_http"
+  ],
+  "build_log": "printing",
+  "label": "printing",
+  "issues": {
+    "linux": 0,
+    "windows": 0
+  },
+  "cases": {
+    "linux": [
+      "printing-export-smoke",
+      "printing-print-smoke",
+      "printing-refused-smoke"
+    ],
+    "windows": [
+      "printing-export-smoke",
+      "printing-print-smoke-windows",
+      "printing-refused-smoke"
+    ]
+  },
+  "runner": {
+    "printing-export-smoke": {
+      "value": "export",
+      "steps": [
+        {
+          "click": "Export A4"
+        },
+        {
+          "trace": {
+            "group": "pdf-export",
+            "fields": {
+              "result": "saved"
+            }
+          }
+        },
+        {
+          "screen": "Saved"
+        },
+        {
+          "click": "Export Letter"
+        },
+        {
+          "trace": {
+            "group": "pdf-export",
+            "fields": {
+              "result": "saved"
+            }
+          }
+        }
+      ]
+    },
+    "printing-print-smoke": {
+      "value": "print",
+      "steps": []
+    },
+    "printing-refused-smoke": {
+      "value": "refused",
+      "steps": [
+        {
+          "click": "Export A4"
+        },
+        {
+          "trace": {
+            "group": "pdf-export",
+            "fields": {
+              "result": "refused"
+            }
+          }
+        }
+      ]
+    },
+    "printing-print-smoke-windows": {
+      "value": "print",
+      "steps": [
+        {
+          "click": "Print"
+        },
+        {
+          "trace": {
+            "group": "print",
+            "fields": {
+              "result": "unavailable"
+            }
+          }
+        },
+        {
+          "screen": "Unavailable"
+        }
+      ]
+    }
+  },
+  "title": "Printing",
+  "init": "printing-tour-init",
+  "privacy_groups": [
+    "pdf-export",
+    "print"
+  ],
+  "check_trace_errors": true,
+  "private_markers": [
+    "A morning at the market",
+    "M\u1ed9t bu\u1ed5i s\u00e1ng \u1edf ch\u1ee3"
+  ]
+}

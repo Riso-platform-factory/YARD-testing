@@ -1,0 +1,76 @@
+{
+  "commit": "afcf4bcdabd3784dcce8d6cd2a1e8e122edde350",
+  "tour": "CLIPBOARD_TOUR",
+  "lifecycle": "clipboard_dnd_tour",
+  "lifecycle_targets": [
+    "yard_shell",
+    "yard_ui",
+    "yard_http"
+  ],
+  "build_log": "clipboard-dnd",
+  "label": "clipboard-dnd",
+  "issues": {
+    "linux": 0,
+    "windows": 0
+  },
+  "cases": {
+    "linux": [
+      "clipboard-dnd-clipboard-smoke",
+      "clipboard-dnd-drop-smoke",
+      "clipboard-dnd-drag-smoke"
+    ],
+    "windows": [
+      "clipboard-dnd-clipboard-smoke",
+      "clipboard-dnd-drop-smoke",
+      "clipboard-dnd-drag-smoke"
+    ]
+  },
+  "runner": {
+    "clipboard-dnd-clipboard-smoke": {
+      "value": "clipboard",
+      "steps": [
+        {
+          "click": "Copy text"
+        },
+        {
+          "trace": {
+            "group": "clipboard-write",
+            "fields": {
+              "result": "ok"
+            }
+          }
+        },
+        {
+          "click": "Paste text"
+        },
+        {
+          "trace": {
+            "group": "clipboard-read",
+            "fields": {
+              "result": "ok"
+            }
+          }
+        }
+      ]
+    },
+    "clipboard-dnd-drop-smoke": {
+      "value": "drop",
+      "steps": []
+    },
+    "clipboard-dnd-drag-smoke": {
+      "value": "drag",
+      "steps": []
+    }
+  },
+  "title": "Clipboard and drag",
+  "init": "clipboard-tour-init",
+  "privacy_groups": [
+    "clipboard-",
+    "file-drop",
+    "component-drag"
+  ],
+  "check_trace_errors": true,
+  "private_markers": [
+    "Xin ch\u00e0o, ti\u1ebfng Vi\u1ec7t!"
+  ]
+}

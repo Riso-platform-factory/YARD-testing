@@ -1,0 +1,79 @@
+{
+  "commit": "afcf4bcdabd3784dcce8d6cd2a1e8e122edde350",
+  "tour": "WINDOW_OPTIONS_TOUR",
+  "lifecycle": "window_options_tour",
+  "lifecycle_targets": [
+    "yard_shell",
+    "yard_ui",
+    "yard_http"
+  ],
+  "build_log": "window-options",
+  "label": "window-options",
+  "issues": {
+    "linux": 0,
+    "windows": 0
+  },
+  "cases": {
+    "linux": [
+      "window-options-sizes-smoke",
+      "window-options-fullscreen-smoke",
+      "window-options-topmost-smoke",
+      "window-options-titles-smoke"
+    ],
+    "windows": [
+      "window-options-sizes-smoke",
+      "window-options-fullscreen-smoke",
+      "window-options-topmost-smoke",
+      "window-options-titles-smoke"
+    ]
+  },
+  "runner": {
+    "window-options-sizes-smoke": {
+      "value": "sizes",
+      "steps": []
+    },
+    "window-options-fullscreen-smoke": {
+      "value": "fullscreen",
+      "steps": [
+        {
+          "click": "Enter full screen"
+        },
+        {
+          "trace": {
+            "group": "window-fullscreen",
+            "fields": {
+              "result": "entered"
+            }
+          }
+        }
+      ]
+    },
+    "window-options-topmost-smoke": {
+      "value": "topmost",
+      "steps": [
+        {
+          "click": "Toggle always on top"
+        },
+        {
+          "trace": {
+            "group": "window-always-on-top",
+            "fields": {}
+          }
+        }
+      ]
+    },
+    "window-options-titles-smoke": {
+      "value": "titles",
+      "steps": []
+    }
+  },
+  "title": "Window options",
+  "init": "window-options-tour-init",
+  "privacy_groups": [
+    "window-title-set",
+    "window-fullscreen",
+    "window-always-on-top"
+  ],
+  "check_trace_errors": true,
+  "private_markers": []
+}

@@ -1,0 +1,70 @@
+{
+  "commit": "afcf4bcdabd3784dcce8d6cd2a1e8e122edde350",
+  "tour": "GLOBAL_SHORTCUTS_TOUR",
+  "lifecycle": "global_shortcuts_tour",
+  "lifecycle_targets": [
+    "yard_shell",
+    "yard_ui",
+    "yard_http"
+  ],
+  "build_log": "global-shortcuts",
+  "label": "global-shortcuts",
+  "issues": {
+    "linux": 0,
+    "windows": 0
+  },
+  "cases": {
+    "linux": [
+      "global-shortcuts-active-smoke",
+      "global-shortcuts-conflict-smoke",
+      "global-shortcuts-unavailable-smoke"
+    ],
+    "windows": [
+      "global-shortcuts-active-smoke",
+      "global-shortcuts-conflict-smoke",
+      "global-shortcuts-unavailable-smoke"
+    ]
+  },
+  "runner": {
+    "global-shortcuts-active-smoke": {
+      "value": "active",
+      "steps": [
+        {
+          "click": "Register"
+        },
+        {
+          "trace": {
+            "group": "global-shortcut-register",
+            "fields": {
+              "result": "registered"
+            }
+          }
+        },
+        {
+          "screen": "Registered"
+        },
+        {
+          "click": "Release"
+        },
+        {
+          "screen": "Not registered"
+        }
+      ]
+    },
+    "global-shortcuts-conflict-smoke": {
+      "value": "conflict",
+      "steps": []
+    },
+    "global-shortcuts-unavailable-smoke": {
+      "value": "unavailable",
+      "steps": []
+    }
+  },
+  "title": "Global shortcuts",
+  "init": "global-shortcuts-tour-init",
+  "privacy_groups": [
+    "global-shortcut-"
+  ],
+  "check_trace_errors": true,
+  "private_markers": []
+}

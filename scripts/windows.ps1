@@ -570,13 +570,20 @@ function Start-Yard([string]$TourVariable, [string]$Tour, [string[]]$LaunchArgum
     }
     if ($Tour) { Set-Item -LiteralPath "Env:$TourVariable" -Value $Tour }
     else { Remove-Item -LiteralPath "Env:$TourVariable" -ErrorAction SilentlyContinue }
+    $arguments = @('dev')
+    $binary = $exe
+    if ($feature.executable) {
+        $binary = Join-Path $env:CARGO_TARGET_DIR "debug/$($feature.executable).exe"
+        $arguments = @()
+    }
     $options = @{
-        ArgumentList = @('dev') + @($LaunchArguments | ForEach-Object { '"' + $_ + '"' })
         WorkingDirectory = $source; PassThru = $true
         RedirectStandardOutput = (Join-Path $caseDir stdout.log)
         RedirectStandardError = (Join-Path $caseDir stderr.log)
     }
-    $script:app = Start-Process $exe @options
+    $arguments += @($LaunchArguments | ForEach-Object { '"' + $_ + '"' })
+    if ($arguments.Count) { $options.ArgumentList = $arguments }
+    $script:app = Start-Process $binary @options
     # Keep the native process handle before PowerShell projects process properties.
     $null = $script:app.Handle
     Trace window-open --timeout 45

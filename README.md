@@ -74,6 +74,8 @@ Before a person runs a feature by hand, the workflow **YARD desktop tours** (`.g
 
 ### Adding a feature
 
+Wave 7's newest selection is in `features.txt`. Its new cases are explicitly named smoke cases: a pass covers only the observations in each feature's `coverage.md`, with the full tour cases retained for hand testing. The small `three-system-checks` suite builds and tests `pocket_tasks` and `yard_shell`, probes native caption controls, opens and closes windows, and checks a second launch preserves saved files. Its macOS entry point is `features/three-system-checks/macos.sh`, run by the lead on a Mac as stability roadmap S17 specifies. The Linux wave 6 failure was YARD#27 (a disabled item keeps Enabled and Sensitive in AT-SPI); it is now reported as a known YARD issue on that row.
+
 1. Copy `features/_template/` to `features/<slug>/`. Fill in `feature.json` (commit, variable, cases, issue numbers), and write each case in `linux.sh` and `windows.ps1` with the frame's helpers. See `features/os-notifications/` and `features/file-dialogs/`.
 2. Open the system issues from the template **Hand test of a feature**, as above.
 3. Put the slug in `features.txt` on a `runner-tests/<slug>` branch and push it. Fix the cases until the results are true, not until they pass, then merge into `main`.

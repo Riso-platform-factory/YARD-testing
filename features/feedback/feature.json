@@ -1,0 +1,66 @@
+{
+  "commit": "afcf4bcdabd3784dcce8d6cd2a1e8e122edde350",
+  "tour": "FEEDBACK_TOUR",
+  "lifecycle": "feedback_tour",
+  "lifecycle_targets": [
+    "yard_shell",
+    "yard_ui",
+    "yard_http"
+  ],
+  "build_log": "feedback",
+  "label": "feedback",
+  "issues": {
+    "linux": 0,
+    "windows": 0
+  },
+  "cases": {
+    "linux": [
+      "feedback-progress-smoke",
+      "feedback-messages-smoke",
+      "feedback-queue-smoke"
+    ],
+    "windows": [
+      "feedback-progress-smoke",
+      "feedback-messages-smoke",
+      "feedback-queue-smoke"
+    ]
+  },
+  "runner": {
+    "feedback-progress-smoke": {
+      "value": "progress",
+      "steps": [
+        {
+          "click": "Advance"
+        },
+        {
+          "screen": "25"
+        }
+      ]
+    },
+    "feedback-messages-smoke": {
+      "value": "messages",
+      "steps": []
+    },
+    "feedback-queue-smoke": {
+      "value": "queue",
+      "steps": [
+        {
+          "click": "Send three"
+        },
+        {
+          "trace": {
+            "group": "toast-show",
+            "fields": {}
+          }
+        }
+      ]
+    }
+  },
+  "title": "Feedback",
+  "init": "feedback-tour-init",
+  "privacy_groups": [
+    "toast-"
+  ],
+  "check_trace_errors": true,
+  "private_markers": []
+}
