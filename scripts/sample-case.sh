@@ -3,10 +3,20 @@ yard_binary=pocket_tasks
 yard_no_dev=yes
 feature_build_script="$feature_root/$slug/build.py"
 
-sample_case() {
+sample_prepare_home() {
+    if [[ $case_name != *shell-tests && $case_name != *sample-tests ]]; then
+        # Linux Unix sockets have a bounded pathname; artifact directory names
+        # are longer than sun_path. Keep the real home short, then archive it.
+        case_home=$(mktemp -d /tmp/yard-sample.XXXXXXXX)
+        trap 'cleanup_case; sample_archive_home' EXIT
+    fi
     # Product variables come from Pocket Tasks' product name, not YARD's.
-    export POCKET_TASKS_HOME="$case_dir/home"
+    export POCKET_TASKS_HOME="${case_home:-$case_dir/home}"
     export POCKET_TASKS_LIFECYCLE="info,yard_shell=debug,yard_ui=debug,tasks=debug"
+}
+
+sample_case() {
+    sample_prepare_home
     case "$case_name" in
         *shell-tests) (cd "$source_dir" && "$python" "$scripts/sample-checks.py" shell-tests .) ;;
         *sample-tests) (cd "$source_dir" && "$python" "$scripts/sample-checks.py" sample-tests .) ;;
@@ -33,22 +43,42 @@ sample_case() {
             wait_until 10 sample_one_window
             if [[ $case_name == *two-process ]]; then
                 sleep 1
-                "$python" "$scripts/sample-checks.py" snapshot "$case_dir/home" --evidence "$case_dir/saved-before.json"
+                "$python" "$scripts/sample-checks.py" snapshot "$POCKET_TASKS_HOME" --evidence "$case_dir/saved-before.json"
                 (cd "$source_dir" && exec "$CARGO_TARGET_DIR/debug/pocket_tasks") > "$case_dir/second-stdout.log" 2> "$case_dir/second-stderr.log" &
                 other_pid=$!
                 wait_until 15 sample_second_exited
                 wait "$other_pid"
                 other_pid=''
                 kill -0 "$app_pid"
-                "$python" "$scripts/sample-checks.py" unchanged "$case_dir/home" --evidence "$case_dir/saved-before.json"
+                trace instance-request
+                "$python" "$scripts/sample-checks.py" unchanged "$POCKET_TASKS_HOME" --evidence "$case_dir/saved-before.json"
             fi
             shot sample-final
             timeout 5s xdotool windowactivate --sync "$yard_window" key --clearmodifiers alt+F4
+            wait_until 15 sample_original_closed
+            if kill -0 "$app_pid" 2>/dev/null; then
+                # Preserve the native Close assertion even on a tray-backed
+                # resident. A real forwarded activation reopens that same PID;
+                # then production Quit must exit it cleanly.
+                trace last-window-closed --field keep_alive=True
+                (cd "$source_dir" && exec "$CARGO_TARGET_DIR/debug/pocket_tasks") > "$case_dir/reopen-stdout.log" 2> "$case_dir/reopen-stderr.log" &
+                other_pid=$!
+                wait_until 15 sample_second_exited
+                wait "$other_pid"
+                other_pid=''
+                wait_until 15 find_window
+                timeout 5s xdotool windowactivate --sync "$yard_window" key --clearmodifiers ctrl+q
+            fi
             wait_until 15 sample_app_exited
             wait "$app_pid"
             app_pid=''
             ;;
     esac
+}
+sample_archive_home() {
+    mkdir -p "$case_dir/home"
+    cp -a "$case_home/." "$case_dir/home/"
+    rm -rf -- "$case_home"
 }
 sample_find_second_window() {
     local ids wid
@@ -62,6 +92,9 @@ sample_find_second_window() {
     return 1
 }
 sample_one_window() { [[ $(xdotool search --onlyvisible --pid "$app_pid" | wc -l) -eq 1 ]]; }
+sample_original_closed() {
+    ! kill -0 "$app_pid" 2>/dev/null || ! xdotool search --onlyvisible --pid "$app_pid" >/dev/null 2>&1
+}
 sample_second_exited() { ! kill -0 "$other_pid" 2>/dev/null; }
 sample_app_exited() { ! kill -0 "$app_pid" 2>/dev/null; }
 prepare_case() { run_case "$case_name" sample_case; }

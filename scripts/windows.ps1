@@ -468,6 +468,27 @@ function Click-YardVisibleLabel([string]$Label, [string]$Image) {
     Driver-Log "Clicked uniquely visible '$Label' using $Image.png and its OCR coordinates."
 }
 
+function Save-CaptionPixels([string]$ImagePath) {
+    # Re-read the same card pixels at a larger scale when sparse OCR merges
+    # adjacent words. Do not alter characters, expected captions, or evidence.
+    $original = [Drawing.Bitmap]::new($ImagePath)
+    try {
+        $area = [Drawing.Rectangle]::new(0, 40, [Math]::Min(1100, $original.Width), [Math]::Min(1100, $original.Height - 40))
+        $card = $original.Clone($area, [Drawing.Imaging.PixelFormat]::Format24bppRgb)
+        try {
+            $scaled = [Drawing.Bitmap]::new(($card.Width * 2), ($card.Height * 2))
+            $graphics = [Drawing.Graphics]::FromImage($scaled)
+            try {
+                $graphics.InterpolationMode = [Drawing.Drawing2D.InterpolationMode]::HighQualityBicubic
+                $graphics.DrawImage($card, 0, 0, $scaled.Width, $scaled.Height)
+                $path = [IO.Path]::Combine([IO.Path]::GetDirectoryName($ImagePath), ([IO.Path]::GetFileNameWithoutExtension($ImagePath) + '-caption.png'))
+                $scaled.Save($path, [Drawing.Imaging.ImageFormat]::Png)
+                return $path
+            } finally { $graphics.Dispose(); $scaled.Dispose() }
+        } finally { $card.Dispose() }
+    } finally { $original.Dispose() }
+}
+
 function Read-Card([string]$Image, [string[]]$Expected, [switch]$Phrase,
     [Drawing.Rectangle]$Region = [Drawing.Rectangle]::Empty) {
     $imagePath = Join-Path $caseDir "$Image.png"
@@ -482,6 +503,17 @@ function Read-Card([string]$Image, [string[]]$Expected, [switch]$Phrase,
         if ($LASTEXITCODE -eq 0) {
             Driver-Log ($output -join ' ')
             return
+        }
+        if ($Phrase -and $Region.IsEmpty) {
+            $captionPath = Save-CaptionPixels $imagePath
+            $ErrorActionPreference = 'Continue'
+            $output = & python $report ocr $tesseract $captionPath @Expected --phrase 2>&1
+            $captionExit = $LASTEXITCODE
+            $ErrorActionPreference = 'Stop'
+            if ($captionExit -eq 0) {
+                Driver-Log ($output -join ' ')
+                return
+            }
         }
         Start-Sleep -Milliseconds 200
     } while ($timer.Elapsed.TotalSeconds -lt 6)

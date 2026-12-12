@@ -113,6 +113,22 @@ def ocr(args):
             missing.append(expected)
         else:
             lines.pop(match)
+    # Count captions have a numeric first token. Tesseract otherwise reads the
+    # zero glyph as capital O. Re-read the pixels using a fixed count alphabet,
+    # never replace characters in recognized text or relax the expected number.
+    counts = [text for text in missing if re.fullmatch(r'\d+ nodes', text)]
+    if counts and args.phrase:
+        count_output = subprocess.check_output(
+            [args.engine, args.image, 'stdout', '--psm', '11', '-c',
+             'tessedit_char_whitelist=0123456789abcdefghijklmnopqrstuvwxyz '],
+            encoding='utf-8', stderr=subprocess.DEVNULL, timeout=10,
+        )
+        image.with_name(image.stem + '-count.txt').write_text(count_output, encoding='utf-8')
+        count_lines = [' '.join(line.split()) for line in count_output.splitlines()]
+        for expected in counts:
+            if expected in count_lines:
+                missing.remove(expected)
+                count_lines.remove(expected)
     if missing:
         raise SystemExit(f"{image.name} OCR: missing {missing}; observed {output.strip()!r}")
     print(f"{image.name} / {image.with_suffix('.txt').name}: OCR found {args.text}")

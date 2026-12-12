@@ -91,6 +91,63 @@ class RunnerEvidence(unittest.TestCase):
         self.assertFalse(observe.contains('Unsaved', 'Saved'))
         self.assertFalse(observe.contains('Not registered', 'Registered'))
 
+    def test_count_ocr_reads_pixels_again_and_requires_the_exact_number(self):
+        with patch.dict(os.environ, RESULTS=str(self.home)):
+            report = module('results')
+        args = SimpleNamespace(engine='tesseract', image=str(self.home/'caption.png'),
+                               text=['0 nodes'], phrase=True, wrapped_phrase=False)
+        with patch.object(report.subprocess, 'check_output', side_effect=['O nodes\n', '0 nodes\n']) as read:
+            report.ocr(args)
+            self.assertEqual(read.call_count, 2)
+            self.assertIn('tessedit_char_whitelist=0123456789abcdefghijklmnopqrstuvwxyz ',
+                          read.call_args.args[0])
+        for wrong in ('1 nodes\n', '10 nodes\n', 'O nodes\n', 'nodes\n', '0 nodes missing\n'):
+            with self.subTest(wrong=wrong), patch.object(report.subprocess, 'check_output',
+                                                      side_effect=['O nodes\n', wrong]):
+                with self.assertRaises(SystemExit):
+                    report.ocr(args)
+
+    def test_sample_test_command_failure_stays_a_failure(self):
+        failure = subprocess.CalledProcessError(101, ['cargo', 'test'])
+        with patch('sys.argv', ['sample-checks.py', 'shell-tests', str(self.home)]), \
+             patch.object(sample.subprocess, 'run', side_effect=failure):
+            with self.assertRaises(subprocess.CalledProcessError):
+                sample.main()
+
+    def test_sample_short_home_preserves_artifacts_and_stays_below_socket_limit(self):
+        script = Path(__file__).with_name('sample-case.sh')
+        long_directory = self.home / ('artifacts-' * 15)
+        long_directory.mkdir()
+        command = 'set -euo pipefail; feature_root=. slug=fixture; source ' + shlex.quote(str(script)) + '\n'
+        command += 'case_dir=' + shlex.quote(str(long_directory)) + '\n'
+        command += """case_name=fixture-two-process
+cleanup_case() { :; }
+sample_prepare_home
+[[ $POCKET_TASKS_HOME == "$case_home" ]]
+[[ ${#POCKET_TASKS_HOME} -lt 60 ]]
+mkdir -p "$POCKET_TASKS_HOME/data"
+printf '%s' '{"windows":[]}' > "$POCKET_TASKS_HOME/data/session.json"
+# Exercise the real cleanup used on success and failure, with the real file.
+"""
+        subprocess.run(['bash', '-c', command], check=True)
+        self.assertEqual(json.loads((long_directory/'home/data/session.json').read_text()),
+                         {'windows': []})
+
+    def test_sample_close_predicate_does_not_accept_a_live_visible_window(self):
+        script = Path(__file__).with_name('sample-case.sh')
+        command = 'set -euo pipefail; feature_root=. slug=fixture; source ' + shlex.quote(str(script)) + '\n'
+        command += """app_pid=7
+kill() { return "$ALIVE_STATUS"; }
+xdotool() { [[ $VISIBLE == yes ]]; }
+ALIVE_STATUS=0 VISIBLE=yes
+if sample_original_closed; then exit 1; fi
+VISIBLE=no
+sample_original_closed
+ALIVE_STATUS=1 VISIBLE=yes
+sample_original_closed
+"""
+        subprocess.run(['bash', '-c', command], check=True)
+
     def test_formatter_started_before_input_is_not_new_evidence(self):
         records = [dict(kind='group-start',id=1,name='locale-formatter-init',fields={}),
                    dict(kind='group-end',id=1,outcome='success')]
