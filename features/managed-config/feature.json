@@ -1,0 +1,14 @@
+{
+  "commit": "e24c4a632dbfeeb2a557354ae2c9625242f28a41",
+  "tour": "MANAGED_CONFIG_TOUR",
+  "lifecycle": "managed_config_tour",
+  "lifecycle_targets": ["yard_settings", "yard_app", "yard_update", "yard_http", "settings_editor"],
+  "build_log": "managed-config",
+  "label": "managed-config",
+  "issues": {"linux": 0, "windows": 0},
+  "cases": {
+    "linux": ["managed-config-locked", "managed-config-invalid", "managed-config-updates"],
+    "windows": ["managed-config-locked", "managed-config-invalid", "managed-config-updates"]
+  },
+  "check_trace_errors": true
+}

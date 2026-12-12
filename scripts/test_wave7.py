@@ -24,6 +24,10 @@ features = module('features')
 observe = module('tour-observe')
 job_errors = module('case_errors')
 controls = module('tour-controls')
+managed_spec = importlib.util.spec_from_file_location(
+    'managed_checks', Path(__file__).parents[1] / 'features/managed-config/checks.py')
+managed = importlib.util.module_from_spec(managed_spec)
+managed_spec.loader.exec_module(managed)
 
 
 class RunnerEvidence(unittest.TestCase):
@@ -37,6 +41,84 @@ class RunnerEvidence(unittest.TestCase):
         rows = [dict(kind='group-start', id=1, name='pdf-export', fields={}),
                 dict(kind='line', group=1, level='DEBUG', fields=fields)]
         (self.home / 'logs/lifecycle.jsonl').write_text(''.join(json.dumps(r) + '\n' for r in rows))
+
+    def test_managed_load_rejects_missing_duplicate_warning_and_leaks_anywhere(self):
+        policies = {'ThemeMode': 'INVALID_TOUR_VALUE', 'UNKNOWN_TOUR_NAME_CANARY': True,
+                    'ProxyUrl': 'http://managed-tour-proxy.internal:8473', 'AutomaticUpdates': False}
+        warning = dict(kind='line', group=1, level='WARN',
+                       message='managed-config-load outcome=entries-refused accepted=2 refused=2', fields={})
+        base = [dict(kind='group-start', id=1, name='managed-config-load', fields={'source':'file'}),
+                dict(kind='line', group=1, level='DEBUG', fields=dict(accepted=2, refused=2, outcome='loaded')),
+                warning]
+        diagnostic = 'WARN [yard_settings] managed-config-load outcome=entries-refused accepted=2 refused=2\n'
+        for scenario in ('valid', 'no-warning', 'duplicate-warning', 'diagnostic-duplicate',
+                         'diagnostic-missing', 'wrong-count', 'wrong-warning-count',
+                         'wrong-warning-group', 'structured-warning', 'extra-warning-fields', 'wrong-warning-case', 'leak-other-group', 'diagnostic-leak', 'error'):
+            with self.subTest(scenario=scenario):
+                rows = json.loads(json.dumps(base))
+                log = diagnostic
+                if scenario == 'no-warning': rows.pop()
+                if scenario == 'duplicate-warning': rows.append(warning)
+                if scenario == 'diagnostic-duplicate': log *= 2
+                if scenario == 'diagnostic-missing': log = ''
+                if scenario == 'wrong-warning-count': rows[2]['message'] = warning['message'].replace('accepted=2', 'accepted=1')
+                if scenario == 'wrong-warning-group': rows[2]['group'] = 99
+                if scenario == 'extra-warning-fields': rows[2]['fields'] = dict(accepted=2)
+                if scenario == 'structured-warning': rows[2].update(message='', fields=dict(accepted=2, refused=2, outcome='entries-refused'))
+                if scenario == 'wrong-warning-case': rows[2]['message'] = warning['message'].upper()
+                if scenario == 'wrong-count': rows[1]['fields']['accepted'] = 0
+                if scenario == 'leak-other-group': rows.append(dict(kind='line', group=99, message='UNKNOWN_TOUR_NAME_CANARY'))
+                if scenario == 'diagnostic-leak': log += 'DEBUG managed-tour-proxy.internal\n'
+                if scenario == 'error': log += 'ERROR unexpected\n'
+                (self.home / 'logs/lifecycle.jsonl').write_text(''.join(json.dumps(r)+'\n' for r in rows))
+                (self.home / 'logs/yard.log').write_text(log)
+                if scenario == 'valid': managed.logs_check(self.home, 'invalid', policies)
+                else:
+                    with self.assertRaises(AssertionError): managed.logs_check(self.home, 'invalid', policies)
+
+    def test_managed_row_requires_lock_and_rejects_edit_reset_and_disabled_sibling(self):
+        def node(name='', **kw):
+            return dict(name=name, description='', value='', editable=False,
+                        enabled=True, action=False, children=[], **kw)
+        root = node()
+        row = node('Mode')
+        row.update(description=managed.MANAGED, value='Dark')
+        sibling = node('Ui font size')
+        sibling['editable'] = True
+        root['children'] = [row, sibling]
+        managed.tree_check(root, 'locked', 'Theme', {})
+        for key, value in (('action', True), ('description', ''), ('value', 'light'), ('value', 'dark'), ('value', 'DARK')):
+            saved = row[key]
+            row[key] = value
+            with self.assertRaises(AssertionError): managed.tree_check(root, 'locked', 'Theme', {})
+            row[key] = saved
+        row['children'] = [node('Reset Mode')]
+        with self.assertRaises(AssertionError): managed.tree_check(root, 'locked', 'Theme', {})
+        row['children'] = []
+        sibling['enabled'] = False
+        with self.assertRaises(AssertionError): managed.tree_check(root, 'locked', 'Theme', {})
+
+    def test_managed_updates_value_is_exact_editor_word(self):
+        row = dict(name='Automatic updates', description=managed.MANAGED, value='Off',
+                   editable=False, enabled=True, action=False, children=[])
+        root = dict(name='Updates', children=[row])
+        managed.tree_check(root, 'updates', 'Updates', {})
+        for value in ('off', 'OFF', 'false', False, 'On'):
+            with self.subTest(value=value):
+                row['value'] = value
+                with self.assertRaises(AssertionError):
+                    managed.tree_check(root, 'updates', 'Updates', {})
+
+    def test_managed_updates_rejects_update_check_outside_tour(self):
+        rows = [dict(kind='group-start', id=1, name='managed-config-load', fields={'source':'file'}),
+                dict(kind='line', group=1, level='DEBUG', fields=dict(accepted=1, refused=0, outcome='loaded'))]
+        path = self.home / 'logs/lifecycle.jsonl'
+        (self.home / 'logs/yard.log').write_text('')
+        path.write_text(''.join(json.dumps(r)+'\n' for r in rows))
+        managed.logs_check(self.home, 'updates', {'AutomaticUpdates':False})
+        rows.append(dict(kind='group-start', id=2, name='update-check', fields={}))
+        path.write_text(''.join(json.dumps(r)+'\n' for r in rows))
+        with self.assertRaises(AssertionError): managed.logs_check(self.home, 'updates', {'AutomaticUpdates':False})
 
     def test_previous_export_cannot_pass_new_export(self):
         self.trace({'result': 'saved'})
