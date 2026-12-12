@@ -10,8 +10,8 @@
   "build_log": "images",
   "label": "images",
   "issues": {
-    "linux": 0,
-    "windows": 0
+    "linux": 67,
+    "windows": 68
   },
   "cases": {
     "linux": [

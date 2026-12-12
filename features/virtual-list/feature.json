@@ -10,8 +10,8 @@
   "build_log": "virtual-list",
   "label": "virtual-list",
   "issues": {
-    "linux": 0,
-    "windows": 0
+    "linux": 63,
+    "windows": 64
   },
   "cases": {
     "linux": [

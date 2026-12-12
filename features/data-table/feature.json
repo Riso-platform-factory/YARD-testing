@@ -10,8 +10,8 @@
   "build_log": "data-table",
   "label": "data-table",
   "issues": {
-    "linux": 0,
-    "windows": 0
+    "linux": 59,
+    "windows": 60
   },
   "cases": {
     "linux": [

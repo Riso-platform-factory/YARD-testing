@@ -10,8 +10,8 @@
   "build_log": "global-shortcuts",
   "label": "global-shortcuts",
   "issues": {
-    "linux": 0,
-    "windows": 0
+    "linux": 95,
+    "windows": 96
   },
   "cases": {
     "linux": [

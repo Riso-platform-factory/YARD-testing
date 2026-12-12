@@ -10,8 +10,8 @@
   "build_log": "documents",
   "label": "documents",
   "issues": {
-    "linux": 0,
-    "windows": 0
+    "linux": 81,
+    "windows": 82
   },
   "cases": {
     "linux": [

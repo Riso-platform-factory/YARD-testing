@@ -10,8 +10,8 @@
   "build_log": "spellcheck",
   "label": "spellcheck",
   "issues": {
-    "linux": 0,
-    "windows": 0
+    "linux": 97,
+    "windows": 98
   },
   "cases": {
     "linux": [

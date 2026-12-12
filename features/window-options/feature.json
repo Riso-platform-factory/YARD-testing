@@ -10,8 +10,8 @@
   "build_log": "window-options",
   "label": "window-options",
   "issues": {
-    "linux": 0,
-    "windows": 0
+    "linux": 77,
+    "windows": 78
   },
   "cases": {
     "linux": [

@@ -10,8 +10,8 @@
   "build_log": "rich-text",
   "label": "rich-text",
   "issues": {
-    "linux": 0,
-    "windows": 0
+    "linux": 61,
+    "windows": 62
   },
   "cases": {
     "linux": [

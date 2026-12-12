@@ -10,8 +10,8 @@
   "build_log": "dock-taskbar",
   "label": "dock-taskbar",
   "issues": {
-    "linux": 0,
-    "windows": 0
+    "linux": 85,
+    "windows": 86
   },
   "cases": {
     "linux": [

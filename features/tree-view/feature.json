@@ -10,8 +10,8 @@
   "build_log": "tree-view",
   "label": "tree-view",
   "issues": {
-    "linux": 0,
-    "windows": 0
+    "linux": 65,
+    "windows": 66
   },
   "cases": {
     "linux": [

@@ -10,8 +10,8 @@
   "build_log": "locale-formats",
   "label": "locale-formats",
   "issues": {
-    "linux": 0,
-    "windows": 0
+    "linux": 89,
+    "windows": 90
   },
   "cases": {
     "linux": [

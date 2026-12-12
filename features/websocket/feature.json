@@ -10,8 +10,8 @@
   "build_log": "websocket",
   "label": "websocket",
   "issues": {
-    "linux": 0,
-    "windows": 0
+    "linux": 79,
+    "windows": 80
   },
   "cases": {
     "linux": [

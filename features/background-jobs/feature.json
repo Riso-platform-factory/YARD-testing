@@ -10,8 +10,8 @@
   "build_log": "background-jobs",
   "label": "background-jobs",
   "issues": {
-    "linux": 0,
-    "windows": 0
+    "linux": 75,
+    "windows": 76
   },
   "cases": {
     "linux": [

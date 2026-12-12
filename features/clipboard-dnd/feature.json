@@ -10,8 +10,8 @@
   "build_log": "clipboard-dnd",
   "label": "clipboard-dnd",
   "issues": {
-    "linux": 0,
-    "windows": 0
+    "linux": 73,
+    "windows": 74
   },
   "cases": {
     "linux": [
@@ -71,6 +71,6 @@
   ],
   "check_trace_errors": true,
   "private_markers": [
-    "Xin ch\u00e0o, ti\u1ebfng Vi\u1ec7t!"
+    "Xin chào, tiếng Việt!"
   ]
 }

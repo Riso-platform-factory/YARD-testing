@@ -10,8 +10,8 @@
   "build_log": "feedback",
   "label": "feedback",
   "issues": {
-    "linux": 0,
-    "windows": 0
+    "linux": 71,
+    "windows": 72
   },
   "cases": {
     "linux": [

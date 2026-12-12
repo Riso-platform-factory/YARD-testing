@@ -10,8 +10,8 @@
   "build_log": "builder-guides",
   "label": "builder-guides",
   "issues": {
-    "linux": 0,
-    "windows": 0
+    "linux": 93,
+    "windows": 94
   },
   "cases": {
     "linux": [

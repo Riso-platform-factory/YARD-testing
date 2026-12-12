@@ -10,8 +10,8 @@
   "build_log": "printing",
   "label": "printing",
   "issues": {
-    "linux": 0,
-    "windows": 0
+    "linux": 99,
+    "windows": 100
   },
   "cases": {
     "linux": [
@@ -105,6 +105,6 @@
   "check_trace_errors": true,
   "private_markers": [
     "A morning at the market",
-    "M\u1ed9t bu\u1ed5i s\u00e1ng \u1edf ch\u1ee3"
+    "Một buổi sáng ở chợ"
   ]
 }

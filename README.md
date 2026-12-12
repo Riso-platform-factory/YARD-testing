@@ -38,6 +38,27 @@ YARD is developed and run by hand on macOS. On Linux and Windows, YARD's runner 
 | #57 `context-menu`: right-click menus, menu buttons, popovers, and the text inputs' default menu | `context_menu_tour` | [#53](../../issues/53) | [#54](../../issues/54) |
 | #58 `app-menu-bar`: the application's menus drawn in the title bar on Linux and Windows, with the keyboard | `app_menu_bar_tour` | [#55](../../issues/55) | [#56](../../issues/56) |
 | #80 `ui-design-rules`: Zed's visual rules for the kit and every tour's card | `context_menu_tour`, `form_controls_tour`, `app_menu_bar_tour`, `text_area_tour` | [#57](../../issues/57) | [#58](../../issues/58) |
+| #59 `data-table`: a virtualized table: typed columns, resize, sort indicator, single and multiple row selection, keyboard movement, cell renderers, copy | `data_table_tour` | [#59](../../issues/59) | [#60](../../issues/60) |
+| #60 `rich-text`: styled text in `yard_ui`: weight, italic, code spans, links that open through `open_url`, truncation, and selectable text with copy; then Markdown rendered with it, and the code font | `rich_text_tour` | [#61](../../issues/61) | [#62](../../issues/62) |
+| #61 `virtual-list`: a virtualized list of variable-height rows (GPUI `list`), with scroll-to-end, keep-at-bottom, and a two-axis `ScrollArea` | `virtual_list_tour` | [#63](../../issues/63) | [#64](../../issues/64) |
+| #62 `tree-view`: a tree in `yard_ui`: disclosure, indent guides, lazy children, selection, arrow keys, type-to-find | `tree_view_tour` | [#65](../../issues/65) | [#66](../../issues/66) |
+| #63 `images`: `yard_ui::Image` and `Avatar` over GPUI's `img` (bytes, file, URL through `yard_http`, cached in the cache folder), an asset source the application adds to beside `yard_ui::Assets`, and images in tests | `images_tour` | [#67](../../issues/67) | [#68](../../issues/68) |
+| #64 `icon-set`: bundles a permissively licensed icon set (for example Lucide, ISC) as built-in `yard.*` icons, in place of 12 | `icon_set_tour` | [#69](../../issues/69) | [#70](../../issues/70) |
+| #65 `feedback`: `ProgressBar` (determinate and indeterminate), `Spinner`, `Callout`, `Badge`, an empty-state block, and a toast queue so a second toast does not erase the first | `feedback_tour` | [#71](../../issues/71) | [#72](../../issues/72) |
+| #66 `clipboard-dnd`: a clipboard API on the handle (text, image, files), a drop target for files dragged from the OS into a component, and drag between components; logged, with no content in the logs | `clipboard_dnd_tour` | [#73](../../issues/73) | [#74](../../issues/74) |
+| #67 `background-jobs`: named jobs on the handle: run off the UI thread inside a lifecycle group, report progress, cancel, show in the status bar, and hold quit until they finish or are cancelled | `background_jobs_tour` | [#75](../../issues/75) | [#76](../../issues/76) |
+| #68 `window-options`: application and per-window options: minimum and initial size, a fullscreen action with its menu item, always on top, and the window title per window | `window_options_tour` | [#77](../../issues/77) | [#78](../../issues/78) |
+| #69 `websocket`: a WebSocket and server-sent-events client that uses the shared TLS and proxy settings, logged as `yard_http` is, with a fake for tests | `websocket_tour` | [#79](../../issues/79) | [#80](../../issues/80) |
+| #70 `documents`: recent documents (the system list, an Open Recent menu, the Dock menu and jump list), a per-document dirty state tied to the close guard, file watching, file type filters in dialogs when GPUI has them, and a data folder per extension | `documents_tour` | [#81](../../issues/81) | [#82](../../issues/82) |
+| #71 `system-events`: sleep and wake, power mode, keep-awake, display changes, and online or offline, through the handle with logging | `system_events_tour` | [#83](../../issues/83) | [#84](../../issues/84) |
+| #72 `dock-taskbar`: unread badge on the Dock and taskbar, taskbar progress, and an attention request | `dock_taskbar_tour` | [#85](../../issues/85) | [#86](../../issues/86) |
+| #73 `undo-stack`: an undo and redo stack per window or document, wired to the Edit menu and its enabled state | `undo_stack_tour` | [#87](../../issues/87) | [#88](../../issues/88) |
+| #74 `locale-formats`: numbers, dates, times, relative times, and lists formatted for the locale with ICU4X, and a language list in the settings editor | `locale_formats_tour` | [#89](../../issues/89) | [#90](../../issues/90) |
+| #75 `date-pickers`: date, time, and range pickers in `yard_ui` | `date_pickers_tour` | [#91](../../issues/91) | [#92](../../issues/92) |
+| #76 `builder-guides`: a guide page under "Building an Application" for each handle API that has only a contract today (data, secrets, tray, notifications, autostart, i18n, close guard, lifecycle, colors, themes, cache, the test kit), UI kit pages for `Switch`, `Dropdown`, and `Toolbar`, and one worked example application in `examples/` | `pocket_tasks` | [#93](../../issues/93) | [#94](../../issues/94) |
+| #77 `global-shortcuts`: system-wide shortcuts registered through the handle | `global_shortcuts_tour` | [#95](../../issues/95) | [#96](../../issues/96) |
+| #78 `spellcheck`: the system's spell checker in text inputs, with suggestions in the context menu | `spellcheck_tour` | [#97](../../issues/97) | [#98](../../issues/98) |
+| #79 `printing`: print and export to PDF for a view | `printing_tour` | [#99](../../issues/99) | [#100](../../issues/100) |
 
 ## How a feature gets here
 

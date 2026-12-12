@@ -10,8 +10,8 @@
   "build_log": "undo-stack",
   "label": "undo-stack",
   "issues": {
-    "linux": 0,
-    "windows": 0
+    "linux": 87,
+    "windows": 88
   },
   "cases": {
     "linux": [
