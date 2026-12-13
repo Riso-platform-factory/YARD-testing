@@ -609,7 +609,7 @@ function Start-Yard([string]$TourVariable, [string]$Tour, [string[]]$LaunchArgum
         $arguments = @()
         if ($feature.executable -eq 'pocket_tasks') {
             $env:POCKET_TASKS_HOME = $env:YARD_HOME
-            $env:POCKET_TASKS_LIFECYCLE = 'info,yard_shell=debug,yard_ui=debug,tasks=debug'
+            $env:POCKET_TASKS_LIFECYCLE = 'info,yard_shell=debug,yard_ui=debug,pocket_tasks_extension=debug'
         }
     }
     $options = @{

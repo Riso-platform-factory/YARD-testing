@@ -12,7 +12,7 @@ sample_prepare_home() {
     fi
     # Product variables come from Pocket Tasks' product name, not YARD's.
     export POCKET_TASKS_HOME="${case_home:-$case_dir/home}"
-    export POCKET_TASKS_LIFECYCLE="info,yard_shell=debug,yard_ui=debug,tasks=debug"
+    export POCKET_TASKS_LIFECYCLE="info,yard_shell=debug,yard_ui=debug,pocket_tasks_extension=debug"
 }
 
 sample_case() {

@@ -2,7 +2,7 @@
   "commit": "15bb8341ec8b69fb6a00c5282953f8a43bfc3128",
   "tour": "PRINTING_TOUR",
   "lifecycle": "yard_shell",
-  "lifecycle_targets": ["yard_ui", "printing_tour", "tasks"],
+  "lifecycle_targets": ["yard_ui", "printing_tour", "pocket_tasks_extension"],
   "build_log": "prompt-and-close-guard",
   "label": "prompt-and-close-guard",
   "issues": {"linux": 103, "windows": 104},

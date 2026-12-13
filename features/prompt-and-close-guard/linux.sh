@@ -18,7 +18,7 @@ prompt_case() {
     if [[ $case_name == prompt-draft-* ]]; then
         local yard_binary=pocket_tasks yard_no_dev=yes
         export POCKET_TASKS_HOME="$case_home"
-        export POCKET_TASKS_LIFECYCLE='info,yard_shell=debug,yard_ui=debug,tasks=debug'
+        export POCKET_TASKS_LIFECYCLE='info,yard_shell=debug,yard_ui=debug,pocket_tasks_extension=debug'
         unset PRINTING_TOUR
         start_app
         trace pocket-tasks-load --message 'loaded tasks' --level DEBUG
@@ -60,7 +60,8 @@ prompt_case() {
             *keep)
                 click 'Keep Open'
                 trace pdf-export --message 'export finished' --level DEBUG --event-field result=saved
-                card saved --phrase 'Saved, 18 pages'
+                a11y name 'Saved, 18 pages' --pid "$app_pid"
+                shot saved
                 kill -0 "$app_pid"
                 timeout 5s xdotool key --clearmodifiers ctrl+q
                 ;;

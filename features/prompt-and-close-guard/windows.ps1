@@ -1,17 +1,29 @@
-function Get-GuardDialog([string]$Button) {
-    Wait-Observation "native TaskDialog containing $Button" {
-        $handle = [DesktopInput]::FindWindow($script:app.Id, '#32770', '')
-        if ($handle -eq [IntPtr]::Zero) { return }
-        $dialog = [System.Windows.Automation.AutomationElement]::FromHandle($handle)
-        if (Find-Element $dialog @{ Name = $Button; ControlType = $buttonType }) { $dialog }
+function Get-GuardDialog([string[]]$Buttons) {
+    Wait-Observation "native Warning TaskDialog containing $($Buttons -join ', ')" {
+        $dialog = Native-Dialog Warning
+        if (-not $dialog) { return }
+        foreach ($label in $Buttons) {
+            # The TaskDialog provider exposes command buttons as CCPushButton panes.
+            if (-not (Find-Element $dialog @{ Name = $label; ClassName = 'CCPushButton'; IsOffscreen = $false })) {
+                return
+            }
+        }
+        $dialog
     }
 }
 
 function Invoke-GuardAnswer($Dialog, [string]$Label) {
-    $button = Wait-Observation "TaskDialog answer $Label" {
-        Find-Element $Dialog @{ Name = $Label; ControlType = $buttonType; IsOffscreen = $false }
+    $dialogHandle = [IntPtr]$Dialog.Current.NativeWindowHandle
+    $button = Wait-Observation "visible TaskDialog button '$Label'" {
+        Find-Element $Dialog @{ Name = $Label; ClassName = 'CCPushButton'; IsOffscreen = $false }
     }
-    Invoke-DialogButton $button
+    Focus-Window $dialogHandle
+    Invoke-Element $button
+    Driver-Log "Answered '$Label' in the Warning TaskDialog."
+    $processId = $script:app.Id
+    [void](Wait-Observation "TaskDialog HWND $dialogHandle to close" {
+        $dialogHandle -notin [DesktopInput]::TopLevelWindows($processId)
+    })
 }
 
 function Run-FeatureCase([string]$Name) {
@@ -36,7 +48,7 @@ function Run-FeatureCase([string]$Name) {
                 [Windows.Forms.SendKeys]::SendWait('runner draft 81')
                 [void](Wait-Observation 'typed draft' { (Get-EditValue $input) -ceq 'runner draft 81' })
                 [Windows.Forms.SendKeys]::SendWait('%{F4}')
-                $dialog = Get-GuardDialog 'Keep Draft'
+                $dialog = Get-GuardDialog @('Keep Draft', 'Discard')
                 Write-UiaTree $dialog draft-prompt.csv -Raw
                 Capture draft-prompt $dialog
                 # Inspection must not focus a button before Return chooses the default.
@@ -52,7 +64,7 @@ function Run-FeatureCase([string]$Name) {
                 Capture draft-kept
                 Focus-Window $script:yardHandle
                 [Windows.Forms.SendKeys]::SendWait('%{F4}')
-                $dialog = Get-GuardDialog 'Discard'
+                $dialog = Get-GuardDialog @('Keep Draft', 'Discard')
                 Invoke-GuardAnswer $dialog 'Discard'
                 [void](Wait-Observation 'Discard closed the window' {
                     $script:app.Refresh()
@@ -69,7 +81,7 @@ function Run-FeatureCase([string]$Name) {
                 Trace job-run
                 Focus-Window $script:yardHandle
                 [Windows.Forms.SendKeys]::SendWait('^q')
-                $dialog = Get-GuardDialog 'Cancel Jobs and Quit'
+                $dialog = Get-GuardDialog @('Keep Open', 'Cancel Jobs and Quit', 'Wait and Quit')
                 Write-UiaTree $dialog jobs-prompt.csv -Raw
                 Capture jobs-prompt $dialog
                 $answer = switch ($Name) {
@@ -81,7 +93,18 @@ function Run-FeatureCase([string]$Name) {
                 Invoke-GuardAnswer $dialog $answer
                 if ($Name -eq 'prompt-export-keep') {
                     Trace pdf-export --message 'export finished' --level DEBUG --event-field result=saved
-                    Read-Card saved @('Saved, 18 pages') -Phrase
+                    $status = Wait-Observation "UIA StatusBar 'Saved, 18 pages'" {
+                        $script:yardWindow = [System.Windows.Automation.AutomationElement]::FromHandle($script:yardHandle)
+                        $statusType = [System.Windows.Automation.ControlType]::StatusBar
+                        $node = Find-Element $script:yardWindow @{ Name = 'Saved, 18 pages'; ControlType = $statusType; IsOffscreen = $false }
+                        if ($node) { return $node }
+                        Get-RawUiaDescendants $script:yardWindow | Where-Object {
+                            $_.Current.Name -ceq 'Saved, 18 pages' -and -not $_.Current.IsOffscreen -and $_.Current.ControlType -eq $statusType
+                        } | Select-Object -First 1
+                    }
+                    Driver-Log "UI Automation exposed $($status.Current.ControlType.ProgrammaticName) '$($status.Current.Name)'."
+                    Capture saved $script:yardWindow
+                    $script:app.Refresh()
                     if ($script:app.HasExited) { throw 'Keep Open exited the app' }
                     Focus-Window $script:yardHandle
                     [Windows.Forms.SendKeys]::SendWait('^q')
