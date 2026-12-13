@@ -1,6 +1,6 @@
 # virtual-list runner coverage
 
-YARD `d68dee5ae34266de9fec57ee539c4f33d6632e15`; `VIRTUAL_LIST_TOUR`; target `virtual_list_tour`.
+YARD `2c91b7768e27b12c1ce9efd911cd8ae336065b6d`; `VIRTUAL_LIST_TOUR`; target `virtual_list_tour`.
 
 Each named smoke case checks the rendered title by OCR and its init lifecycle group; captures a screenshot; checks operation fields for private data; the frame checks diagnostic ERRORs. No application evidence is staged.
 
