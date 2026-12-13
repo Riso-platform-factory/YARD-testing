@@ -1,6 +1,6 @@
 # system-events runner coverage
 
-YARD `e24c4a632dbfeeb2a557354ae2c9625242f28a41`; `SYSTEM_EVENTS_TOUR`; target `system_events_tour`.
+YARD `53710b94b8b4c8bcbfda930beca9d48dbdcc418d`; `SYSTEM_EVENTS_TOUR`; target `system_events_tour`.
 
 Each named smoke case checks the rendered title by OCR and its init lifecycle group; captures a screenshot; checks operation fields for private data; the frame checks diagnostic ERRORs. No application evidence is staged.
 
