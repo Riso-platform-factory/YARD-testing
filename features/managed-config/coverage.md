@@ -1,6 +1,6 @@
 # managed-config runner coverage
 
-YARD commit: `53710b94b8b4c8bcbfda930beca9d48dbdcc418d` (lead must replace with a full SHA before selection).
+YARD commit: `d68dee5ae34266de9fec57ee539c4f33d6632e15` (lead must replace with a full SHA before selection).
 Tour: `MANAGED_CONFIG_TOUR`; each case starts with a fresh frame-provided
 `YARD_HOME` and `YARD_POLICY_FILE` pointing to the matching upstream tour policy.
 The file source exists only in dev builds. No settings file, policy result,
