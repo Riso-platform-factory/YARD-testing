@@ -101,7 +101,7 @@ class RunnerEvidence(unittest.TestCase):
             managed.tree_check(root, 'locked', 'Theme', {})
         for role in ('ControlType.Group', 'button'):
             row['role'] = role
-            with self.assertRaisesRegex(AssertionError, 'Incorrect managed effective value'):
+            with self.assertRaisesRegex(AssertionError, 'Missing or ambiguous managed value Label child'):
                 managed.tree_check(root, 'locked', 'Theme', {})
 
     def test_managed_report_labels_observed_value_finding_and_keeps_other_failures(self):
@@ -167,19 +167,19 @@ class RunnerEvidence(unittest.TestCase):
                         enabled=True, action=False, children=[], **kw)
         root = node()
         row = node('Mode')
-        row.update(description=managed.MANAGED, value='Dark')
+        row.update(description=managed.MANAGED, value='', children=[node('Dark', role='label')])
         sibling = node('Ui font size')
         sibling['editable'] = True
         root['children'] = [row, sibling]
         managed.tree_check(root, 'locked', 'Theme', {})
-        for key, value in (('action', True), ('description', ''), ('value', 'light'), ('value', 'dark'), ('value', 'DARK')):
+        for key, value in (('action', True), ('description', '')):
             saved = row[key]
             row[key] = value
             with self.assertRaises(AssertionError): managed.tree_check(root, 'locked', 'Theme', {})
             row[key] = saved
         row['children'] = [node('Reset Mode')]
         with self.assertRaises(AssertionError): managed.tree_check(root, 'locked', 'Theme', {})
-        row['children'] = []
+        row['children'] = [node('Dark', role='label')]
         sibling['enabled'] = False
         with self.assertRaises(AssertionError): managed.tree_check(root, 'locked', 'Theme', {})
 
@@ -227,13 +227,21 @@ class RunnerEvidence(unittest.TestCase):
                         else: path.unlink()
 
     def test_managed_updates_value_is_exact_editor_word(self):
-        row = dict(name='Automatic updates', description=managed.MANAGED, value='Off',
-                   editable=False, enabled=True, action=False, children=[])
-        root = dict(name='Updates', children=[row])
-        managed.tree_check(root, 'updates', 'Updates', {})
-        for value in ('off', 'OFF', 'false', False, 'On'):
-            with self.subTest(value=value):
-                row['value'] = value
+        for role in ('label', 'ControlType.Text'):
+            label = dict(name='Off', role=role, value='', editable=False,
+                         action=False, children=[])
+            row = dict(name='Automatic updates', role='panel', description=managed.MANAGED,
+                       value='Off', editable=False, enabled=True, action=False, children=[label])
+            root = dict(name='Updates', children=[row])
+            managed.tree_check(root, 'updates', 'Updates', {})
+            for value in ('off', 'OFF', 'false', False, 'On', ''):
+                with self.subTest(role=role, value=value):
+                    label['name'] = value
+                    with self.assertRaises(AssertionError):
+                        managed.tree_check(root, 'updates', 'Updates', {})
+            label['name'] = 'Off'
+            for children in ([], [label, label], [dict(label, role='button')]):
+                row['children'] = children
                 with self.assertRaises(AssertionError):
                     managed.tree_check(root, 'updates', 'Updates', {})
 

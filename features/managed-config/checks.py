@@ -58,7 +58,12 @@ def tree_check(root, case, view, policies):
     assert len(rows) == 1, 'Missing or ambiguous managed row: ' + title
     row = rows[0]
     assert not missing_linux_value(row), LINUX_VALUE_FINDING
-    assert row['value'] == value, 'Incorrect managed effective value'
+    # YARD#43 exposes managed values as a direct AccessKit Label child.
+    # Its public AT-SPI name / UIA Text Name is readable without Text/Value patterns.
+    labels = [n for n in row['children']
+              if n.get('role') in ('label', 'ControlType.Text')]
+    assert len(labels) == 1, 'Missing or ambiguous managed value Label child'
+    assert labels[0].get('name') == value, 'Incorrect managed effective value'
     assert not any(n['editable'] or n['action'] or 'reset' in n['name'].lower()
                    for n in walk(row)), 'Managed row exposes an edit/reset action'
     assert not any(n['name'].lower() in (title.lower(), 'reset ' + title.lower()) and

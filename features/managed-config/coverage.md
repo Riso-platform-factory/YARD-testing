@@ -143,3 +143,29 @@ counts to policy loading and checking private content instead of field names.
 The Linux system-events-unavailable WARNs are outside that scope, and the
 `http-configure` classification `proxy=managed` contains no policy value.
 The Linux managed-value accessibility finding remains a failure.
+
+
+## Windows Updates selection (run 7)
+
+Run 7 reached `settings-editor-open` but timed out finding the Updates option,
+before attempting a click or observing a managed row. The failure screenshot
+shows Language selected and all five sections visible, including Updates;
+scrolling or a slow managed-row render does not explain this lookup timeout.
+The saved locked Theme tree exposes Updates as an exact-name UIA ListItem.
+There is no updates editor UIA dump from that run to prove its adapter state.
+Unlike locked's `Click-Yard 'Open settings'`, the Ctrl+, path reused the
+pre-modal `$script:yardWindow` for discovery. The runner now foregrounds the
+shortcut target and reacquires the root from the HWND on every selection retry.
+It matches one exact-name ListItem, scrolls via ScrollItem when supported,
+selects via SelectionItem or invokes via Invoke when supported, and otherwise
+clicks visible UIA bounds. The subsequent live managed-row assertion remains
+the proof that the requested content rendered; section discovery is not PASS.
+
+YARD#43's managed value contract is a direct Label child of the managed row.
+The checker reads that child's AT-SPI `label` name or UIA `ControlType.Text`
+Name, not the Group's string value or a Text/Value interface. It requires
+exactly one such child and the exact editor word (Updates: **Off**), retains
+the managed description and edit/reset prohibitions, and fails for absent,
+ambiguous or incorrect children. The existing Linux childless-row finding
+remains valid for pre-fix snapshots. YARD#43 and a fresh Windows/Linux live run
+are still needed to validate the complete case; offline checks do not prove it.

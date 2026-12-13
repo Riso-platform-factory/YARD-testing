@@ -134,16 +134,36 @@ function Run-FeatureCase([string]$Name) {
             Observe-Managed card
             if ($managedCase -in @('locked', 'updates')) {
                 if ($managedCase -eq 'locked') { Click-Yard 'Open settings' }
-                else { [Windows.Forms.SendKeys]::SendWait('^,') }
+                else {
+                    Focus-Window $script:yardHandle
+                    [Windows.Forms.SendKeys]::SendWait('^,')
+                }
                 Trace settings-editor-open
                 $sections = if ($managedCase -eq 'locked') { @('Theme', 'Network') } else { @('Updates') }
                 foreach ($section in $sections) {
-                    $item = Wait-Observation "settings section $section" {
-                        Get-RawUiaDescendants $script:yardWindow | Where-Object {
+                    [void](Wait-Observation "select settings section $section" {
+                        # The shortcut can replace the pre-modal accessibility root.
+                        # Click-Yard refreshes it for locked; do so on every retry here.
+                        $root = [System.Windows.Automation.AutomationElement]::FromHandle($script:yardHandle)
+                        $items = @(Get-RawUiaDescendants $root | Where-Object {
                             $_.Current.Name -ceq $section -and $_.Current.ControlType -eq [System.Windows.Automation.ControlType]::ListItem
-                        } | Select-Object -First 1
-                    }
-                    Click-Element $item
+                        })
+                        if ($items.Count -ne 1) { return $false }
+                        $item = $items[0]
+                        $scroll = Get-Pattern $item ([System.Windows.Automation.ScrollItemPattern]::Pattern)
+                        if ($scroll) { $scroll.ScrollIntoView() }
+                        $selection = Get-Pattern $item ([System.Windows.Automation.SelectionItemPattern]::Pattern)
+                        if ($selection) { $selection.Select() }
+                        else {
+                            $invoke = Get-Pattern $item ([System.Windows.Automation.InvokePattern]::Pattern)
+                            if ($invoke) { $invoke.Invoke() }
+                            elseif (-not $item.Current.IsOffscreen -and -not $item.Current.BoundingRectangle.IsEmpty) {
+                                Click-Element $item
+                            } else { return $false }
+                        }
+                        return $true
+                    })
+                    # Finding/invoking an option is not evidence that its content rendered.
                     Observe-Managed $section
                 }
                 [Windows.Forms.SendKeys]::SendWait('{ESC}')
