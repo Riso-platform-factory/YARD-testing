@@ -6,7 +6,7 @@ on:
       features:
         description: Comma-separated feature slugs
         type: string
-        default: data-table,rich-text,virtual-list,tree-view,images,icon-set,feedback,clipboard-dnd,background-jobs,window-options,websocket,documents,system-events,dock-taskbar,undo-stack,locale-formats,date-pickers,builder-guides,global-shortcuts,spellcheck,printing,three-system-checks,managed-config,prompt-and-close-guard,os-permissions
+        default: data-table,rich-text,virtual-list,tree-view,images,icon-set,feedback,clipboard-dnd,background-jobs,window-options,websocket,documents,system-events,dock-taskbar,undo-stack,locale-formats,date-pickers,builder-guides,global-shortcuts,spellcheck,printing,three-system-checks,managed-config,prompt-and-close-guard,os-permissions,windows-msix
       record:
         description: Post results to the Linux and Windows test issues
         type: boolean

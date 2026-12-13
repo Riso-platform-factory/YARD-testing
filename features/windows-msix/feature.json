@@ -1,0 +1,25 @@
+{
+  "commit": "b17bca40bf48f46cf7611acd5986c0d94a84f24d",
+  "tour": null,
+  "build_log": "windows-msix",
+  "label": "windows-msix",
+  "issues": {
+    "linux": 0,
+    "windows": 0
+  },
+  "cases": {
+    "linux": [
+      "msix-manifest-preview",
+      "msix-refused"
+    ],
+    "windows": [
+      "msix-manifest-preview",
+      "msix-refused"
+    ]
+  },
+  "no_app_cases": [
+    "msix-manifest-preview",
+    "msix-refused"
+  ],
+  "diagnostic_log": "xtask.log"
+}
