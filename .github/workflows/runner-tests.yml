@@ -79,6 +79,9 @@ jobs:
           if [[ ",$YARD_FEATURES," == *,i18n,* ]]; then
             sudo apt-get install -y -q --no-install-recommends tesseract-ocr-vie
           fi
+          if [[ ",$YARD_FEATURES," == *,spellcheck,* ]]; then
+            sudo apt-get install -y -q --no-install-recommends hunspell-en-us hunspell-vi
+          fi
           rustup toolchain install "$RUSTUP_TOOLCHAIN" --profile minimal
       - name: Record Rust compiler version
         id: rust

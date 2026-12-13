@@ -1,5 +1,5 @@
 {
-  "commit": "15bb8341ec8b69fb6a00c5282953f8a43bfc3128",
+  "commit": "d6f85ef16512cd4ff92aa7d7939fe2ac0fb5e5e9",
   "tour": "SPELLCHECK_TOUR",
   "lifecycle": "spellcheck_tour",
   "lifecycle_targets": [
@@ -15,7 +15,8 @@
   },
   "cases": {
     "linux": [
-      "spellcheck-fields-smoke-linux",
+      "spellcheck-fields-linux",
+      "spellcheck-fields-no-dictionaries-linux",
       "spellcheck-menu-smoke"
     ],
     "windows": [
@@ -24,20 +25,12 @@
     ]
   },
   "runner": {
-    "spellcheck-fields-smoke-linux": {
+    "spellcheck-fields-smoke": {
       "value": "fields",
-      "steps": [
-        {
-          "screen": "unavailable"
-        }
-      ]
+      "steps": []
     },
     "spellcheck-menu-smoke": {
       "value": "menu",
-      "steps": []
-    },
-    "spellcheck-fields-smoke": {
-      "value": "fields",
       "steps": []
     }
   },
@@ -49,6 +42,24 @@
   "check_trace_errors": true,
   "private_markers": [
     "The libary opens early",
-    "Chek the adress"
+    "libary",
+    "Satuday",
+    "librarrian",
+    "A freind brought a book",
+    "freind",
+    "thich",
+    "boook-passwrod",
+    "Chek the adress",
+    "Chek",
+    "adress",
+    "recieve",
+    "/usr/share/hunspell",
+    "/usr/local/share/hunspell",
+    "/usr/share/myspell",
+    "/usr/local/share/myspell",
+    "en_US.aff",
+    "en_US.dic",
+    "vi_VN.aff",
+    "vi_VN.dic"
   ]
 }
