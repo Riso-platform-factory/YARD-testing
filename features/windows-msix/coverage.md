@@ -1,6 +1,6 @@
 # windows-msix (#38, parts A–B) runner coverage
 
-YARD `c76a42661639ba2e37b76adcb61a4c2fd1818d8a`; `cargo xtask bundle windows --format msix` (`no_app_cases`, no desktop tour).
+YARD `a456cde83fcc84d8bc1e879d9f56693b6b9b4e9f`; `cargo xtask bundle windows --format msix` (`no_app_cases`, no desktop tour).
 No Linux or Windows hand-test issues are opened yet (`issues: {"linux": 0, "windows": 0}`).
 
 Part A adds `[release.windows.msix]` to `product.toml` and manifest-only preview output (`AppxManifest.xml` and the 50, 150, and 44 px PNG logos) on any host without compiling the application. Part B adds real x64 MSIX packing (`MakeAppx.exe` with validation) and Authenticode signing/verification (`signtool.exe`) on Windows.

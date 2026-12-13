@@ -625,7 +625,7 @@ class WindowsMsixTests(unittest.TestCase):
         plan = features_mod.selected_features("windows-msix")
         self.assertEqual(len(plan), 1)
         feature = plan[0]
-        self.assertEqual(feature["commit"], "c76a42661639ba2e37b76adcb61a4c2fd1818d8a")
+        self.assertEqual(feature["commit"], "a456cde83fcc84d8bc1e879d9f56693b6b9b4e9f")
         self.assertIsNone(feature["tour"])
         self.assertEqual(feature["cases"]["linux"], list(checks.LINUX_CASES))
         self.assertEqual(feature["cases"]["windows"], list(checks.WINDOWS_CASES))
