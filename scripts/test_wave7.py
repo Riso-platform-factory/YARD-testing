@@ -616,6 +616,102 @@ sample_find_second_window
                     if scenario != 'other-error-present':
                         self.assertEqual(known, [])
 
+    def test_windows_yard2_matches_hover_status_only_for_closed_window(self):
+        start_line = '2026-12-13T20:26:40+00:00 INFO  [yard_log::diagnostic_log] yard 0.1.0 (vn.risotech.yard) starting\n'
+        hover_msg = 'handling hover status change for window WindowId(1v1): window not found'
+        active_msg = 'handling active status change for window WindowId(1v1): window not found'
+        unrelated_msg = 'handling focus status change for window WindowId(1v1): window not found'
+        hover_log = f'2026-12-13T20:26:48+00:00 ERROR [crates/gpui/src/window.rs:2238] {hover_msg}\n'
+        active_log = f'2026-12-13T20:26:48+00:00 ERROR [crates/gpui/src/window.rs:2205] {active_msg}\n'
+        unrelated_log = f'2026-12-13T20:26:48+00:00 ERROR [crates/gpui/src/window.rs:2238] {unrelated_msg}\n'
+
+        for scenario in ('after-close', 'hover-and-active-after-close', 'unflushed-close',
+                         'before-close-window-open', 'different-window-still-open',
+                         'unrelated-window-not-found', 'wrong-os-linux'):
+            with self.subTest(scenario=scenario):
+                root = self.home / f'yard2-hover-{scenario}'
+                case_dir = root / 'tree-view-large-smoke'
+                logs = case_dir / 'home/logs'
+                logs.mkdir(parents=True)
+                os_name = 'linux' if scenario == 'wrong-os-linux' else 'windows'
+                yard_log = start_line + hover_log
+                stderr = ''
+                if scenario in ('after-close', 'wrong-os-linux'):
+                    rows = [
+                        dict(kind='group-start', t=100, id=1, name='app-running', fields={}),
+                        dict(kind='group-start', t=7689403, id=2, name='window-close', fields={'window': 4294967297}),
+                        dict(kind='group-end', t=7690232, id=2, outcome='success'),
+                        dict(kind='line', t=7717326, group=1, level='ERROR', target='gpui::window', message=hover_msg, fields={}),
+                        dict(kind='group-start', t=7725116, id=3, name='app-shutdown', fields={}),
+                        dict(kind='group-end', t=7737046, id=3, outcome='success'),
+                        dict(kind='run-end', t=7737046),
+                    ]
+                elif scenario == 'hover-and-active-after-close':
+                    rows = [
+                        dict(kind='group-start', t=100, id=1, name='app-running', fields={}),
+                        dict(kind='group-start', t=7689403, id=2, name='window-close', fields={'window': 4294967297}),
+                        dict(kind='group-end', t=7690232, id=2, outcome='success'),
+                        dict(kind='line', t=7717326, group=1, level='ERROR', target='gpui::window', message=hover_msg, fields={}),
+                        dict(kind='line', t=7720544, group=1, level='ERROR', target='gpui::window', message=active_msg, fields={}),
+                        dict(kind='group-start', t=7725116, id=3, name='app-shutdown', fields={}),
+                        dict(kind='group-end', t=7737046, id=3, outcome='success'),
+                        dict(kind='run-end', t=7737046),
+                    ]
+                    yard_log += active_log
+                elif scenario == 'unflushed-close':
+                    rows = [
+                        dict(kind='run-start', t=32, name='yard', version='0.1.0', os='windows'),
+                        dict(kind='group-start', t=75, id=1, name='app-running', fields={}),
+                        dict(kind='group-start', t=4819230, id=2, name='button-click', fields={}),
+                        dict(kind='group-end', t=4819312, id=2, outcome='success'),
+                    ]
+                    stderr = '   7.689s ▶ [app-running > window-close-request{window=4294967297} > window-close{window=4294967297}]\n'
+                elif scenario == 'before-close-window-open':
+                    rows = [
+                        dict(kind='group-start', t=100, id=1, name='app-running', fields={}),
+                        dict(kind='line', t=4000000, group=1, level='ERROR', target='gpui::window', message=hover_msg, fields={}),
+                        dict(kind='group-start', t=7689403, id=2, name='window-close', fields={'window': 4294967297}),
+                        dict(kind='group-end', t=7690232, id=2, outcome='success'),
+                        dict(kind='run-end', t=7737046),
+                    ]
+                elif scenario == 'different-window-still-open':
+                    rows = [
+                        dict(kind='group-start', t=100, id=1, name='app-running', fields={}),
+                        dict(kind='group-start', t=7689403, id=2, name='window-close', fields={'window': 4294967298}),
+                        dict(kind='group-end', t=7690232, id=2, outcome='success'),
+                        dict(kind='line', t=7717326, group=1, level='ERROR', target='gpui::window', message=hover_msg, fields={}),
+                        dict(kind='run-end', t=7737046),
+                    ]
+                else:
+                    rows = [
+                        dict(kind='group-start', t=100, id=1, name='app-running', fields={}),
+                        dict(kind='group-start', t=7689403, id=2, name='window-close', fields={'window': 4294967297}),
+                        dict(kind='group-end', t=7690232, id=2, outcome='success'),
+                        dict(kind='line', t=7717326, group=1, level='ERROR', target='gpui::window', message=unrelated_msg, fields={}),
+                        dict(kind='run-end', t=7737046),
+                    ]
+                    yard_log = start_line + unrelated_log
+                (logs / 'lifecycle.jsonl').write_text(''.join(json.dumps(r) + '\n' for r in rows), encoding='utf-8')
+                (logs / 'yard.log').write_text(yard_log, encoding='utf-8')
+                if stderr:
+                    (case_dir / 'stderr.log').write_text(stderr, encoding='utf-8')
+                with patch.dict(os.environ, RESULTS=str(root)):
+                    report = module('results')
+                    detail, failed, _, _, known = report.diagnostic_check(
+                        'tree-view-large-smoke', os_name, None, [], check_trace_errors=True,
+                    )
+                if scenario in ('after-close', 'hover-and-active-after-close', 'unflushed-close'):
+                    expected_count = 2 if scenario == 'hover-and-active-after-close' else 1
+                    self.assertFalse(failed, detail)
+                    self.assertEqual(known, [{'issue': 'YARD#2', 'count': expected_count, 'phase': 'at close'}])
+                    expected_label = '2 lines' if expected_count == 2 else '1 line'
+                    self.assertIn(f'Known: YARD#2 ({expected_label} at close).', detail)
+                else:
+                    self.assertTrue(failed, f'{scenario} unexpectedly passed: {detail}')
+                    self.assertEqual(known, [])
+                    self.assertIn('unexpected yard.log ERROR', detail)
+                    self.assertIn('unexpected lifecycle ERROR', detail)
+
     def test_yard3_app_will_quit_timeout_only_inside_app_shutdown(self):
         msg = 'timed out waiting on app_will_quit'
         for os_name, log_name in (('linux', 'Pocket Tasks.log'), ('windows', 'yard.log')):
