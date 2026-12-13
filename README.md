@@ -60,6 +60,7 @@ YARD is developed and run by hand on macOS. On Linux and Windows, YARD's runner 
 | #78 `spellcheck`: the system's spell checker in text inputs, with suggestions in the context menu | `spellcheck_tour` | [#97](../../issues/97) | [#98](../../issues/98) |
 | #79 `printing`: print and export to PDF for a view | `printing_tour` | [#99](../../issues/99) | [#100](../../issues/100) |
 | #36 `managed-config`: settings an organization locks for everyone (theme, proxy, automatic updates) | `managed_config_tour` | [#101](../../issues/101) | [#102](../../issues/102) |
+| #81 `prompt-and-close-guard`: the prompt's default answer, close guards that see changes, and PDF exports at quit | `pocket_tasks`, `printing_tour` (`quit`) | [#103](../../issues/103) | [#104](../../issues/104) |
 
 ## How a feature gets here
 

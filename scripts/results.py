@@ -469,7 +469,7 @@ def read_case(name, os_name):
     known_issues = []
     feature = next(f for f in report_features()
                    if name in f["cases"][os_name] or name == f.get("preflight", {}).get(os_name))
-    diagnostic_log = feature.get('diagnostic_log', 'yard.log')
+    diagnostic_log = feature.get('diagnostic_logs', {}).get(name, feature.get('diagnostic_log', 'yard.log'))
     has_log = (directory / 'home/logs' / diagnostic_log).is_file()
     preflight = feature.get("preflight", {}).get(os_name)
     expected_errors = feature.get("expected_errors", {}).get(os_name, {}).get(name, [])

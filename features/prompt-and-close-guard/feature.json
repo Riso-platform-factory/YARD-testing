@@ -1,0 +1,15 @@
+{
+  "commit": "15bb8341ec8b69fb6a00c5282953f8a43bfc3128",
+  "tour": "PRINTING_TOUR",
+  "lifecycle": "yard_shell",
+  "lifecycle_targets": ["yard_ui", "printing_tour", "tasks"],
+  "build_log": "prompt-and-close-guard",
+  "label": "prompt-and-close-guard",
+  "issues": {"linux": 103, "windows": 104},
+  "cases": {
+    "linux": ["prompt-draft-return-discard", "prompt-export-cancel", "prompt-export-wait", "prompt-export-keep"],
+    "windows": ["prompt-draft-return-discard", "prompt-export-cancel", "prompt-export-wait", "prompt-export-keep"]
+  },
+  "diagnostic_logs": {"prompt-draft-return-discard": "Pocket Tasks.log"},
+  "check_trace_errors": true
+}
