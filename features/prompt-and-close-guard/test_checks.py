@@ -3,10 +3,12 @@ import json
 import os
 from pathlib import Path
 import tempfile
+from types import SimpleNamespace
 import unittest
 from unittest.mock import patch
 
 from checks import check
+import report as prompt_report
 
 
 class ExportEvidence(unittest.TestCase):
@@ -78,6 +80,29 @@ class ExportEvidence(unittest.TestCase):
             if mutation == 'wrong-order': rows[3], rows[8] = rows[8], rows[3]
             with self.subTest(mutation=mutation), self.assertRaises(AssertionError):
                 self.run_check(rows)
+
+    def test_report_records_known_yard_25_without_hiding_failures(self):
+        case_dir = self.root / 'prompt-draft-return-discard'
+        case_dir.mkdir()
+        (case_dir / 'known-yard-25.txt').write_text('YARD#25 prevents AT-SPI text verification on Linux.\n')
+        feature = {'cases': {'linux': ['prompt-draft-return-discard'], 'windows': ['prompt-draft-return-discard']}}
+        for status, detail in (('PASS', 'All checks passed.'), ('FAIL', 'Unexpected diagnostic ERROR')):
+            with self.subTest(status=status):
+                stub = SimpleNamespace(
+                    ROOT=self.root,
+                    read_case=lambda name, os_name, s=status, d=detail: dict(
+                        case=name, status=s, detail=d, evidence=[]
+                    ),
+                )
+                linux_row = prompt_report.rows(stub, feature, 'linux')[0]
+                self.assertEqual(linux_row['status'], status)
+                self.assertEqual(linux_row['known_issues'], [{'issue': 'YARD#25', 'count': 1, 'phase': 'native observation'}])
+                self.assertIn('YARD#25', linux_row['detail'])
+                self.assertEqual('Behaviour passed.' in linux_row['detail'], status == 'PASS')
+                self.assertIn('prompt-draft-return-discard/known-yard-25.txt', linux_row['evidence'])
+                windows_row = prompt_report.rows(stub, feature, 'windows')[0]
+                self.assertNotIn('known_issues', windows_row)
+                self.assertNotIn('YARD#25', windows_row['detail'])
 
 
 if __name__ == '__main__':

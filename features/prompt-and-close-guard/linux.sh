@@ -24,7 +24,9 @@ prompt_case() {
         trace pocket-tasks-load --message 'loaded tasks' --level DEBUG
         a11y select 'New task' --pid "$app_pid"
         timeout 5s xdotool type --clearmodifiers -- 'runner draft 81'
-        a11y entry 'runner draft 81' --pid "$app_pid"
+        # YARD#25: Linux text inputs expose no AT-SPI text interface; verify the draft via OCR.
+        printf 'YARD#25 prevents AT-SPI text verification on Linux; reading draft via OCR instead.\n' | tee "$case_dir/known-yard-25.txt"
+        card draft-typed 'runner draft 81' --phrase
         timeout 5s xdotool key --clearmodifiers alt+F4
         a11y name 'Keep Draft' --pid "$app_pid"
         a11y name Discard --pid "$app_pid"
@@ -34,8 +36,8 @@ prompt_case() {
         a11y absent 'Keep Draft' --pid "$app_pid"
         kill -0 "$app_pid"
         xdotool getwindowname "$yard_window" >/dev/null
-        a11y entry 'runner draft 81' --pid "$app_pid"
-        shot draft-kept
+        # YARD#25 prevents AT-SPI text verification on Linux; re-verify the kept draft via OCR.
+        card draft-kept 'runner draft 81' --phrase
         timeout 5s xdotool key --clearmodifiers alt+F4
         a11y name 'Keep Draft' --pid "$app_pid"
         click Discard

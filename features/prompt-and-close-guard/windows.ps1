@@ -1,3 +1,5 @@
+$promptChecks = Join-Path $PSScriptRoot 'checks.py'
+
 function Get-GuardDialog([string[]]$Buttons) {
     Wait-Observation "native Warning TaskDialog containing $($Buttons -join ', ')" {
         $dialog = Native-Dialog Warning
@@ -28,7 +30,6 @@ function Invoke-GuardAnswer($Dialog, [string]$Label) {
 
 function Run-FeatureCase([string]$Name) {
     [void](Run-Case $Name {
-        $helper = Join-Path $PSScriptRoot '../features/prompt-and-close-guard/checks.py'
         $oldTemp = $env:TEMP
         $oldTmp = $env:TMP
         $temporary = Join-Path $caseDir temp
@@ -40,13 +41,13 @@ function Run-FeatureCase([string]$Name) {
                 $feature | Add-Member -NotePropertyName executable -NotePropertyValue pocket_tasks -Force
                 Start-Yard $feature.tour ''
                 Trace pocket-tasks-load --message 'loaded tasks' --level DEBUG
-                $input = Wait-Observation 'New task edit' {
+                $taskEdit = Wait-Observation 'New task edit' {
                     $script:yardWindow = [System.Windows.Automation.AutomationElement]::FromHandle($script:yardHandle)
                     Find-Element $script:yardWindow @{ Name = 'New task'; ControlType = [System.Windows.Automation.ControlType]::Edit }
                 }
-                $input.SetFocus()
+                $taskEdit.SetFocus()
                 [Windows.Forms.SendKeys]::SendWait('runner draft 81')
-                [void](Wait-Observation 'typed draft' { (Get-EditValue $input) -ceq 'runner draft 81' })
+                [void](Wait-Observation 'typed draft' { (Get-EditValue $taskEdit) -ceq 'runner draft 81' })
                 [Windows.Forms.SendKeys]::SendWait('%{F4}')
                 $dialog = Get-GuardDialog @('Keep Draft', 'Discard')
                 Write-UiaTree $dialog draft-prompt.csv -Raw
@@ -114,7 +115,7 @@ function Run-FeatureCase([string]$Name) {
                 if ($script:app.ExitCode -ne 0) { throw 'Application exited unsuccessfully' }
                 $script:app = $null
             }
-            & python $helper $Name (Join-Path $caseDir home) $temporary windows
+            & python $promptChecks $Name (Join-Path $caseDir home) $temporary windows
             if ($LASTEXITCODE -ne 0) { throw 'Prompt/export evidence check failed' }
         } finally {
             $env:TEMP = $oldTemp
