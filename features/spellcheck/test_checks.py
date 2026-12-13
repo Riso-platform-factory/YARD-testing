@@ -3,7 +3,9 @@
 import json
 import os
 from pathlib import Path
+import shlex
 import struct
+import subprocess
 import tempfile
 from types import SimpleNamespace
 import unittest
@@ -365,6 +367,69 @@ class SpellcheckChecksTests(unittest.TestCase):
         win_rows = spellcheck_report.rows(stub, feature, "windows")
         for row in win_rows:
             self.assertIn("Smoke subset only", row["detail"])
+
+    def test_no_dictionaries_linux_exit_trap_cleans_up_under_set_u(self):
+        script = Path(__file__).with_name("linux.sh")
+        runner_temp = self.root / "runner temp"
+        runner_temp.mkdir()
+
+        for fail_step, expected_rc in ((False, 0), (True, 1)):
+            with self.subTest(fail_step=fail_step):
+                marker_file = self.root / f"cleanup-{fail_step}.txt"
+                patterns_file = self.root / f"patterns-{fail_step}.txt"
+                created_file = self.root / f"created-{fail_step}.txt"
+                cmd = (
+                    "set -Eeuo pipefail\n"
+                    f"RUNNER_TEMP={shlex.quote(str(runner_temp))}\n"
+                    f"feature_root={shlex.quote(str(script.parents[1]))}\n"
+                    "slug=spellcheck\n"
+                    f"case_dir={shlex.quote(str(self.case_dir))}\n"
+                    "case_name=spellcheck-fields-no-dictionaries-linux\n"
+                    f"source {shlex.quote(str(script))}\n"
+                    "cleanup_case() {\n"
+                    "    local status=$?\n"
+                    f"    printf '%s\\n' \"$status\" > {shlex.quote(str(marker_file))}\n"
+                    "}\n"
+                    "start_app() { printf '%s\\n' \"$XDG_DATA_HOME\" > "
+                    + shlex.quote(str(created_file))
+                    + "; }\n"
+                    "trace() { :; }\n"
+                    "card() { :; }\n"
+                    "sc_atspi() {\n"
+                    "    if [[ $1 == wait-status ]]; then\n"
+                    f"        printf '%s\\n' \"$3\" >> {shlex.quote(str(patterns_file))}\n"
+                    "    fi\n"
+                    "}\n"
+                    "shot() { :; }\n"
+                    "sc_close_clean() { :; }\n"
+                    + (
+                        "sc_check() { return 1; }\n"
+                        if fail_step
+                        else "sc_check() { :; }\n"
+                    )
+                    + "case_body() (\n"
+                    "    set -Eeuo pipefail\n"
+                    "    trap cleanup_case EXIT\n"
+                    "    \"$1\"\n"
+                    ")\n"
+                    "case_body spellcheck_case\n"
+                )
+                proc = subprocess.run(["bash", "-c", cmd], capture_output=True, text=True)
+                self.assertEqual(proc.returncode, expected_rc, proc.stderr)
+                self.assertNotIn("unbound variable", proc.stderr)
+                self.assertEqual(marker_file.read_text(encoding="utf-8").strip(), str(expected_rc))
+                created_data_home = Path(created_file.read_text(encoding="utf-8").strip())
+                self.assertFalse(created_data_home.parent.exists(), "empty_root was not removed by EXIT trap")
+                patterns = patterns_file.read_text(encoding="utf-8").splitlines()
+                self.assertEqual(
+                    patterns,
+                    [
+                        r"Mixed text · Unavailable \(dictionary missing\)",
+                        r"English · Unavailable \(dictionary missing\)",
+                        r"Vietnamese · Unavailable \(dictionary missing\)",
+                        "Password · Off",
+                    ],
+                )
 
 
 if __name__ == "__main__":

@@ -65,12 +65,15 @@ spellcheck_case() {
             ;;
 
         spellcheck-fields-no-dictionaries-linux)
-            local empty_root empty_data_home empty_data_dirs
+            local empty_root empty_data_home empty_data_dirs quoted_empty_root
             empty_root=$(mktemp -d "${RUNNER_TEMP:-/tmp}/yard-spellcheck-empty.XXXXXXXX")
             empty_data_home="$empty_root/data-home"
             empty_data_dirs="$empty_root/data-dirs"
             mkdir -p "$empty_data_home" "$empty_data_dirs"
-            trap 'cleanup_case; rm -rf -- "$empty_root"' EXIT
+            printf -v quoted_empty_root '%q' "$empty_root"
+            # Expand the path now because the EXIT trap runs after this function returns.
+            # shellcheck disable=SC2064
+            trap "cleanup_case; rm -rf -- $quoted_empty_root" EXIT
 
             # Keep Vulkan software ICD discovery working when XDG_DATA_DIRS points to an empty folder.
             local icds=()
