@@ -1,6 +1,6 @@
 # prompt-and-close-guard (#81)
 
-YARD `d6f85ef16512cd4ff92aa7d7939fe2ac0fb5e5e9`; `PRINTING_TOUR` (`quit`) and `pocket_tasks`.
+YARD `8772277358af2308484685a912f0a22d9871711b`; `PRINTING_TOUR` (`quit`) and `pocket_tasks`.
 Hand tests: [#103](../../issues/103) (Linux), [#104](../../issues/104) (Windows).
 
 The custom build script builds `pocket_tasks` and the dev `yard` binary in the
@@ -11,8 +11,8 @@ seeds a database, manufactures trace evidence, or edits application sources.
 |---|---|
 | `prompt-draft-return-discard` | Type a real draft; close; see Keep Draft and Discard; Return without moving focus dismisses the prompt while retaining the same window and draft. Close again and choose Discard: window closes. Read the real database after stopping any tray resident: no saved task. Two prompt groups, default=0, answer indices 0 then 1. |
 | `prompt-export-cancel` | PRINTING_TOUR=quit, export long document, Ctrl+Q while running, see jobs prompt, Cancel Jobs and Quit, clean process exit, result=cancelled, no PDF and no .yard-pdf- staging directory. |
-| `prompt-export-wait` | Same setup, Wait and Quit, clean process exit after result=saved with 18 pages, one PDF with PDF signature, no staging directory. |
-| `prompt-export-keep` | Same setup, Keep Open, window remains; card shows Saved, 18 pages. Quit after completion; one PDF and no staging directory. |
+| `prompt-export-wait` | Same setup, Wait and Quit, clean process exit after result=saved with 9 pages, one PDF with PDF signature, no staging directory. |
+| `prompt-export-keep` | Same setup, Keep Open, window remains; card shows Saved, 9 pages. Quit after completion; one PDF and no staging directory. |
 
 Linux uses AT-SPI for the drawn prompt and draft text, keyboard Return, and
 screenshots. Windows requires a real native #32770 TaskDialog with the expected

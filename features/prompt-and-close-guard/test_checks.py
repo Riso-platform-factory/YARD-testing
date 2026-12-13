@@ -40,7 +40,7 @@ class ExportEvidence(unittest.TestCase):
                 group(4, 'job-quit-check'), group(5, 'prompt', {'default': 0}),
                 line(5, 'answered', {'answer': answer}), group(6, 'job-cancel'),
                 line(3, 'finished', {'result': result}),
-                line(1, 'export finished', {'result': result, 'pages': 18}),
+                line(1, 'export finished', {'result': result, 'pages': 9}),
                 line(4, 'finished', {'outcome': 'quit'})]
 
     def run_check(self, rows, case='prompt-export-cancel'):

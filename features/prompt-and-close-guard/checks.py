@@ -74,7 +74,7 @@ def check(case, home, temporary, system):
     results = [r for r in events(export) if r.get('message') == 'export finished']
     assert len(results) == 1 and results[0]['fields'].get('result') == wanted, 'Export did not settle as expected'
     if wanted == 'saved':
-        assert results[0]['fields'].get('pages') == 18, 'Wrong exported page count'
+        assert results[0]['fields'].get('pages') == 9, 'Wrong exported page count'
     for name in ('job-submit', 'job-run', 'job-quit-check'):
         assert named(name), 'Missing ' + name
     assert any(g['fields'].get('operation') == 'pdf-export' for g in named('job-submit')), 'Export not submitted as a job'

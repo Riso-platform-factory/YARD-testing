@@ -94,13 +94,13 @@ function Run-FeatureCase([string]$Name) {
                 Invoke-GuardAnswer $dialog $answer
                 if ($Name -eq 'prompt-export-keep') {
                     Trace pdf-export --message 'export finished' --level DEBUG --event-field result=saved
-                    $status = Wait-Observation "UIA StatusBar 'Saved, 18 pages'" {
+                    $status = Wait-Observation "UIA StatusBar 'Saved, 9 pages'" {
                         $script:yardWindow = [System.Windows.Automation.AutomationElement]::FromHandle($script:yardHandle)
                         $statusType = [System.Windows.Automation.ControlType]::StatusBar
-                        $node = Find-Element $script:yardWindow @{ Name = 'Saved, 18 pages'; ControlType = $statusType; IsOffscreen = $false }
+                        $node = Find-Element $script:yardWindow @{ Name = 'Saved, 9 pages'; ControlType = $statusType; IsOffscreen = $false }
                         if ($node) { return $node }
                         Get-RawUiaDescendants $script:yardWindow | Where-Object {
-                            $_.Current.Name -ceq 'Saved, 18 pages' -and -not $_.Current.IsOffscreen -and $_.Current.ControlType -eq $statusType
+                            $_.Current.Name -ceq 'Saved, 9 pages' -and -not $_.Current.IsOffscreen -and $_.Current.ControlType -eq $statusType
                         } | Select-Object -First 1
                     }
                     Driver-Log "UI Automation exposed $($status.Current.ControlType.ProgrammaticName) '$($status.Current.Name)'."

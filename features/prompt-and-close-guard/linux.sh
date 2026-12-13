@@ -62,7 +62,7 @@ prompt_case() {
             *keep)
                 click 'Keep Open'
                 trace pdf-export --message 'export finished' --level DEBUG --event-field result=saved
-                a11y name 'Saved, 18 pages' --pid "$app_pid"
+                a11y name 'Saved, 9 pages' --pid "$app_pid"
                 shot saved
                 kill -0 "$app_pid"
                 timeout 5s xdotool key --clearmodifiers ctrl+q
