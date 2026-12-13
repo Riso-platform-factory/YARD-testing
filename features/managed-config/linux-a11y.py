@@ -16,6 +16,7 @@ def snapshot(node):
     value = text.get_text(0, -1) if text else ''
     return dict(name=node.get_name() or '', description=node.get_description() or '',
                 value=value, role=node.get_role_name(),
+                interfaces=list(node.get_interfaces()), attributes=node.get_attributes(),
                 editable=state.contains(Atspi.StateType.EDITABLE),
                 enabled=state.contains(Atspi.StateType.ENABLED),
                 action=bool(action and action.get_n_actions()),

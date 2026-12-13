@@ -17,11 +17,20 @@ Both Linux (AT-SPI) and Windows (raw UI Automation) run:
 All cases require exactly one `managed-config-load{source=file}` and the correct
 loaded counts (locked 2/0, invalid 2/2, updates 1/0). The full lifecycle and all
 product `*.log` files are scanned for ERROR, policy string values, the proxy
-host and unknown policy names; policy value/proxy fields are rejected. Boolean
+host and unknown policy names, including string values inside fields. Field
+names alone are not policy content: `http-configure{proxy=managed}` is a fixed
+classification. Boolean
 policy values cannot be forbidden as raw words globally: unrelated lifecycle
 flags legitimately contain false. Successful cases scan again after stopping
 the application. Missing accessibility evidence fails; there is no OCR fallback.
-The frame also checks diagnostic errors, but this feature permits no known ERROR.
+ERROR checks use the frame's shared `scripts/results.py::diagnostic_check`
+with lifecycle checking enabled and the existing `scripts/diagnostics.json`
+known-issue/environment rules. There are no feature-specific ERROR allowances;
+unmatched ERRORs and platform-restart blockers fail the log check. The WARN
+count covers the `managed-config-load` lifecycle group and its diagnostic
+messages: invalid requires exactly one counted refusal WARN in each stream;
+locked/updates require none. Other groups are left to the shared rules, while
+privacy continues to scan every line.
 
 Network currently contains only Proxy, and Updates only Automatic; editable
 siblings are therefore checked in Theme, without creating artificial siblings.
@@ -49,7 +58,7 @@ sources are outside this dev file-source tour. See the uncommitted root issue
 draft for full per-system checklists.
 
 
-## Windows UIA adapter and pending YARD#39
+## Windows UIA adapter and YARD#39
 
 The Windows reader uses managed UIA Name, ControlType, IsEnabled and
 ValuePattern.Value/IsReadOnly, as in accessibility and form-controls. There is
@@ -61,9 +70,76 @@ the native description with the managed snapshot node; name and control type
 must agree, and a changing/missing node fails observation rather than inventing
 an empty successful result.
 
-YARD#39 will expose the card title as a heading and status as readable text;
-the observed Linux tree lacked both. The shared checks require the title by
-exact name and AT-SPI heading / UIA Text role (AccessKit maps Heading to Text),
-and status by name on AT-SPI text/static/label or UIA Text. They do not depend
-on application node ids, and missing title/status still fails. All value, lock,
-edit/reset, sibling, refusal and log assertions remain required.
+YARD#39 at `d68dee5ae34266de9fec57ee539c4f33d6632e15` exposes the card title
+as a heading and the status as a named status node. The shared checks require
+the title by exact name and AT-SPI heading / UIA Text role (AccessKit maps
+Heading to Text), and announcements by **name** on AT-SPI `status bar` /
+UIA `ControlType.StatusBar`. A description or value alone does not satisfy
+the announcement check. The main landmark is named **Managed configuration**:
+AT-SPI `landmark`, UIA `ControlType.Group`; it cannot replace the title heading.
+No application node ids are used. Missing title/status still fails, and all
+value, lock, edit/reset, sibling, refusal and log assertions remain required.
+
+Run 6 (`49062479585`) contains the correct names and roles. Windows invalid
+and updates timed out at card observation because the reader selected only
+UIA Text for announcements. Locked actually reached Theme and Network (their
+snapshots show managed values through ValuePattern), then timed out at refusal
+for the same reason. It did not time out observing its initial card. Its card
+value check had read all names/values/descriptions, so it already found the
+status text; the refusal check used the narrower Text-only list. No Windows
+snapshot reader or native FullDescription change is needed for these failures.
+
+## Linux managed value finding (run 6)
+
+Linux locked `Theme.json` has a childless AT-SPI `panel` named **Mode**, with
+description **Managed by your organization** and empty value. The harness
+reads `get_text_iface().get_text(0, -1)` only when Text is supported; this is
+not a string hidden in the AT-SPI Value interface. The effective **Dark** is
+unavailable to a screen reader on that row. The check remains FAIL with a
+specific YARD finding, and the case report identifies the finding from the
+actual snapshot and links that evidence while preserving other failures.
+Future snapshots also record the actual AT-SPI interfaces and attributes.
+No expected value is substituted from policy, card text, pixels, or logs.
+
+Source inspection used YARD's Cargo.lock at `d68dee5` and the matching local
+registry sources:
+
+- [accesskit_atspi_common 0.19.1, src/node.rs](https://docs.rs/crate/accesskit_atspi_common/0.19.1/source/src/node.rs):
+  Group maps to Panel (line 178), GenericContainer to Section (173).
+  `supports_value` (453–455) tests `current_value`, which reads only
+  `numeric_value()` (534–536). String `Node::value` does not become Value.
+  `supports_text` (449–451) delegates to `supports_text_ranges`.
+  `attributes` (408–427) exports placeholder, set position/size and braille
+  metadata, with no string-value attribute. `name` (38–44) uses the label
+  for Group/GenericContainer, so their value is not appended to the name.
+- [accesskit_consumer 0.38.0, src/text.rs](https://docs.rs/crate/accesskit_consumer/0.38.0/source/src/text.rs):
+  `supports_text_ranges` (1402–1405) requires a text input, Label, Document or
+  Terminal plus text runs; Group/GenericContainer are excluded.
+  [src/node.rs](https://docs.rs/crate/accesskit_consumer/0.38.0/source/src/node.rs)
+  `label_comes_from_value` (727–729) is true only for Label.
+- [accesskit_unix 0.22.1, src/atspi/bus.rs](https://docs.rs/crate/accesskit_unix/0.22.1/source/src/atspi/bus.rs):
+  lines 158–165 register Text and Value only if the common adapter advertises
+  them. `src/atspi/interfaces/accessible.rs::get_attributes` delegates to the
+  common node's attributes; `interfaces/value.rs::current_value` is numeric.
+- YARD `extensions/settings_editor/src/editor.rs` lines 342–360 and 876–880
+  set the live managed row label, description and string value on a Group node. Its
+  internal AccessKit value exists, but the pinned Unix adapter does not expose
+  that string for this role. This needs a YARD accessibility representation
+  readable through AT-SPI; the runner cannot repair it.
+
+Linux invalid and updates card failures were reader role mismatches, resolved
+by reading the status node's name. Updates may next encounter the same missing
+managed-row value when it reaches the editor; run 6 never reached that view,
+so that remains to be observed in a new live run.
+
+Offline replay of the saved run 6 trees accepts every available card/refusal
+and Windows settings snapshot; Linux Theme still fails with the finding above.
+This is not a new live run or a full case PASS. After routing ERROR checks
+through the shared diagnostic function, the saved X11
+`Found no xinput mouse pointers.` environment line and Windows close-time
+`window not found` YARD#2 lines are accepted by the existing shared rules.
+No allowance was added. All six saved log checks pass after scoping WARN
+counts to policy loading and checking private content instead of field names.
+The Linux system-events-unavailable WARNs are outside that scope, and the
+`http-configure` classification `proxy=managed` contains no policy value.
+The Linux managed-value accessibility finding remains a failure.

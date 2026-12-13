@@ -36,6 +36,9 @@ class RunnerEvidence(unittest.TestCase):
         self.addCleanup(self.folder.cleanup)
         self.home = Path(self.folder.name)
         (self.home / 'logs').mkdir()
+        self.results_env = patch.dict(os.environ, RESULTS=str(self.home))
+        self.results_env.start()
+        self.addCleanup(self.results_env.stop)
 
     def trace(self, fields):
         rows = [dict(kind='group-start', id=1, name='pdf-export', fields={}),
@@ -44,8 +47,8 @@ class RunnerEvidence(unittest.TestCase):
 
     def test_managed_card_uses_adapter_roles_and_names(self):
         status = "Automatic updates off by policy; updater did not start."
-        for heading_role, text_role in (("heading", "static"), ("heading", "text"),
-                                        ("ControlType.Text", "ControlType.Text")):
+        for heading_role, text_role in (("heading", "status bar"),
+                                        ("ControlType.Text", "ControlType.StatusBar")):
             with self.subTest(adapter=heading_role, text=text_role):
                 title = dict(name="Managed configuration", role=heading_role, children=[])
                 result = dict(name=status, role=text_role, children=[])
@@ -64,9 +67,64 @@ class RunnerEvidence(unittest.TestCase):
                     with self.assertRaises(AssertionError):
                         managed.tree_check(root, "updates", "card", {})
                     node["role"] = role
+                # The named main landmark is distinct from its title heading.
+                title['role'] = 'landmark' if heading_role == 'heading' else 'ControlType.Group'
+                with self.assertRaisesRegex(AssertionError, 'Missing accessible card title'):
+                    managed.tree_check(root, "updates", "card", {})
+                title['role'] = heading_role
                 root["children"].remove(result)
                 with self.assertRaises(AssertionError):
                     managed.tree_check(root, "updates", "card", {})
+
+    def test_managed_status_required_for_every_case(self):
+        policies = {'ProxyUrl': 'http://policy-proxy.invalid:8473'}
+        for role, heading in (('status bar', 'heading'), ('ControlType.StatusBar', 'ControlType.Text')):
+            for case, view, text in (
+                ('invalid', 'card', 'Refused: ThemeMode. Unknown names: 1. Applied: AutomaticUpdates, ProxyUrl.'),
+                ('locked', 'card', 'theme: dark (' + managed.MANAGED + '); network: ' + policies['ProxyUrl'] + ' (' + managed.MANAGED + ')'),
+                ('locked', 'refusal', 'theme: dark (' + managed.MANAGED + '); network: ' + policies['ProxyUrl'] + ' (' + managed.MANAGED + '). ' + managed.MANAGED),
+            ):
+                with self.subTest(role=role, case=case, view=view):
+                    status = dict(name=text, role=role, children=[])
+                    root = dict(children=[dict(name='Managed configuration', role=heading, children=[]), status])
+                    managed.tree_check(root, case, view, policies)
+                    status['name'] = ''
+                    status['value'] = status['description'] = text
+                    with self.assertRaises(AssertionError):
+                        managed.tree_check(root, case, view, policies)
+
+    def test_managed_linux_unexposed_value_is_a_finding_and_never_passes(self):
+        row = dict(name='Mode', role='panel', description=managed.MANAGED, value='',
+                   editable=False, action=False, children=[])
+        root = dict(name='', description='', children=[row])
+        with self.assertRaisesRegex(AssertionError, 'YARD finding:.*not exposed over AT-SPI'):
+            managed.tree_check(root, 'locked', 'Theme', {})
+        for role in ('ControlType.Group', 'button'):
+            row['role'] = role
+            with self.assertRaisesRegex(AssertionError, 'Incorrect managed effective value'):
+                managed.tree_check(root, 'locked', 'Theme', {})
+
+    def test_managed_report_labels_observed_value_finding_and_keeps_other_failures(self):
+        path = Path(__file__).parents[1] / 'features/managed-config/report.py'
+        spec = importlib.util.spec_from_file_location('managed_report', path)
+        report_module = importlib.util.module_from_spec(spec)
+        spec.loader.exec_module(report_module)
+        directory = self.home / 'managed-config-locked'
+        directory.mkdir()
+        snapshot = directory / 'Theme.json'
+        row = dict(name='Mode', role='panel', description=managed.MANAGED, value='', children=[])
+        report = SimpleNamespace(ROOT=self.home, read_case=lambda name, os_name: dict(
+            case=name, status='FAIL', detail='Unexpected diagnostic ERROR', evidence=[]))
+        feature = {'cases': {'linux': ['managed-config-locked'], 'windows': ['managed-config-locked']}}
+        for content, finding in ((json.dumps(row), True), ('{', False),
+                                 (json.dumps(dict(row, value='Dark')), False)):
+            snapshot.write_text(content)
+            result = report_module.rows(report, feature, 'linux')[0]
+            self.assertEqual(result['status'], 'FAIL')
+            self.assertIn('Unexpected diagnostic ERROR', result['detail'])
+            self.assertEqual('YARD finding:' in result['detail'], finding)
+        snapshot.write_text(json.dumps(row))
+        self.assertNotIn('YARD finding:', report_module.rows(report, feature, 'windows')[0]['detail'])
 
     def test_managed_load_rejects_missing_duplicate_warning_and_leaks_anywhere(self):
         policies = {'ThemeMode': 'INVALID_TOUR_VALUE', 'UNKNOWN_TOUR_NAME_CANARY': True,
@@ -74,7 +132,8 @@ class RunnerEvidence(unittest.TestCase):
         warning = dict(kind='line', group=1, level='WARN',
                        message='managed-config-load outcome=entries-refused accepted=2 refused=2', fields={})
         base = [dict(kind='group-start', id=1, name='managed-config-load', fields={'source':'file'}),
-                dict(kind='line', group=1, level='DEBUG', fields=dict(accepted=2, refused=2, outcome='loaded')),
+                dict(kind='line', group=1, level='DEBUG', target='yard_settings', message='',
+                     fields=dict(accepted=2, refused=2, outcome='loaded')),
                 warning]
         diagnostic = 'WARN [yard_settings] managed-config-load outcome=entries-refused accepted=2 refused=2\n'
         for scenario in ('valid', 'no-warning', 'duplicate-warning', 'diagnostic-duplicate',
@@ -95,7 +154,7 @@ class RunnerEvidence(unittest.TestCase):
                 if scenario == 'wrong-count': rows[1]['fields']['accepted'] = 0
                 if scenario == 'leak-other-group': rows.append(dict(kind='line', group=99, message='UNKNOWN_TOUR_NAME_CANARY'))
                 if scenario == 'diagnostic-leak': log += 'DEBUG managed-tour-proxy.internal\n'
-                if scenario == 'error': log += 'ERROR unexpected\n'
+                if scenario == 'error': log += '2026-12-13T00:00:00Z ERROR [fixture] unexpected\n'
                 (self.home / 'logs/lifecycle.jsonl').write_text(''.join(json.dumps(r)+'\n' for r in rows))
                 (self.home / 'logs/yard.log').write_text(log)
                 if scenario == 'valid': managed.logs_check(self.home, 'invalid', policies)
@@ -124,6 +183,49 @@ class RunnerEvidence(unittest.TestCase):
         sibling['enabled'] = False
         with self.assertRaises(AssertionError): managed.tree_check(root, 'locked', 'Theme', {})
 
+    def test_managed_logs_scope_warnings_and_scan_values_instead_of_field_names(self):
+        home = self.home / "case" / "home"
+        (home / "logs").mkdir(parents=True)
+        for case, accepted, refused in (('locked', 2, 0), ('invalid', 2, 2), ('updates', 1, 0)):
+            policies = {'ProxyUrl': 'http://policy-proxy.invalid:8473', 'ThemeMode': 'POLICY_VALUE_CANARY',
+                        'UNKNOWN_POLICY_CANARY': True}
+            rows = [dict(kind='group-start', id=1, name='managed-config-load', fields={'source': 'file'}),
+                    dict(kind='line', group=1, level='DEBUG', target='yard_settings', message='',
+                         fields=dict(accepted=accepted, refused=refused, outcome='loaded')),
+                    dict(kind='group-start', id=2, name='http-configure', fields={'proxy': 'managed'}),
+                    dict(kind='line', group=2, level='WARN', target='yard_shell::system_events',
+                         message='system events: network unavailable', fields={})]
+            log = '2026-12-13T00:00:00Z WARN [yard_shell::system_events] system events: network unavailable\n'
+            if case == 'invalid':
+                message = 'managed-config-load outcome=entries-refused accepted=2 refused=2'
+                rows.append(dict(kind='line', group=1, level='WARN', target='yard_settings', message=message, fields={}))
+                log += '2026-12-13T00:00:00Z WARN [yard_settings] ' + message + '\n'
+            trace = home / 'logs/lifecycle.jsonl'
+            diagnostic = home / 'logs/yard.log'
+            original = ''.join(json.dumps(r) + '\n' for r in rows)
+            trace.write_text(original)
+            diagnostic.write_text(log)
+            with self.subTest(case=case, scenario='classification-and-unrelated-warning'):
+                managed.logs_check(home, case, policies)
+            # The same bytes remain private in every stream, regardless of key
+            # names or whether they appear outside the policy-load group.
+            for marker in (policies['ProxyUrl'], 'policy-proxy.invalid', policies['ThemeMode'], 'UNKNOWN_POLICY_CANARY'):
+                for destination in ('trace', 'diagnostic', 'stdout', 'stderr'):
+                    with self.subTest(case=case, marker=marker, destination=destination):
+                        path = {'trace': trace, 'diagnostic': diagnostic,
+                                'stdout': home.parent / 'stdout.log',
+                                'stderr': home.parent / 'stderr.log'}[destination]
+                        if destination == 'trace':
+                            path.write_text(original + json.dumps(dict(kind='group-start', id=3,
+                                name='other', fields={'proxy': marker})) + '\n')
+                        else:
+                            path.write_text((log if destination == 'diagnostic' else '') + marker + '\n')
+                        with self.assertRaisesRegex(AssertionError, 'Policy content leaked'):
+                            managed.logs_check(home, case, policies)
+                        if destination == 'trace': path.write_text(original)
+                        elif destination == 'diagnostic': path.write_text(log)
+                        else: path.unlink()
+
     def test_managed_updates_value_is_exact_editor_word(self):
         row = dict(name='Automatic updates', description=managed.MANAGED, value='Off',
                    editable=False, enabled=True, action=False, children=[])
@@ -137,7 +239,8 @@ class RunnerEvidence(unittest.TestCase):
 
     def test_managed_updates_rejects_update_check_outside_tour(self):
         rows = [dict(kind='group-start', id=1, name='managed-config-load', fields={'source':'file'}),
-                dict(kind='line', group=1, level='DEBUG', fields=dict(accepted=1, refused=0, outcome='loaded'))]
+                dict(kind='line', group=1, level='DEBUG', target='yard_settings', message='',
+                     fields=dict(accepted=1, refused=0, outcome='loaded'))]
         path = self.home / 'logs/lifecycle.jsonl'
         (self.home / 'logs/yard.log').write_text('')
         path.write_text(''.join(json.dumps(r)+'\n' for r in rows))
@@ -145,6 +248,49 @@ class RunnerEvidence(unittest.TestCase):
         rows.append(dict(kind='group-start', id=2, name='update-check', fields={}))
         path.write_text(''.join(json.dumps(r)+'\n' for r in rows))
         with self.assertRaises(AssertionError): managed.logs_check(self.home, 'updates', {'AutomaticUpdates':False})
+
+    def test_managed_logs_use_shared_environment_and_counted_close_rules(self):
+        for scenario in ('linux-environment', 'windows-close', 'unknown-trace', 'unknown-log',
+                         'wrong-environment-message', 'before-close', 'wrong-window', 'duplicate-close-log',
+                         'known-error-with-policy-leak'):
+            with self.subTest(scenario=scenario):
+                rows = [dict(kind='group-start', id=1, name='managed-config-load', fields={'source': 'file'}),
+                        dict(kind='line', group=1, level='DEBUG', target='yard_settings', message='',
+                             fields=dict(accepted=1, refused=0, outcome='loaded'))]
+                linux = scenario in ('linux-environment', 'wrong-environment-message')
+                target = 'gpui_linux::linux::x11::client' if linux else 'gpui::window'
+                message = ('Found no xinput mouse pointers.' if linux else
+                           'handling active status change for window WindowId(1v1): window not found')
+                if scenario == 'wrong-environment-message': message += ' unexpected'
+                error = dict(kind='line', group=2, level='ERROR', target=target, message=message, fields={})
+                if not linux:
+                    rows.append(dict(kind='group-start', id=2, name='window-close',
+                                     fields={'window': 4294967298 if scenario == 'wrong-window' else 4294967297}))
+                else:
+                    error['group'] = 1
+                if scenario == 'before-close':
+                    error['group'] = 1
+                    rows.insert(2, error)
+                else:
+                    rows.append(error)
+                log_target = target if linux else 'gpui/src/window.rs:123'
+                log = f'2026-12-13T00:00:00Z ERROR [{log_target}] {message}\n'
+                if scenario == 'duplicate-close-log': log *= 2
+                if scenario == 'unknown-trace':
+                    rows.append(dict(error, message='Unexpected application error'))
+                if scenario == 'unknown-log':
+                    log += '2026-12-13T00:00:00Z ERROR [fixture] Unexpected application error\n'
+                policies = {'AutomaticUpdates': False}
+                if scenario == 'known-error-with-policy-leak':
+                    policies['ProxyUrl'] = 'http://private-policy.invalid'
+                    error['fields']['proxy_url'] = policies['ProxyUrl']
+                (self.home / 'logs/lifecycle.jsonl').write_text(''.join(json.dumps(r) + '\n' for r in rows))
+                (self.home / 'logs/yard.log').write_text(log)
+                if scenario in ('linux-environment', 'windows-close'):
+                    managed.logs_check(self.home, 'updates', policies, 'linux' if linux else 'windows')
+                else:
+                    with self.assertRaises(AssertionError):
+                        managed.logs_check(self.home, 'updates', policies, 'linux' if linux else 'windows')
 
     def test_previous_export_cannot_pass_new_export(self):
         self.trace({'result': 'saved'})
