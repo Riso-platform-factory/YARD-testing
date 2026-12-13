@@ -554,6 +554,140 @@ sample_find_second_window
         self.assertNotIn('Behaviour passed', result['detail'])
         self.assertEqual(result['known_issues'][0]['issue'], 'YARD#27')
 
+    def test_windows_yard2_matches_unflushed_close_and_rejects_mid_run(self):
+        start_line = '2026-12-13T14:14:51+00:00 INFO  [yard_log::diagnostic_log] yard 0.1.0 (vn.risotech.yard) starting\n'
+        info_line = '2026-12-13T14:14:52+00:00 INFO  [gpui::window] Accessibility activated\n'
+        err_msg = 'handling active status change for window WindowId(1v1): window not found'
+        err_late = f'2026-12-13T14:15:04+00:00 ERROR [crates/gpui/src/window.rs:2205] {err_msg}\n'
+        err_mid = f'2026-12-13T14:14:53+00:00 ERROR [crates/gpui/src/window.rs:2205] {err_msg}\n'
+        base_rows = [
+            dict(kind='run-start', t=32, name='yard', version='0.1.0', os='windows'),
+            dict(kind='group-start', t=75, id=1, name='app-running', fields={}),
+            dict(kind='group-start', t=12154062, id=2, name='button-click', fields={}),
+            dict(kind='group-end', t=12158191, id=2, outcome='success'),
+        ]
+        close_stderr = '  13.380s ▶ [app-running > window-close-request{window=4294967297} > window-close{window=4294967297}]\n'
+
+        for scenario in ('unflushed-close', 'mid-run-followed-by-info', 'mid-run-early-timestamp',
+                         'mid-run-in-lifecycle', 'mid-run-in-stderr', 'no-close-in-stderr',
+                         'wrong-window-in-stderr', 'other-error-present'):
+            with self.subTest(scenario=scenario):
+                root = self.home / scenario
+                case_dir = root / 'websocket-echo-smoke'
+                logs = case_dir / 'home/logs'
+                logs.mkdir(parents=True)
+                rows = list(base_rows)
+                stderr = close_stderr
+                yard_log = start_line + info_line + err_late
+                if scenario == 'mid-run-followed-by-info':
+                    yard_log = start_line + err_mid + info_line
+                elif scenario == 'mid-run-early-timestamp':
+                    yard_log = start_line + info_line + err_mid
+                elif scenario == 'mid-run-in-lifecycle':
+                    rows.append(dict(kind='line', t=12158191, group=1, level='ERROR',
+                                     target='gpui::window', message=err_msg, fields={}))
+                elif scenario == 'mid-run-in-stderr':
+                    stderr = f'   2.000s ERROR [app-running] {err_msg}\n' + close_stderr
+                elif scenario == 'no-close-in-stderr':
+                    stderr = '  12.158s ✓ [app-running > button-click] (4ms)\n'
+                elif scenario == 'wrong-window-in-stderr':
+                    stderr = '  13.380s ▶ [app-running > window-close-request{window=4294967298} > window-close{window=4294967298}]\n'
+                elif scenario == 'other-error-present':
+                    yard_log = start_line + info_line + '2026-12-13T14:15:04+00:00 ERROR [yard_shell] unexpected failure\n' + err_late
+                (logs / 'lifecycle.jsonl').write_text(''.join(json.dumps(r) + '\n' for r in rows), encoding='utf-8')
+                (logs / 'yard.log').write_text(yard_log, encoding='utf-8')
+                (case_dir / 'stderr.log').write_text(stderr, encoding='utf-8')
+                with patch.dict(os.environ, RESULTS=str(root)):
+                    report = module('results')
+                    detail, failed, _, _, known = report.diagnostic_check('websocket-echo-smoke', 'windows', None, [])
+                if scenario == 'unflushed-close':
+                    self.assertFalse(failed, detail)
+                    self.assertEqual(known, [{'issue': 'YARD#2', 'count': 1, 'phase': 'at close'}])
+                    self.assertIn('Known: YARD#2 (1 line at close).', detail)
+                    md = report.render_markdown(
+                        'windows', 'windows-2025', 'Windows', 'https://example.invalid', 'ref', 'sha',
+                        [{'label': 'YARD', 'commit': 'abc'}],
+                        [{'case': 'websocket-echo-smoke', 'status': 'PASS', 'detail': detail,
+                          'evidence': [], 'known_issues': known}],
+                    )
+                    self.assertIn('PASS (known defects): 1', md)
+                else:
+                    self.assertTrue(failed, f'{scenario} unexpectedly passed: {detail}')
+                    if scenario != 'other-error-present':
+                        self.assertEqual(known, [])
+
+    def test_yard3_app_will_quit_timeout_only_inside_app_shutdown(self):
+        msg = 'timed out waiting on app_will_quit'
+        for os_name, log_name in (('linux', 'Pocket Tasks.log'), ('windows', 'yard.log')):
+            product = Path(log_name).stem
+            start_line = f'2026-12-13T14:17:35+00:00 INFO  [yard_log::diagnostic_log] {product} 0.1.0 starting\n'
+            err_line = f'2026-12-13T14:17:40+00:00 ERROR [gpui::app] {msg}\n'
+            for scenario in ('inside-app-shutdown', 'before-app-shutdown', 'wrong-group-after-shutdown-start',
+                             'other-error-in-shutdown'):
+                with self.subTest(os_name=os_name, scenario=scenario):
+                    root = self.home / f'{os_name}-{scenario}'
+                    case_dir = root / 'builder-guides-sample-smoke'
+                    logs = case_dir / 'home/logs'
+                    logs.mkdir(parents=True)
+                    yard_log = start_line + err_line
+                    if scenario == 'inside-app-shutdown':
+                        rows = [
+                            dict(kind='group-start', t=100, id=1, name='app-running', fields={}),
+                            dict(kind='group-start', t=4541523, id=2, name='app-shutdown', fields={}),
+                            dict(kind='line', t=4742518, group=2, level='ERROR', target='gpui::app', message=msg, fields={}),
+                            dict(kind='group-end', t=5448171, id=2, outcome='failure'),
+                            dict(kind='run-end', t=5448172),
+                        ]
+                    elif scenario == 'before-app-shutdown':
+                        rows = [
+                            dict(kind='group-start', t=100, id=1, name='app-running', fields={}),
+                            dict(kind='line', t=500000, group=1, level='ERROR', target='gpui::app', message=msg, fields={}),
+                            dict(kind='group-start', t=4541523, id=2, name='app-shutdown', fields={}),
+                            dict(kind='group-end', t=4600000, id=2, outcome='success'),
+                            dict(kind='run-end', t=4600001),
+                        ]
+                    elif scenario == 'wrong-group-after-shutdown-start':
+                        rows = [
+                            dict(kind='group-start', t=100, id=1, name='app-running', fields={}),
+                            dict(kind='group-start', t=4541523, id=2, name='app-shutdown', fields={}),
+                            dict(kind='line', t=4742518, group=1, level='ERROR', target='gpui::app', message=msg, fields={}),
+                            dict(kind='group-end', t=5448171, id=2, outcome='success'),
+                            dict(kind='run-end', t=5448172),
+                        ]
+                    else:
+                        rows = [
+                            dict(kind='group-start', t=4541523, id=2, name='app-shutdown', fields={}),
+                            dict(kind='line', t=4742518, group=2, level='ERROR', target='gpui::app', message=msg, fields={}),
+                            dict(kind='line', t=4742600, group=2, level='ERROR', target='yard_shell', message='unexpected shutdown error', fields={}),
+                            dict(kind='group-end', t=5448171, id=2, outcome='failure'),
+                            dict(kind='run-end', t=5448172),
+                        ]
+                        yard_log += '2026-12-13T14:17:40+00:00 ERROR [yard_shell] unexpected shutdown error\n'
+                    (logs / 'lifecycle.jsonl').write_text(''.join(json.dumps(r) + '\n' for r in rows), encoding='utf-8')
+                    (logs / log_name).write_text(yard_log, encoding='utf-8')
+                    with patch.dict(os.environ, RESULTS=str(root)):
+                        report = module('results')
+                        detail, failed, _, _, known = report.diagnostic_check(
+                            'builder-guides-sample-smoke', os_name, None, [],
+                            check_trace_errors=True, diagnostic_log=log_name,
+                        )
+                    if scenario == 'inside-app-shutdown':
+                        self.assertFalse(failed, detail)
+                        self.assertEqual(known, [{'issue': 'YARD#3', 'count': 1, 'phase': 'at shutdown'}])
+                        self.assertIn('Known: YARD#3 (1 line at shutdown).', detail)
+                        md = report.render_markdown(
+                            os_name, 'ubuntu-24.04' if os_name == 'linux' else 'windows-2025',
+                            'System', 'https://example.invalid', 'ref', 'sha',
+                            [{'label': 'YARD', 'commit': 'abc'}],
+                            [{'case': 'builder-guides-sample-smoke', 'status': 'PASS', 'detail': detail,
+                              'evidence': [], 'known_issues': known}],
+                        )
+                        self.assertIn('PASS (known defects): 1', md)
+                    else:
+                        self.assertTrue(failed, f'{os_name}/{scenario} unexpectedly passed: {detail}')
+                        if scenario != 'other-error-in-shutdown':
+                            self.assertEqual(known, [])
+
 
 if __name__ == '__main__':
     unittest.main()

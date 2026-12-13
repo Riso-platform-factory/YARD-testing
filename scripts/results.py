@@ -1,6 +1,7 @@
 import argparse
 import csv
 from collections import Counter, defaultdict
+from datetime import datetime
 from functools import lru_cache
 import importlib.util
 import json
@@ -241,18 +242,98 @@ def matches_diagnostic(rule, target, message):
     )
 
 
+def rule_matches_os(rule, os_name):
+    target_os = rule["os"]
+    return os_name in target_os if isinstance(target_os, list) else target_os == os_name
+
+
+def window_id_from_message(message):
+    match = re.search(r"\bWindowId\((\d+)v(\d+)\)", message)
+    if not match:
+        return None
+    return (int(match.group(2)) << 32) | int(match.group(1))
+
+
+def parse_iso_timestamp(token):
+    try:
+        return datetime.fromisoformat(token[:-1] + "+00:00" if token.endswith("Z") else token)
+    except ValueError:
+        return None
+
+
+def lifecycle_summary(path):
+    if not path.is_file():
+        return False, None
+    ended = False
+    last_t = None
+    for raw in path.read_text(encoding="utf-8", errors="replace").splitlines():
+        try:
+            row = json.loads(raw)
+        except json.JSONDecodeError:
+            continue
+        if row.get("kind") == "run-end":
+            ended = True
+        t = row.get("t")
+        if isinstance(t, (int, float)):
+            t_sec = t / 1_000_000.0
+            if last_t is None or t_sec > last_t:
+                last_t = t_sec
+    return ended, last_t
+
+
+def stderr_close_info(path):
+    window_close_t = {}
+    any_close_t = None
+    pre_close_errors = set()
+    if not path.is_file():
+        return window_close_t, any_close_t, pre_close_errors
+    for raw in path.read_text(encoding="utf-8-sig", errors="replace").splitlines():
+        start = re.match(r"^\s*(\d+(?:\.\d+)?)s\s+▶\s+\[(.*)\]\s*$", raw)
+        if start:
+            t_sec = float(start.group(1))
+            leaf = start.group(2).split(" > ")[-1].strip()
+            close_match = re.fullmatch(r"window-close(?:\{(.*)\})?", leaf)
+            if close_match:
+                fields = close_match.group(1) or ""
+                wid_match = re.search(r"\bwindow=(\d+)\b", fields)
+                if wid_match:
+                    window_close_t.setdefault(int(wid_match.group(1)), t_sec)
+                elif any_close_t is None or t_sec < any_close_t:
+                    any_close_t = t_sec
+            elif re.fullmatch(r"app-shutdown(?:\{.*\})?", leaf):
+                if any_close_t is None or t_sec < any_close_t:
+                    any_close_t = t_sec
+            continue
+        error = re.match(r"^\s*(\d+(?:\.\d+)?)s\s+ERROR\s+\[[^]]*\]\s+(.*)$", raw)
+        if error:
+            msg = re.sub(r" \[known: [^\]]+\]$", "", error.group(2))
+            wid = window_id_from_message(msg)
+            if wid is not None:
+                if any_close_t is None and wid not in window_close_t:
+                    pre_close_errors.add(msg)
+            elif any_close_t is None and not window_close_t:
+                pre_close_errors.add(msg)
+    return window_close_t, any_close_t, pre_close_errors
+
+
 def diagnostic_check(name, os_name, preflight, expected_errors, check_trace_errors=False, *,
                      home=None, check_warnings=False, expected_trace_errors=(), allowed_messages=None,
                      diagnostic_log='yard.log'):
     directory = ROOT / name
-    logs = (home if home is not None else directory / "home") / "logs"
+    case_home = home if home is not None else directory / "home"
+    logs = case_home / "logs"
     levels = {"WARN", "ERROR"} if check_warnings else {"ERROR"}
     trace_allowed = Counter()
     log_allowed = Counter()
     paths = [logs / filename for filename in (diagnostic_log + '.old', diagnostic_log)
              if (logs / filename).is_file()]
-    rules = [rule for rule in DIAGNOSTICS["known_issues"] if rule["os"] == os_name]
-    environment_rules = [rule for rule in DIAGNOSTICS["environment"] if rule["os"] == os_name]
+    rules = []
+    seen_issues = set()
+    for rule in DIAGNOSTICS["known_issues"]:
+        if rule_matches_os(rule, os_name) and rule["issue"] not in seen_issues:
+            seen_issues.add(rule["issue"])
+            rules.append(rule)
+    environment_rules = [rule for rule in DIAGNOSTICS["environment"] if rule_matches_os(rule, os_name)]
     unexpected = []
     known = Counter()
     environment = 0
@@ -277,13 +358,16 @@ def diagnostic_check(name, os_name, preflight, expected_errors, check_trace_erro
                      and (not rule.get("requires_dnd_toggle") or toggled_dnd or probe_toggled)), None)
 
     unexpected_trace = []
+    unmatched_trace_errors = set()
     job_trace = JobFailureTrace(name)
     expected_job_log_count = 0
     started = set()
     closed_windows = set()
     closed_window_any = False
     messages = defaultdict(Counter)
-    for number, (_, group), line in trace_lines(logs / "lifecycle.jsonl"):
+    lifecycle_path = logs / "lifecycle.jsonl"
+    lifecycle_ended, last_trace_t_sec = lifecycle_summary(lifecycle_path)
+    for number, (_, group), line in trace_lines(lifecycle_path):
         expected_job_trace = job_trace.observe(group, line)
         if group["name"] == "window-close":
             wid = group["fields"].get("window")
@@ -295,24 +379,28 @@ def diagnostic_check(name, os_name, preflight, expected_errors, check_trace_erro
             closed_window_any = True
         known_trace = False
         for rule in rules:
-            conditions = rule["after"].get(group["name"])
             issue = rule["issue"]
-            if conditions is not None and all(group["fields"].get(k) == v for k, v in conditions.items()):
-                started.add(issue)
-            if issue not in started or not line or line["level"] not in levels:
+            if "in" in rule:
+                conditions = rule["in"].get(group["name"])
+                active = conditions is not None and all(group["fields"].get(k) == v for k, v in conditions.items())
+            else:
+                conditions = rule["after"].get(group["name"])
+                if conditions is not None and all(group["fields"].get(k) == v for k, v in conditions.items()):
+                    started.add(issue)
+                active = issue in started
+            if not active or not line or line["level"] not in levels:
                 continue
             for index, pattern in enumerate(rule["patterns"]):
                 if line["target"] == pattern["target"] and re.fullmatch(pattern["message"], line["message"]):
                     if pattern.get("match_closed_window"):
-                        wid_match = re.search(r"\bWindowId\((\d+)v(\d+)\)", line["message"])
-                        if not wid_match:
-                            continue
-                        wid = (int(wid_match.group(2)) << 32) | int(wid_match.group(1))
-                        if not closed_window_any and wid not in closed_windows:
+                        wid = window_id_from_message(line["message"])
+                        if wid is None or (not closed_window_any and wid not in closed_windows):
                             continue
                     messages[issue][index, line["level"], line["message"]] += 1
                     known_trace = True
                     break
+            if known_trace:
+                break
         if not line or line["level"] not in levels:
             continue
         level, target, message = line["level"], line["target"], line["message"]
@@ -328,24 +416,33 @@ def diagnostic_check(name, os_name, preflight, expected_errors, check_trace_erro
                     fields.append(f"{key}={value}")
                 console_message = f"{message} {{{', '.join(fields)}}}" if fields else message
                 trace_allowed[level, console_message] += 1
-        elif check_trace_errors and not any(
+        elif not any(
             level == "ERROR" and matches_diagnostic(rule, target, message)
             and all(line["fields"].get(k) == v for k, v in rule.get("fields", {}).items())
             for rule in expected_trace_errors
         ):
-            unexpected_trace.append(f"line {number} {level} [{target}] {message}")
+            if level == "ERROR":
+                unmatched_trace_errors.add(message)
+            if check_trace_errors:
+                unexpected_trace.append(f"line {number} {level} [{target}] {message}")
 
+    stderr_window_close_t, stderr_any_close_t, stderr_pre_close_errors = (
+        ({}, None, set()) if lifecycle_ended else stderr_close_info(case_home.parent / "stderr.log")
+    )
+
+    product_name = re.escape(Path(diagnostic_log).stem)
+    start_pattern = r"^\S+\s+INFO\s+\[yard_log::diagnostic_log\]\s+" + product_name + r"\b.*\bstarting$"
     runs = []
     for path in paths:
         for line in path.read_text(encoding="utf-8-sig", errors="replace").splitlines():
-            product_name = re.escape(Path(diagnostic_log).stem)
-            if re.match(r"^\S+\s+INFO\s+\[yard_log::diagnostic_log\]\s+" + product_name + r"\b.*\bstarting$", line) or not runs:
+            if re.match(start_pattern, line) or not runs:
                 runs.append([])
             runs[-1].append((path.name, line))
 
     last_run_idx = len(runs) - 1
     for run_idx, run_lines in enumerate(runs):
         prior_trailing_known = {}
+        unflushed_trailing_known = {}
         if run_idx < last_run_idx:
             # Earlier runs in the same YARD_HOME share yard.log (append), while
             # lifecycle.jsonl is overwritten by the latest run. Allow opted-in
@@ -361,6 +458,41 @@ def diagnostic_check(name, os_name, preflight, expected_errors, check_trace_erro
                 if not issue:
                     break
                 prior_trailing_known[idx] = issue
+        elif not lifecycle_ended and (stderr_window_close_t or stderr_any_close_t is not None):
+            # When the harness closes the window and stops the process before
+            # lifecycle.jsonl flushes its window-close/app-shutdown groups,
+            # allow opted-in close-phase known issues only as trailing lines
+            # after the last lifecycle record and after stderr confirms close.
+            run_start_ts = None
+            if run_lines and re.match(start_pattern, run_lines[0][1]):
+                run_start_ts = parse_iso_timestamp(run_lines[0][1].split(None, 1)[0])
+            for idx in range(len(run_lines) - 1, -1, -1):
+                _, raw_line = run_lines[idx]
+                match = re.match(r"^(\S+)\s+(WARN|ERROR)\s+\[([^]]+)\]\s+(.*)$", raw_line)
+                if not match or match[2] not in levels:
+                    break
+                raw_ts, level, target, message = match.groups()
+                if message in unmatched_trace_errors or message in stderr_pre_close_errors:
+                    break
+                elapsed_s = None
+                if run_start_ts is not None:
+                    line_ts = parse_iso_timestamp(raw_ts)
+                    if line_ts is not None and (line_ts.tzinfo is None) == (run_start_ts.tzinfo is None):
+                        elapsed_s = (line_ts - run_start_ts).total_seconds()
+                if last_trace_t_sec is not None and elapsed_s is not None and elapsed_s + 1.0 < last_trace_t_sec:
+                    break
+                issue = match_unflushed_close(
+                    rules, level, target, message,
+                    closed_windows=closed_windows,
+                    closed_window_any=closed_window_any,
+                    stderr_window_close_t=stderr_window_close_t,
+                    stderr_any_close_t=stderr_any_close_t,
+                    last_trace_t_sec=last_trace_t_sec,
+                    elapsed_s=elapsed_s,
+                )
+                if not issue:
+                    break
+                unflushed_trailing_known[idx] = issue
 
         for idx, (path_name, line) in enumerate(run_lines):
             match = re.match(r"^\S+\s+(WARN|ERROR)\s+\[([^]]+)\]\s+(.*)$", line)
@@ -387,7 +519,7 @@ def diagnostic_check(name, os_name, preflight, expected_errors, check_trace_erro
             if run_idx < last_run_idx:
                 issue = prior_trailing_known.get(idx)
             else:
-                issue = match_known(rules, messages, level, target, message)
+                issue = match_known(rules, messages, level, target, message) or unflushed_trailing_known.get(idx)
             if issue:
                 known[issue] += 1
                 log_allowed[level, message] += 1
@@ -453,6 +585,39 @@ def match_prior_run_close(rules, level, target, message):
         for pattern in rule["patterns"]:
             if re.search(pattern["source"], target) and re.fullmatch(pattern["message"], message):
                 return rule["issue"]
+    return None
+
+
+def match_unflushed_close(rules, level, target, message, *, closed_windows, closed_window_any,
+                          stderr_window_close_t, stderr_any_close_t, last_trace_t_sec, elapsed_s):
+    if level != "ERROR":
+        return None
+    for rule in rules:
+        if not rule.get("unflushed_close"):
+            continue
+        for pattern in rule["patterns"]:
+            if not (re.search(pattern["source"], target) and re.fullmatch(pattern["message"], message)):
+                continue
+            if pattern.get("match_closed_window"):
+                wid = window_id_from_message(message)
+                if wid is None or wid in closed_windows:
+                    continue
+                candidates = [t for t in (
+                    stderr_window_close_t.get(wid),
+                    stderr_any_close_t if not closed_window_any else None,
+                ) if t is not None]
+            else:
+                candidates = [t for wid, t in stderr_window_close_t.items() if wid not in closed_windows]
+                if stderr_any_close_t is not None and not closed_window_any:
+                    candidates.append(stderr_any_close_t)
+            if not candidates:
+                continue
+            close_t = min(candidates)
+            if last_trace_t_sec is not None and close_t + 0.001 < last_trace_t_sec:
+                continue
+            if elapsed_s is not None and elapsed_s + 1.0 < close_t:
+                continue
+            return rule["issue"]
     return None
 
 

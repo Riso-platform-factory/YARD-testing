@@ -27,6 +27,7 @@
         "app-shutdown": {}
       },
       "prior_run_close": true,
+      "unflushed_close": true,
       "patterns": [
         {
           "target": "gpui::window",
@@ -44,6 +45,21 @@
           "target": "gpui_windows::platform",
           "message": "Invalid window handle\\. \\(0x80070578\\)",
           "source": "gpui_windows/src/platform\\.rs:480$"
+        }
+      ]
+    },
+    {
+      "issue": "YARD#3",
+      "os": ["linux", "windows"],
+      "phase": "at shutdown",
+      "in": {
+        "app-shutdown": {}
+      },
+      "patterns": [
+        {
+          "target": "gpui::app",
+          "message": "timed out waiting on app_will_quit",
+          "source": "^gpui::app$"
         }
       ]
     }
