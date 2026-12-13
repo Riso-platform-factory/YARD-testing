@@ -1,6 +1,6 @@
 # documents runner coverage
 
-YARD `8772277358af2308484685a912f0a22d9871711b`; `DOCUMENTS_TOUR`; target `documents_tour`.
+YARD `719aced0de66c1a816b2c2198e6fdceb7dcc08f4`; `DOCUMENTS_TOUR`; target `documents_tour`.
 
 Each named smoke case checks the rendered title by OCR and its init lifecycle group; captures a screenshot; checks operation fields for private data; the frame checks diagnostic ERRORs. No application evidence is staged.
 

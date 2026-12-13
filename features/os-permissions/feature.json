@@ -1,0 +1,25 @@
+{
+  "commit": "719aced0de66c1a816b2c2198e6fdceb7dcc08f4",
+  "tour": null,
+  "build_log": "os-permissions",
+  "label": "os-permissions",
+  "issues": {
+    "linux": 0,
+    "windows": 0
+  },
+  "cases": {
+    "linux": [
+      "permissions-refused",
+      "permissions-ignored"
+    ],
+    "windows": [
+      "permissions-refused",
+      "permissions-ignored"
+    ]
+  },
+  "no_app_cases": [
+    "permissions-refused",
+    "permissions-ignored"
+  ],
+  "diagnostic_log": "xtask.log"
+}
