@@ -42,6 +42,32 @@ class RunnerEvidence(unittest.TestCase):
                 dict(kind='line', group=1, level='DEBUG', fields=fields)]
         (self.home / 'logs/lifecycle.jsonl').write_text(''.join(json.dumps(r) + '\n' for r in rows))
 
+    def test_managed_card_uses_adapter_roles_and_names(self):
+        status = "Automatic updates off by policy; updater did not start."
+        for heading_role, text_role in (("heading", "static"), ("heading", "text"),
+                                        ("ControlType.Text", "ControlType.Text")):
+            with self.subTest(adapter=heading_role, text=text_role):
+                title = dict(name="Managed configuration", role=heading_role, children=[])
+                result = dict(name=status, role=text_role, children=[])
+                root = dict(name="", children=[title, result])
+                managed.tree_check(root, "updates", "card", {})
+                # Descriptions, values, wrong roles and absent nodes cannot stand in
+                # for the title/status announced by the real adapter.
+                for node in (title, result):
+                    name = node["name"]
+                    node.update(name="", description=name, value=name)
+                    with self.assertRaises(AssertionError):
+                        managed.tree_check(root, "updates", "card", {})
+                    node["name"] = name
+                    role = node["role"]
+                    node["role"] = "button"
+                    with self.assertRaises(AssertionError):
+                        managed.tree_check(root, "updates", "card", {})
+                    node["role"] = role
+                root["children"].remove(result)
+                with self.assertRaises(AssertionError):
+                    managed.tree_check(root, "updates", "card", {})
+
     def test_managed_load_rejects_missing_duplicate_warning_and_leaks_anywhere(self):
         policies = {'ThemeMode': 'INVALID_TOUR_VALUE', 'UNKNOWN_TOUR_NAME_CANARY': True,
                     'ProxyUrl': 'http://managed-tour-proxy.internal:8473', 'AutomaticUpdates': False}

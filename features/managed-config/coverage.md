@@ -47,3 +47,23 @@ the sibling edit control, not its write/persistence behavior. Confirm on real
 Linux and Windows desktops and macOS; native MDM/registry/root-owned policy
 sources are outside this dev file-source tour. See the uncommitted root issue
 draft for full per-system checklists.
+
+
+## Windows UIA adapter and pending YARD#39
+
+The Windows reader uses managed UIA Name, ControlType, IsEnabled and
+ValuePattern.Value/IsReadOnly, as in accessibility and form-controls. There is
+no managed LegacyIAccessiblePattern fallback. AccessKit description is native
+UIA FullDescription (30159), **not HelpText** (placeholder). See
+[accesskit_windows 0.34.0 property mappings and roles](https://docs.rs/crate/accesskit_windows/0.34.0/source/src/node.rs)
+and the existing form-controls native UIA reader. The raw tree path associates
+the native description with the managed snapshot node; name and control type
+must agree, and a changing/missing node fails observation rather than inventing
+an empty successful result.
+
+YARD#39 will expose the card title as a heading and status as readable text;
+the observed Linux tree lacked both. The shared checks require the title by
+exact name and AT-SPI heading / UIA Text role (AccessKit maps Heading to Text),
+and status by name on AT-SPI text/static/label or UIA Text. They do not depend
+on application node ids, and missing title/status still fails. All value, lock,
+edit/reset, sibling, refusal and log assertions remain required.

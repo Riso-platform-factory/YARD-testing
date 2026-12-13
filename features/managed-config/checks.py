@@ -18,16 +18,22 @@ def tree_check(root, case, view, policies):
     nodes = list(walk(root))
     text = '\n'.join(str(n.get(k, '')) for n in nodes for k in ('name', 'value', 'description'))
     if view in ('card', 'refusal'):
-        assert 'Managed configuration' in text, 'Missing accessible card title'
+        # AccessKit headings are AT-SPI headings and UIA Text controls.
+        # Match public roles/names; no application node id is part of the contract.
+        assert any(n.get("role") in ("heading", "ControlType.Text", "ControlType.Header")
+                   and n.get("name") == "Managed configuration" for n in nodes), "Missing accessible card title"
+        readable = [n.get("name", "") for n in nodes
+                    if n.get("role") in ("text", "label", "static", "ControlType.Text")]
+
         if case == 'locked':
             assert all(s in text for s in ('theme:', 'network:', 'dark', policies['ProxyUrl'])), 'Missing locked card values'
             assert text.count(MANAGED) >= 2, 'Missing card locks'
             if view == 'refusal':
-                assert '. ' + MANAGED in text, 'Missing refused-change card status'
+                assert any('. ' + MANAGED in name for name in readable), 'Missing refused-change card status'
         elif case == 'invalid':
-            assert 'Refused: ThemeMode. Unknown names: 1. Applied: AutomaticUpdates, ProxyUrl.' in text, 'Missing refusal/applied summary'
+            assert 'Refused: ThemeMode. Unknown names: 1. Applied: AutomaticUpdates, ProxyUrl.' in readable, 'Missing refusal/applied summary'
         else:
-            assert 'Automatic updates off by policy; updater did not start.' in text, 'Missing updates card result'
+            assert 'Automatic updates off by policy; updater did not start.' in readable, 'Missing updates card result'
         return
     title, value = {'Theme': ('Mode', 'Dark'), 'Network': ('Proxy', policies.get('ProxyUrl')),
                     'Updates': ('Automatic updates', 'Off')}[view]
