@@ -1465,56 +1465,695 @@ class WindowsMsixTests(unittest.TestCase):
                 with self.assertRaises(AssertionError):
                     checks.verify_open_url_and_file_traces(s1, l1, s2, l2)
 
-    def test_verify_installed_and_uninstalled_registrations(self):
-        installed = {
-            "packages": [f"{checks.TEST_IDENTITY}_1.2.3.0_x64__abc"],
-            "protocol_contract_exists": True,
-            "file_contract_exists": True,
+    def test_summarize_installed_registrations_captures_exact_keys_and_never_fails_on_missing_registry(self):
+        full_name = f"{checks.TEST_IDENTITY}_1.2.3.0_x64__abc123"
+        proto_key = (
+            r"HKCR\Local Settings\Software\Microsoft\Windows\CurrentVersion\AppModel"
+            r"\PackageRepository\Extensions\windows.protocol\yard\AppXproto123"
+        )
+        proto_progid_key = r"HKCU\Software\Classes\AppXproto123"
+        ext1_key = (
+            r"HKCR\Local Settings\Software\Microsoft\Windows\CurrentVersion\AppModel"
+            r"\PackageRepository\Extensions\windows.fileTypeAssociation\.yardnote\AppXfile456"
+        )
+        ext2_key = (
+            r"HKCR\Local Settings\Software\Microsoft\Windows\CurrentVersion\AppModel"
+            r"\PackageRepository\Extensions\windows.fileTypeAssociation\.ynote\AppXfile456"
+        )
+        file_progid_key = r"HKCU\Software\Classes\AppXfile456"
+        repo_key = (
+            r"HKCU\Software\Classes\Local Settings\Software\Microsoft\Windows"
+            rf"\CurrentVersion\AppModel\Repository\Packages\{full_name}"
+        )
+
+        # Shape 1: Windows 11 / Server 2025 PackageRepository\Extensions + HKCU\Software\Classes\AppX*.
+        pkg_repo_shape = {
+            "packages": [full_name],
+            "manifest_protocols": ["yard"],
+            "manifest_file_types": [".yardnote", ".ynote"],
+            "protocol_contract_exists": False,
+            "protocol_contract_keys": [],
+            "file_contract_exists": False,
+            "file_contract_keys": [],
             "repo_package_key_exists": True,
-            "scheme": {"key_exists": True, "registered_to_package": True, "matched_progids": ["AppX123"]},
-            "extensions": {
-                ".yardnote": {"key_exists": True, "registered_to_package": True, "matched_progids": ["AppX456"]},
-                ".ynote": {"key_exists": True, "registered_to_package": True, "matched_progids": ["AppX456"]},
+            "repo_package_keys": [repo_key],
+            "scheme": {
+                "key_exists": True,
+                "registered_to_package": True,
+                "existing_keys": [
+                    r"HKCR\Local Settings\Software\Microsoft\Windows\CurrentVersion\AppModel"
+                    r"\PackageRepository\Extensions\windows.protocol\yard"
+                ],
+                "matched_keys": [proto_key, proto_progid_key],
+                "matched_progids": ["AppXproto123"],
             },
-            "appx_progids_for_package": ["AppX123", "AppX456"],
+            "extensions": {
+                ".yardnote": {
+                    "key_exists": True,
+                    "registered_to_package": True,
+                    "existing_keys": [ext1_key.rsplit("\\", 1)[0]],
+                    "matched_keys": [ext1_key, file_progid_key],
+                    "matched_progids": ["AppXfile456"],
+                },
+                ".ynote": {
+                    "key_exists": True,
+                    "registered_to_package": True,
+                    "existing_keys": [ext2_key.rsplit("\\", 1)[0]],
+                    "matched_keys": [ext2_key, file_progid_key],
+                    "matched_progids": ["AppXfile456"],
+                },
+            },
+            "appx_progids_for_package": ["AppXfile456", "AppXproto123"],
+            "appx_progid_keys": [file_progid_key, proto_progid_key],
         }
-        checks.verify_installed_registrations(installed)
+        obs1 = checks.summarize_installed_registrations(pkg_repo_shape)
+        self.assertTrue(obs1["all_registry_observed"])
+        self.assertTrue(obs1["manifest_scheme_ok"])
+        self.assertTrue(obs1["manifest_extensions_ok"])
+        self.assertIn(proto_key, obs1["scheme_registry_keys"])
+        self.assertIn(proto_progid_key, obs1["observed_keys"])
+        self.assertIn(ext1_key, obs1["observed_keys"])
+        self.assertIn(repo_key, obs1["observed_keys"])
+        self.assertEqual(obs1["observed_progids"], ["AppXfile456", "AppXproto123"])
+        self.assertIn(proto_key, obs1["summary"])
+
+        # Shape 2: HKCU\Software\Classes\<scheme> pointing to AppX* + HKCR ContractId.
+        scheme_key = r"HKCU\Software\Classes\yard"
+        file_contract_key = rf"HKCR\Extensions\ContractId\Windows.File\PackageId\{full_name}"
+        hkcu_shape = {
+            "packages": [full_name],
+            "manifest_protocols": ["yard"],
+            "manifest_file_types": [".yardnote", ".ynote"],
+            "protocol_contract_exists": False,
+            "protocol_contract_keys": [],
+            "file_contract_exists": True,
+            "file_contract_keys": [file_contract_key],
+            "repo_package_key_exists": False,
+            "repo_package_keys": [],
+            "scheme": {
+                "key_exists": True,
+                "registered_to_package": True,
+                "existing_keys": [scheme_key],
+                "matched_keys": [scheme_key, proto_progid_key],
+                "matched_progids": ["AppXproto123"],
+            },
+            "extensions": {
+                ".yardnote": {"key_exists": False, "registered_to_package": False, "matched_keys": [], "matched_progids": []},
+                ".ynote": {"key_exists": False, "registered_to_package": False, "matched_keys": [], "matched_progids": []},
+            },
+            "appx_progids_for_package": ["AppXproto123"],
+            "appx_progid_keys": [proto_progid_key],
+        }
+        obs2 = checks.summarize_installed_registrations(hkcu_shape)
+        self.assertTrue(obs2["all_registry_observed"])
+        self.assertIn(scheme_key, obs2["scheme_registry_keys"])
+        self.assertIn(file_contract_key, obs2["extension_registry_keys"][".yardnote"])
+        self.assertIn(file_contract_key, obs2["observed_keys"])
+
+        # Shape 3 (run 19 shape): package and manifest present, but no registry heuristic matched.
+        # Must NOT raise; reports observation cleanly and leaves proof to msix-open-url-and-file.
+        manifest_only_shape = {
+            "packages": [full_name],
+            "manifest_protocols": ["yard"],
+            "manifest_file_types": [".yardnote", ".ynote"],
+            "protocol_contract_exists": False,
+            "protocol_contract_keys": [],
+            "file_contract_exists": False,
+            "file_contract_keys": [],
+            "repo_package_key_exists": False,
+            "repo_package_keys": [],
+            "scheme": {"key_exists": False, "registered_to_package": False, "existing_keys": [], "matched_keys": [], "matched_progids": []},
+            "extensions": {
+                ".yardnote": {"key_exists": False, "registered_to_package": False, "existing_keys": [], "matched_keys": [], "matched_progids": []},
+                ".ynote": {"key_exists": False, "registered_to_package": False, "existing_keys": [], "matched_keys": [], "matched_progids": []},
+            },
+            "appx_progids_for_package": [],
+            "appx_progid_keys": [],
+        }
+        obs3 = checks.summarize_installed_registrations(manifest_only_shape)
+        self.assertFalse(obs3["all_registry_observed"])
+        self.assertTrue(obs3["package_listed"])
+        self.assertTrue(obs3["manifest_scheme_ok"])
+        self.assertTrue(obs3["manifest_extensions_ok"])
+        self.assertEqual(obs3["observed_keys"], [])
+        self.assertIn("msix-open-url-and-file", obs3["summary"])
+
+    def test_wait_for_installed_registrations_retries_async_appearance_and_bounds_timeout(self):
+        full_name = f"{checks.TEST_IDENTITY}_1.2.3.0_x64__abc123"
+        proto_key = (
+            r"HKCR\Local Settings\Software\Microsoft\Windows\CurrentVersion\AppModel"
+            r"\PackageRepository\Extensions\windows.protocol\yard\AppXasync1"
+        )
+        ext_key = (
+            r"HKCR\Local Settings\Software\Microsoft\Windows\CurrentVersion\AppModel"
+            r"\PackageRepository\Extensions\windows.fileTypeAssociation\.yardnote\AppXasync2"
+        )
+        ext2_key = (
+            r"HKCR\Local Settings\Software\Microsoft\Windows\CurrentVersion\AppModel"
+            r"\PackageRepository\Extensions\windows.fileTypeAssociation\.ynote\AppXasync2"
+        )
+        empty_reg = {
+            "packages": [full_name],
+            "manifest_protocols": ["yard"],
+            "manifest_file_types": [".yardnote", ".ynote"],
+            "scheme": {"key_exists": False, "registered_to_package": False, "matched_keys": [], "matched_progids": []},
+            "extensions": {
+                ".yardnote": {"key_exists": False, "registered_to_package": False, "matched_keys": [], "matched_progids": []},
+                ".ynote": {"key_exists": False, "registered_to_package": False, "matched_keys": [], "matched_progids": []},
+            },
+        }
+        ready_reg = {
+            "packages": [full_name],
+            "manifest_protocols": ["yard"],
+            "manifest_file_types": [".yardnote", ".ynote"],
+            "scheme": {"key_exists": True, "registered_to_package": True, "matched_keys": [proto_key], "matched_progids": ["AppXasync1"]},
+            "extensions": {
+                ".yardnote": {"key_exists": True, "registered_to_package": True, "matched_keys": [ext_key], "matched_progids": ["AppXasync2"]},
+                ".ynote": {"key_exists": True, "registered_to_package": True, "matched_keys": [ext2_key], "matched_progids": ["AppXasync2"]},
+            },
+            "appx_progids_for_package": ["AppXasync1", "AppXasync2"],
+            "appx_progid_keys": [r"HKCU\Software\Classes\AppXasync1", r"HKCU\Software\Classes\AppXasync2"],
+        }
+
+        # Async registration appears on attempt 3.
+        now = [0.0]
+        sleeps = []
+        responses = [empty_reg, empty_reg, ready_reg]
+
+        def fake_sleep(dt):
+            sleeps.append(dt)
+            now[0] += dt
+
+        reg, obs = checks.wait_for_installed_registrations(
+            timeout=5.0,
+            poll_interval=0.5,
+            probe_fn=lambda *a, **kw: responses[len(sleeps)],
+            sleep_fn=fake_sleep,
+            clock_fn=lambda: now[0],
+        )
+        self.assertTrue(obs["all_registry_observed"])
+        self.assertEqual(obs["attempts"], 3)
+        self.assertEqual(len(sleeps), 2)
+        self.assertIn(proto_key, obs["observed_keys"])
+        self.assertIn("attempts=3", obs["summary"])
+        self.assertEqual(reg["packages"], [full_name])
+
+        # Bounded timeout without registry match: returns observation without raising.
+        now2 = [0.0]
+        sleeps2 = []
+
+        def fake_sleep2(dt):
+            sleeps2.append(dt)
+            now2[0] += dt
+
+        _, obs_timeout = checks.wait_for_installed_registrations(
+            timeout=1.0,
+            poll_interval=0.5,
+            probe_fn=lambda *a, **kw: empty_reg,
+            sleep_fn=fake_sleep2,
+            clock_fn=lambda: now2[0],
+        )
+        self.assertFalse(obs_timeout["all_registry_observed"])
+        self.assertEqual(obs_timeout["attempts"], 3)
+        self.assertEqual(len(sleeps2), 2)
+        self.assertIn("msix-open-url-and-file", obs_timeout["summary"])
+
+    def test_inspect_registrations_passes_expected_keys_and_normalizes_ps51_scalar_arrays(self):
+        captured_env = {}
+        ps51_payload = {
+            "packages": f"{checks.TEST_IDENTITY}_1.2.3.0_x64__abc",
+            "manifest_protocols": "yard",
+            "manifest_file_types": ".yardnote",
+            "protocol_contract_exists": True,
+            "protocol_contract_keys": rf"HKCR\Extensions\ContractId\Windows.Protocol\PackageId\{checks.TEST_IDENTITY}_1.2.3.0_x64__abc",
+            "file_contract_exists": False,
+            "file_contract_keys": None,
+            "repo_package_key_exists": False,
+            "repo_package_keys": None,
+            "scheme": {
+                "key_exists": True,
+                "registered_to_package": True,
+                "existing_keys": r"HKCU\Software\Classes\yard",
+                "matched_keys": r"HKCU\Software\Classes\yard",
+                "matched_progids": "AppXsingle1",
+            },
+            "extensions": {
+                ".yardnote": {
+                    "key_exists": False,
+                    "registered_to_package": False,
+                    "existing_keys": None,
+                    "matched_keys": None,
+                    "matched_progids": None,
+                }
+            },
+            "appx_progids_for_package": "AppXsingle1",
+            "appx_progid_keys": r"HKCU\Software\Classes\AppXsingle1",
+            "reprobed_keys": {
+                "key": r"HKCU\Software\Classes\AppXsingle1",
+                "exists": False,
+                "matches": False,
+                "matched_progids": None,
+            },
+        }
+
+        def fake_ps(script, *, extra_env=None, env=None):
+            captured_env.update(extra_env or {})
+            return SimpleNamespace(returncode=0, stdout=json.dumps(ps51_payload), stderr="")
+
+        with patch.object(checks, "run_powershell", side_effect=fake_ps):
+            data = checks.inspect_registrations(
+                expected_keys=(r"HKCU\Software\Classes\AppXsingle1",),
+                expected_progids=("AppXsingle1",),
+            )
+
+        self.assertEqual(
+            json.loads(captured_env["MSIX_TEST_EXPECTED_KEYS"]),
+            [r"HKCU\Software\Classes\AppXsingle1"],
+        )
+        self.assertEqual(
+            json.loads(captured_env["MSIX_TEST_EXPECTED_PROGIDS"]),
+            ["AppXsingle1"],
+        )
+        self.assertEqual(data["packages"], [f"{checks.TEST_IDENTITY}_1.2.3.0_x64__abc"])
+        self.assertEqual(data["manifest_protocols"], ["yard"])
+        self.assertEqual(data["scheme"]["matched_keys"], [r"HKCU\Software\Classes\yard"])
+        self.assertEqual(data["scheme"]["matched_progids"], ["AppXsingle1"])
+        self.assertEqual(len(data["reprobed_keys"]), 1)
+        self.assertEqual(data["reprobed_keys"][0]["matched_progids"], [])
+
+    def test_verify_uninstalled_state_strictly_checks_standard_and_reprobed_install_keys(self):
+        full_name = f"{checks.TEST_IDENTITY}_1.2.3.0_x64__abc"
+        family_name = f"{checks.TEST_IDENTITY}_abc"
+        progid = "AppXproto123"
+        progid_key = rf"HKCU\Software\Classes\{progid}"
+        pkg_repo_key = (
+            r"HKCR\Local Settings\Software\Microsoft\Windows\CurrentVersion\AppModel"
+            rf"\PackageRepository\Extensions\windows.protocol\yard\{progid}"
+        )
+        shared_scheme_key = r"HKCU\Software\Classes\yard"
+        shared_file_exts_key = r"HKCU\Software\Microsoft\Windows\CurrentVersion\Explorer\FileExts\.yardnote"
 
         uninstalled = {
             "packages": [],
             "protocol_contract_exists": False,
+            "protocol_contract_keys": [],
             "file_contract_exists": False,
+            "file_contract_keys": [],
             "repo_package_key_exists": False,
-            "scheme": {"key_exists": False, "registered_to_package": False, "matched_progids": []},
+            "repo_package_keys": [],
+            "scheme": {"key_exists": False, "registered_to_package": False, "matched_keys": [], "matched_progids": []},
             "extensions": {
-                ".yardnote": {"key_exists": False, "registered_to_package": False, "matched_progids": []},
-                ".ynote": {"key_exists": False, "registered_to_package": False, "matched_progids": []},
+                ".yardnote": {"key_exists": False, "registered_to_package": False, "matched_keys": [], "matched_progids": []},
+                ".ynote": {"key_exists": False, "registered_to_package": False, "matched_keys": [], "matched_progids": []},
             },
             "appx_progids_for_package": [],
+            "appx_progid_keys": [],
+            "reprobed_keys": [
+                {"key": progid_key, "exists": False, "matches": False, "matched_progids": []},
+                {"key": pkg_repo_key, "exists": False, "matches": False, "matched_progids": []},
+                # Empty Explorer container key with zero references to the removed package is allowed.
+                {"key": shared_file_exts_key, "exists": True, "matches": False, "matched_progids": []},
+            ],
         }
-        checks.verify_uninstalled_state(uninstalled)
+        summary = checks.verify_uninstalled_state(
+            uninstalled,
+            package_full_name=full_name,
+            package_family_name=family_name,
+            expected_progids=(progid,),
+        )
+        self.assertIn("re-probed 3 install-observed key(s), all clean", summary)
 
         for label, bad in (
-            ("still-installed", {**uninstalled, "packages": ["pkg"]}),
+            ("still-installed", {**uninstalled, "packages": [full_name]}),
             ("protocol-contract", {**uninstalled, "protocol_contract_exists": True}),
             ("file-contract", {**uninstalled, "file_contract_exists": True}),
             ("repo-key", {**uninstalled, "repo_package_key_exists": True}),
-            ("hkcr-scheme", {**uninstalled, "scheme": {"key_exists": True, "registered_to_package": True, "matched_progids": ["AppX1"]}}),
             (
-                "hkcr-ext",
+                "scheme-registered",
+                {
+                    **uninstalled,
+                    "scheme": {
+                        "key_exists": True,
+                        "registered_to_package": True,
+                        "matched_keys": [shared_scheme_key],
+                        "matched_progids": [progid],
+                    },
+                },
+            ),
+            (
+                "ext-registered",
                 {
                     **uninstalled,
                     "extensions": {
                         **uninstalled["extensions"],
-                        ".yardnote": {"key_exists": True, "registered_to_package": True, "matched_progids": ["AppX2"]},
+                        ".yardnote": {
+                            "key_exists": True,
+                            "registered_to_package": True,
+                            "matched_keys": [r"HKCR\.yardnote"],
+                            "matched_progids": ["AppX2"],
+                        },
                     },
                 },
             ),
             ("stale-progid", {**uninstalled, "appx_progids_for_package": ["AppX999"]}),
+            (
+                "reprobed-progid-key-still-exists",
+                {
+                    **uninstalled,
+                    "reprobed_keys": [
+                        {"key": progid_key, "exists": True, "matches": False, "matched_progids": []},
+                    ],
+                },
+            ),
+            (
+                "reprobed-package-repo-leaf-still-exists",
+                {
+                    **uninstalled,
+                    "reprobed_keys": [
+                        {"key": pkg_repo_key, "exists": True, "matches": False, "matched_progids": []},
+                    ],
+                },
+            ),
+            (
+                "reprobed-shared-key-still-matches",
+                {
+                    **uninstalled,
+                    "reprobed_keys": [
+                        {"key": shared_scheme_key, "exists": True, "matches": True, "matched_progids": []},
+                    ],
+                },
+            ),
+            (
+                "reprobed-dangling-progid-ref",
+                {
+                    **uninstalled,
+                    "reprobed_keys": [
+                        {"key": shared_scheme_key, "exists": True, "matches": False, "matched_progids": [progid]},
+                    ],
+                },
+            ),
         ):
             with self.subTest(label=label):
                 with self.assertRaises(AssertionError):
-                    checks.verify_uninstalled_state(bad)
+                    checks.verify_uninstalled_state(
+                        bad,
+                        package_full_name=full_name,
+                        package_family_name=family_name,
+                        expected_progids=(progid,),
+                    )
+
+    def test_wait_for_uninstalled_registrations_retries_then_fails_strictly(self):
+        progid_key = r"HKCU\Software\Classes\AppXstale1"
+        dirty = {
+            "packages": [],
+            "appx_progids_for_package": ["AppXstale1"],
+            "appx_progid_keys": [progid_key],
+        }
+        clean = {
+            "packages": [],
+            "appx_progids_for_package": [],
+            "appx_progid_keys": [],
+            "reprobed_keys": [{"key": progid_key, "exists": False, "matches": False, "matched_progids": []}],
+        }
+
+        # Cleans up on attempt 2.
+        now = [0.0]
+        calls = [0]
+
+        def probe_cleans_up(*a, **kw):
+            calls[0] += 1
+            return dirty if calls[0] == 1 else clean
+
+        _, outcome_ok = checks.wait_for_uninstalled_registrations(
+            expected_keys=(progid_key,),
+            expected_progids=("AppXstale1",),
+            timeout=2.0,
+            poll_interval=0.5,
+            probe_fn=probe_cleans_up,
+            sleep_fn=lambda dt: now.__setitem__(0, now[0] + dt),
+            clock_fn=lambda: now[0],
+        )
+        self.assertIsInstance(outcome_ok, str)
+        self.assertEqual(calls[0], 2)
+
+        # Still dirty past timeout -> returns AssertionError strictly.
+        now2 = [0.0]
+        _, outcome_fail = checks.wait_for_uninstalled_registrations(
+            expected_keys=(progid_key,),
+            expected_progids=("AppXstale1",),
+            timeout=1.0,
+            poll_interval=0.5,
+            probe_fn=lambda *a, **kw: dirty,
+            sleep_fn=lambda dt: now2.__setitem__(0, now2[0] + dt),
+            clock_fn=lambda: now2[0],
+        )
+        self.assertIsInstance(outcome_fail, AssertionError)
+        self.assertIn("AppXstale1", str(outcome_fail))
+
+    def test_run_install_run_does_not_fail_or_block_later_cases_on_missing_registry_observation(self):
+        results = self.root / "results-no-reg-heuristic"
+        install_dir = self.root / "WindowsApps/Pkg"
+        (install_dir / "Assets").mkdir(parents=True)
+        (install_dir / "Assets/icon-50.png").write_bytes(make_valid_png(50))
+        (install_dir / "Assets/icon-150.png").write_bytes(make_valid_png(150))
+        (install_dir / "Assets/icon-44.png").write_bytes(make_valid_png(44))
+        (install_dir / "AppxManifest.xml").write_text(
+            f"""<?xml version="1.0" encoding="utf-8"?>
+<Package xmlns="{checks.NS_FOUNDATION}" xmlns:uap="{checks.NS_UAP}" xmlns:uap3="{checks.NS_UAP3}" xmlns:uap10="{checks.NS_UAP10}" xmlns:rescap="{checks.NS_RESCAP}">
+  <Identity Name="{checks.TEST_IDENTITY}" Publisher="{checks.TEST_PUBLISHER}" Version="{checks.TEST_VERSION}" ProcessorArchitecture="x64"/>
+  <Properties><DisplayName>yard</DisplayName><PublisherDisplayName>{checks.TEST_PUBLISHER_DISPLAY}</PublisherDisplayName><Logo>Assets\\icon-50.png</Logo></Properties>
+  <Resources><Resource Language="en-us"/></Resources>
+  <Dependencies><TargetDeviceFamily Name="Windows.Desktop" MinVersion="10.0.19041.0" MaxVersionTested="10.0.19041.0"/></Dependencies>
+  <Applications>
+    <Application Id="App" Executable="yard.exe" EntryPoint="Windows.FullTrustApplication" uap10:RuntimeBehavior="packagedClassicApp" uap10:TrustLevel="mediumIL">
+      <uap:VisualElements DisplayName="yard" Description="yard" BackgroundColor="transparent" Square150x150Logo="Assets\\icon-150.png" Square44x44Logo="Assets\\icon-44.png"/>
+      <Extensions>
+        <uap:Extension Category="windows.protocol"><uap3:Protocol Name="yard" Parameters="&quot;%1&quot;"/></uap:Extension>
+        <uap:Extension Category="windows.fileTypeAssociation"><uap3:FileTypeAssociation Name="file0" Parameters="&quot;%1&quot;"><uap:DisplayName>Yard Preview Note</uap:DisplayName><uap:SupportedFileTypes><uap:FileType>.yardnote</uap:FileType><uap:FileType>.ynote</uap:FileType></uap:SupportedFileTypes></uap3:FileTypeAssociation></uap:Extension>
+      </Extensions>
+    </Application>
+  </Applications>
+  <Capabilities><rescap:Capability Name="runFullTrust"/></Capabilities>
+</Package>""",
+            encoding="utf-8",
+        )
+        signed_msix = self.root / "signed.msix"
+        cer_path = self.root / "cert.cer"
+        signed_msix.write_bytes(b"msix")
+        cer_path.write_bytes(b"cer")
+        thumb = "AABBCCDDEEFF00112233445566778899AABBCCDD"
+        pfn = f"{checks.TEST_IDENTITY}_abc123"
+        full_name = f"{checks.TEST_IDENTITY}_{checks.TEST_VERSION}_x64__abc123"
+        local_cache = self.root / "LocalAppData" / "Packages" / pfn / "LocalCache"
+        logs_dir = local_cache / "Local" / "yard" / "logs"
+        logs_dir.mkdir(parents=True)
+        (local_cache / "Roaming" / "yard").mkdir(parents=True)
+        (local_cache / "Roaming" / "yard" / "settings.schema.json").write_text("{}\n", encoding="utf-8")
+
+        def fake_launch(_pfn):
+            (logs_dir / "lifecycle.jsonl").write_text(
+                jsonl(self.make_packaged_startup_records()), encoding="utf-8"
+            )
+            (logs_dir / "yard.log").write_text(
+                "2026-12-14T00:00:00Z INFO  [yard_log::diagnostic_log] yard 0.1.0 starting\n",
+                encoding="utf-8",
+            )
+
+        manifest_only_reg = {
+            "packages": [full_name],
+            "manifest_protocols": ["yard"],
+            "manifest_file_types": [".yardnote", ".ynote"],
+            "scheme": {"key_exists": False, "registered_to_package": False, "matched_keys": [], "matched_progids": []},
+            "extensions": {
+                ".yardnote": {"key_exists": False, "registered_to_package": False, "matched_keys": [], "matched_progids": []},
+                ".ynote": {"key_exists": False, "registered_to_package": False, "matched_keys": [], "matched_progids": []},
+            },
+        }
+        fake_feed = SimpleNamespace(port=12345, url="https://127.0.0.1:12345/feed/latest.json", snapshot=lambda: [])
+        env_state = {"env_modified": False, "saved_lifecycle": None, "saved_home": None}
+
+        with (
+            patch.object(checks, "trust_public_cert"),
+            patch.object(checks, "remove_appx_packages"),
+            patch.object(checks, "add_appx_package"),
+            patch.object(
+                checks,
+                "get_appx_packages",
+                return_value=[{
+                    "Name": checks.TEST_IDENTITY,
+                    "Version": checks.TEST_VERSION,
+                    "Architecture": "X64",
+                    "Publisher": checks.TEST_PUBLISHER,
+                    "PackageFullName": full_name,
+                    "PackageFamilyName": pfn,
+                    "InstallLocation": str(install_dir),
+                    "Status": "Ok",
+                }],
+            ),
+            patch.object(
+                checks,
+                "wait_for_installed_registrations",
+                return_value=(
+                    manifest_only_reg,
+                    checks.summarize_installed_registrations(manifest_only_reg),
+                ),
+            ),
+            patch.object(checks, "get_user_env", return_value=None),
+            patch.object(checks, "set_user_env"),
+            patch.object(checks, "package_local_cache_dir", return_value=local_cache),
+            patch.object(checks, "launch_packaged_app", side_effect=fake_launch),
+            patch.object(
+                checks,
+                "wait_for_packaged_window",
+                return_value={
+                    "pid": 4242, "class_name": "Zed::Window", "title": "yard",
+                    "uia_name": "yard", "uia_width": 800, "uia_height": 600,
+                },
+            ),
+            patch.object(checks, "close_packaged_processes", return_value=[{"pid": 4242, "forced": False, "exited": True}]),
+            patch.object(checks, "wait_for_no_packaged_processes"),
+            patch.object(checks, "UPDATE_CHECK_OBSERVE_SECONDS", 0.0),
+            patch.object(checks.time, "sleep"),
+        ):
+            installed = checks.run_install_run_case(
+                results,
+                sideload_artifact={"signed_msix": signed_msix, "cer_path": cer_path, "thumbprint": thumb},
+                feed_server=fake_feed,
+                env_state=env_state,
+            )
+
+        self.assertIsNotNone(installed)
+        self.assertEqual(installed["install_run_status"], "PASS")
+        result_txt = (results / "msix-install-run/result.txt").read_text(encoding="utf-8")
+        self.assertTrue(result_txt.startswith("PASS\n"))
+        self.assertTrue((results / "msix-install-run/registrations-after-install.json").is_file())
+        checks_txt = (results / "msix-install-run/checks.txt").read_text(encoding="utf-8")
+        self.assertIn("msix-open-url-and-file", checks_txt)
+
+    def test_post_install_failure_does_not_hide_later_cases_while_install_failure_does(self):
+        signed_msix = self.root / "signed2.msix"
+        cer_path = self.root / "cert2.cer"
+        signed_msix.write_bytes(b"msix")
+        cer_path.write_bytes(b"cer")
+        thumb = "11223344556677889900AABBCCDDEEFF00112233"
+        fake_feed = SimpleNamespace(port=12345, url="https://127.0.0.1:12345/feed/latest.json", snapshot=lambda: [])
+
+        # Case A: Add-AppxPackage fails -> returns None -> later cases say install did not install one.
+        res_a = self.root / "results-install-fail"
+        env_a = {"env_modified": False, "saved_lifecycle": None, "saved_home": None}
+        with (
+            patch.object(checks, "trust_public_cert"),
+            patch.object(checks, "remove_appx_packages"),
+            patch.object(checks, "add_appx_package", side_effect=RuntimeError("Add-AppxPackage failed")),
+        ):
+            installed_a = checks.run_install_run_case(
+                res_a,
+                sideload_artifact={"signed_msix": signed_msix, "cer_path": cer_path, "thumbprint": thumb},
+                feed_server=fake_feed,
+                env_state=env_a,
+            )
+        self.assertIsNone(installed_a)
+        checks.run_open_url_and_file_case(
+            res_a,
+            shared_tmp=self.root,
+            installed_info=installed_a,
+            feed_server=fake_feed,
+            thumbprint=thumb,
+            env_state=env_a,
+        )
+        checks.run_uninstall_case(res_a, installed_info=installed_a, thumbprint=thumb, env_state=env_a)
+        self.assertIn("did not install one", (res_a / "msix-open-url-and-file/result.txt").read_text(encoding="utf-8"))
+        self.assertIn("did not install one", (res_a / "msix-uninstall/result.txt").read_text(encoding="utf-8"))
+
+        # Case B: Install succeeds, registry observes exact keys, then launch fails ->
+        # msix-install-run is FAIL, but installed_info with observed keys is still returned so
+        # msix-uninstall still runs and re-probes those exact keys.
+        res_b = self.root / "results-post-install-fail"
+        install_dir = self.root / "WindowsApps/PkgB"
+        install_dir.mkdir(parents=True)
+        full_name = f"{checks.TEST_IDENTITY}_{checks.TEST_VERSION}_x64__xyz789"
+        pfn = f"{checks.TEST_IDENTITY}_xyz789"
+        observed_key = r"HKCU\Software\Classes\AppXobs999"
+        obs_reg = {
+            "packages": [full_name],
+            "manifest_protocols": ["yard"],
+            "manifest_file_types": [".yardnote", ".ynote"],
+            "scheme": {"key_exists": True, "registered_to_package": True, "matched_keys": [observed_key], "matched_progids": ["AppXobs999"]},
+            "extensions": {
+                ".yardnote": {"key_exists": True, "registered_to_package": True, "matched_keys": [observed_key], "matched_progids": ["AppXobs999"]},
+                ".ynote": {"key_exists": True, "registered_to_package": True, "matched_keys": [observed_key], "matched_progids": ["AppXobs999"]},
+            },
+            "appx_progids_for_package": ["AppXobs999"],
+            "appx_progid_keys": [observed_key],
+        }
+        env_b = {"env_modified": False, "saved_lifecycle": None, "saved_home": None}
+        with (
+            patch.object(checks, "trust_public_cert"),
+            patch.object(checks, "remove_appx_packages"),
+            patch.object(checks, "add_appx_package"),
+            patch.object(
+                checks,
+                "get_appx_packages",
+                return_value=[{
+                    "Name": checks.TEST_IDENTITY,
+                    "Version": checks.TEST_VERSION,
+                    "Architecture": "X64",
+                    "Publisher": checks.TEST_PUBLISHER,
+                    "PackageFullName": full_name,
+                    "PackageFamilyName": pfn,
+                    "InstallLocation": str(install_dir),
+                    "Status": "Ok",
+                }],
+            ),
+            patch.object(checks, "verify_manifest", return_value="<Package/>"),
+            patch.object(
+                checks,
+                "wait_for_installed_registrations",
+                return_value=(obs_reg, checks.summarize_installed_registrations(obs_reg)),
+            ),
+            patch.object(checks, "get_user_env", return_value=None),
+            patch.object(checks, "set_user_env"),
+            patch.object(checks, "package_local_cache_dir", return_value=self.root / "cache-b"),
+            patch.object(checks, "launch_packaged_app", side_effect=RuntimeError("launch failed")),
+            patch.object(checks, "close_packaged_processes"),
+            patch.object(checks.time, "sleep"),
+        ):
+            installed_b = checks.run_install_run_case(
+                res_b,
+                sideload_artifact={"signed_msix": signed_msix, "cer_path": cer_path, "thumbprint": thumb},
+                feed_server=fake_feed,
+                env_state=env_b,
+            )
+
+        self.assertIsNotNone(installed_b)
+        self.assertEqual(installed_b["install_run_status"], "FAIL")
+        self.assertEqual(installed_b["observed_registration_keys"], [observed_key])
+        self.assertEqual(installed_b["observed_progids"], ["AppXobs999"])
+        self.assertTrue((res_b / "msix-install-run/result.txt").read_text(encoding="utf-8").startswith("FAIL\n"))
+
+        reprobed_calls = []
+
+        def fake_uninstall_probe(*args, **kwargs):
+            reprobed_calls.append(kwargs)
+            return {
+                "packages": [],
+                "reprobed_keys": [{"key": observed_key, "exists": False, "matches": False, "matched_progids": []}],
+            }
+
+        with (
+            patch.object(checks, "close_packaged_processes"),
+            patch.object(checks, "wait_for_no_packaged_processes"),
+            patch.object(checks, "remove_appx_packages"),
+            patch.object(checks, "inspect_registrations", side_effect=fake_uninstall_probe),
+            patch.object(checks, "remove_cert_from_all_stores"),
+            patch.object(checks, "set_user_env"),
+        ):
+            checks.run_uninstall_case(res_b, installed_info=installed_b, thumbprint=thumb, env_state=env_b)
+
+        self.assertTrue((res_b / "msix-uninstall/result.txt").read_text(encoding="utf-8").startswith("PASS\n"))
+        self.assertTrue((res_b / "msix-uninstall/registrations-after-uninstall.json").is_file())
+        self.assertEqual(reprobed_calls[0]["expected_keys"], (observed_key,))
+        self.assertEqual(reprobed_calls[0]["expected_progids"], ("AppXobs999",))
 
     def test_find_real_packaged_window_filters_process_bounds_and_visibility(self):
         probe = {

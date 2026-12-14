@@ -81,8 +81,9 @@ def rows(report, feature, os_name):
             row["detail"] = (
                 "Removed the package with `Remove-AppxPackage`, verified `Get-AppxPackage` no "
                 "longer lists it, verified `yard:` and `.yardnote`/`.ynote` hold no remaining "
-                "registration (`HKCR`, AppModel contracts, and `AppX*` ProgIDs), and removed the "
-                "throwaway certificate from `CurrentUser\\My`, `LocalMachine\\TrustedPeople`, and "
+                "registration (`HKCU`/`HKCR`, AppModel `PackageRepository`/contracts, `AppX*` "
+                "ProgIDs, and every key observed on install), and removed the throwaway "
+                "certificate from `CurrentUser\\My`, `LocalMachine\\TrustedPeople`, and "
                 "`LocalMachine\\Root`."
             )
     return cases

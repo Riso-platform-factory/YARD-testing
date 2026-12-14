@@ -86,6 +86,8 @@ UPDATE_CHECK_OBSERVE_SECONDS = 7.0
 WINDOW_WAIT_TIMEOUT_SECONDS = 30.0
 TRACE_WAIT_TIMEOUT_SECONDS = 25.0
 PROCESS_EXIT_TIMEOUT_SECONDS = 15.0
+REGISTRATION_WAIT_TIMEOUT_SECONDS = 10.0
+UNINSTALL_WAIT_TIMEOUT_SECONDS = 10.0
 PREVIEW_COMMENT = "windows-msix-preview-comment-64219"
 ZERO_MAJOR_COMMENT = "windows-msix-zero-major-comment-75310"
 
@@ -2566,101 +2568,321 @@ $scheme = $env:MSIX_TEST_SCHEME
 $exts = @($env:MSIX_TEST_EXTENSIONS -split ',' | Where-Object { $_ })
 $fullName = [string]$env:MSIX_TEST_PACKAGE_FULL
 $familyName = [string]$env:MSIX_TEST_PACKAGE_FAMILY
-$tokens = @($fullName, $familyName, $identity | Where-Object { $_ })
+$expectedKeys = @()
+if ($env:MSIX_TEST_EXPECTED_KEYS) {
+    $parsedKeys = ConvertFrom-Json -InputObject $env:MSIX_TEST_EXPECTED_KEYS
+    $expectedKeys = @($parsedKeys | Where-Object { $_ } | ForEach-Object { [string]$_ })
+}
+$expectedProgids = @()
+if ($env:MSIX_TEST_EXPECTED_PROGIDS) {
+    $parsedProgids = ConvertFrom-Json -InputObject $env:MSIX_TEST_EXPECTED_PROGIDS
+    $expectedProgids = @($parsedProgids | Where-Object { $_ } | ForEach-Object { [string]$_ })
+}
+$expectedProgidSet = [System.Collections.Generic.HashSet[string]]::new([StringComparer]::OrdinalIgnoreCase)
+foreach ($ep in $expectedProgids) { [void]$expectedProgidSet.Add($ep) }
+
+$tokens = @($fullName, $familyName, $identity | Where-Object { $_ }) + $expectedProgids
 $psMeta = @('PSPath', 'PSParentPath', 'PSChildName', 'PSDrive', 'PSProvider')
+
+function Format-RegPath([string]$Path) {
+    $p = $Path -replace '^Microsoft\.PowerShell\.Core\\Registry::', ''
+    $p = $p -replace '^Registry::', ''
+    $p = $p -replace '^HKEY_CURRENT_USER\\', 'HKCU\'
+    $p = $p -replace '^HKCU:\\', 'HKCU\'
+    $p = $p -replace '^HKEY_CLASSES_ROOT\\', 'HKCR\'
+    $p = $p -replace '^HKCR:\\', 'HKCR\'
+    $p = $p -replace '^HKEY_LOCAL_MACHINE\\', 'HKLM\'
+    $p = $p -replace '^HKLM:\\', 'HKLM\'
+    return $p
+}
+
+function To-PsRegPath([string]$DisplayPath) {
+    if ($DisplayPath -match '^HKCU\\(.*)$') { return 'Registry::HKEY_CURRENT_USER\' + $Matches[1] }
+    if ($DisplayPath -match '^HKCR\\(.*)$') { return 'Registry::HKEY_CLASSES_ROOT\' + $Matches[1] }
+    if ($DisplayPath -match '^HKLM\\(.*)$') { return 'Registry::HKEY_LOCAL_MACHINE\' + $Matches[1] }
+    return $DisplayPath
+}
 
 function Inspect-RegistryKey([string]$RootPath, [string[]]$MatchTokens) {
     $result = [pscustomobject]@{
         exists = $false
         matches = $false
+        matched_keys = @()
         appx_progids = @()
+        progid_sources = @{}
     }
-    if (-not (Test-Path -LiteralPath $RootPath)) { return $result }
+    if (-not (Test-Path -LiteralPath $RootPath -ErrorAction SilentlyContinue)) { return $result }
     $result.exists = $true
     $progids = [System.Collections.Generic.HashSet[string]]::new([StringComparer]::OrdinalIgnoreCase)
+    $matchedSet = [System.Collections.Generic.HashSet[string]]::new([StringComparer]::OrdinalIgnoreCase)
+    $progidSources = @{}
     $paths = @($RootPath)
     $subkeys = @(Get-ChildItem -LiteralPath $RootPath -Recurse -ErrorAction SilentlyContinue)
-    foreach ($sub in $subkeys) { $paths += $sub.PSPath }
+    foreach ($sub in $subkeys) {
+        if ($null -ne $sub -and $sub.PSPath) { $paths += $sub.PSPath }
+    }
     foreach ($k in $paths) {
+        $displayKey = Format-RegPath $k
+        $leafName = ($displayKey -split '\\')[-1]
+        if ($leafName -match '^AppX[0-9a-zA-Z]+$') {
+            [void]$progids.Add($leafName)
+            if (-not $progidSources.ContainsKey($leafName)) {
+                $progidSources[$leafName] = [System.Collections.Generic.HashSet[string]]::new([StringComparer]::OrdinalIgnoreCase)
+            }
+            [void]$progidSources[$leafName].Add($displayKey)
+        }
         foreach ($tok in $MatchTokens) {
-            if ($k.IndexOf($tok, [StringComparison]::OrdinalIgnoreCase) -ge 0) {
+            if ($tok -and $displayKey.IndexOf($tok, [StringComparison]::OrdinalIgnoreCase) -ge 0) {
                 $result.matches = $true
+                [void]$matchedSet.Add($displayKey)
             }
         }
         $props = Get-ItemProperty -LiteralPath $k -ErrorAction SilentlyContinue
         if ($null -eq $props) { continue }
         foreach ($prop in $props.PSObject.Properties) {
             if ($psMeta -contains $prop.Name) { continue }
-            $candidates = @([string]$prop.Name, [string]$prop.Value)
+            $candidates = @([string]$prop.Name)
+            if ($prop.Value -is [byte[]]) {
+                # Skip binary blobs when scanning for string tokens or ProgIDs.
+            } elseif ($prop.Value -is [System.Array]) {
+                foreach ($item in $prop.Value) { $candidates += [string]$item }
+            } else {
+                $candidates += [string]$prop.Value
+            }
             foreach ($text in $candidates) {
                 if (-not $text) { continue }
                 if ($text -match '^AppX[0-9a-zA-Z]+$') {
                     [void]$progids.Add($text)
+                    if (-not $progidSources.ContainsKey($text)) {
+                        $progidSources[$text] = [System.Collections.Generic.HashSet[string]]::new([StringComparer]::OrdinalIgnoreCase)
+                    }
+                    [void]$progidSources[$text].Add($displayKey)
                 }
                 foreach ($tok in $MatchTokens) {
-                    if ($text.IndexOf($tok, [StringComparison]::OrdinalIgnoreCase) -ge 0) {
+                    if ($tok -and $text.IndexOf($tok, [StringComparison]::OrdinalIgnoreCase) -ge 0) {
                         $result.matches = $true
+                        [void]$matchedSet.Add($displayKey)
                     }
                 }
             }
         }
     }
-    $result.appx_progids = @($progids)
+    $result.matched_keys = @($matchedSet | Where-Object { $_ } | Sort-Object)
+    $result.appx_progids = @($progids | Where-Object { $_ } | Sort-Object)
+    $srcOut = @{}
+    foreach ($pk in $progidSources.Keys) {
+        $srcOut[$pk] = @($progidSources[$pk] | Where-Object { $_ } | Sort-Object)
+    }
+    $result.progid_sources = $srcOut
     return $result
 }
 
-function Inspect-Association([string]$ClassKey, [string[]]$MatchTokens) {
-    $base = Inspect-RegistryKey ('Registry::HKEY_CLASSES_ROOT\' + $ClassKey) $MatchTokens
-    $registered = [bool]$base.matches
-    $matchedProgids = @()
-    foreach ($pidName in $base.appx_progids) {
-        $progInfo = Inspect-RegistryKey ('Registry::HKEY_CLASSES_ROOT\' + $pidName) $MatchTokens
-        if ($progInfo.matches) {
+$progidCache = @{}
+function Resolve-AppXProgid([string]$ProgidName, [string[]]$MatchTokens) {
+    $cacheKey = $ProgidName.ToLowerInvariant()
+    if ($progidCache.ContainsKey($cacheKey)) { return $progidCache[$cacheKey] }
+    $matched = $expectedProgidSet.Contains($ProgidName)
+    $keys = [System.Collections.Generic.HashSet[string]]::new([StringComparer]::OrdinalIgnoreCase)
+    foreach ($displayPath in @('HKCU\Software\Classes\' + $ProgidName, 'HKCR\' + $ProgidName)) {
+        $info = Inspect-RegistryKey (To-PsRegPath $displayPath) $MatchTokens
+        if ($info.matches) {
+            $matched = $true
+            [void]$keys.Add($displayPath)
+        } elseif ($expectedProgidSet.Contains($ProgidName) -and $info.exists) {
+            [void]$keys.Add($displayPath)
+        }
+    }
+    $entry = [pscustomobject]@{
+        matches = [bool]$matched
+        keys = @($keys | Where-Object { $_ } | Sort-Object)
+    }
+    $progidCache[$cacheKey] = $entry
+    return $entry
+}
+
+function Inspect-AssociationLocations([string[]]$CandidatePaths, [string[]]$MatchTokens) {
+    $keyExists = $false
+    $registered = $false
+    $existingSet = [System.Collections.Generic.HashSet[string]]::new([StringComparer]::OrdinalIgnoreCase)
+    $matchedKeySet = [System.Collections.Generic.HashSet[string]]::new([StringComparer]::OrdinalIgnoreCase)
+    $matchedProgidSet = [System.Collections.Generic.HashSet[string]]::new([StringComparer]::OrdinalIgnoreCase)
+    foreach ($displayPath in $CandidatePaths) {
+        $base = Inspect-RegistryKey (To-PsRegPath $displayPath) $MatchTokens
+        if (-not $base.exists) { continue }
+        $keyExists = $true
+        [void]$existingSet.Add($displayPath)
+        if ($base.matches) {
             $registered = $true
-            $matchedProgids += $pidName
+            foreach ($mk in $base.matched_keys) { [void]$matchedKeySet.Add($mk) }
+        }
+        foreach ($pidName in $base.appx_progids) {
+            $progInfo = Resolve-AppXProgid $pidName $MatchTokens
+            if ($progInfo.matches) {
+                $registered = $true
+                [void]$matchedProgidSet.Add($pidName)
+                if ($base.progid_sources.ContainsKey($pidName)) {
+                    foreach ($src in $base.progid_sources[$pidName]) { [void]$matchedKeySet.Add($src) }
+                } else {
+                    [void]$matchedKeySet.Add($displayPath)
+                }
+                foreach ($pk in $progInfo.keys) { [void]$matchedKeySet.Add($pk) }
+            }
         }
     }
     return [pscustomobject]@{
-        key_exists = [bool]$base.exists
-        registered_to_package = $registered
-        matched_progids = $matchedProgids
+        key_exists = [bool]$keyExists
+        registered_to_package = [bool]$registered
+        existing_keys = @($existingSet | Where-Object { $_ } | Sort-Object)
+        matched_keys = @($matchedKeySet | Where-Object { $_ } | Sort-Object)
+        matched_progids = @($matchedProgidSet | Where-Object { $_ } | Sort-Object)
     }
 }
 
-$pkgs = @(Get-AppxPackage -Name $identity | ForEach-Object { [string]$_.PackageFullName })
-$protocolContract = $false
-$fileContract = $false
-$repoPackage = $false
+$pkgObjs = @(Get-AppxPackage -Name $identity)
+$pkgs = @($pkgObjs | ForEach-Object { [string]$_.PackageFullName })
+$manifestProtoSet = [System.Collections.Generic.HashSet[string]]::new([StringComparer]::OrdinalIgnoreCase)
+$manifestFileTypeSet = [System.Collections.Generic.HashSet[string]]::new([StringComparer]::OrdinalIgnoreCase)
+foreach ($pkgObj in $pkgObjs) {
+    try {
+        $m = $pkgObj | Get-AppxPackageManifest
+        if ($null -ne $m) {
+            $protoNodes = $m.SelectNodes("//*[local-name()='Extension' and @Category='windows.protocol']//*[local-name()='Protocol']")
+            if ($null -ne $protoNodes) {
+                foreach ($node in $protoNodes) {
+                    if ($null -eq $node) { continue }
+                    $nameAttr = $node.GetAttribute('Name')
+                    if ($nameAttr) { [void]$manifestProtoSet.Add([string]$nameAttr) }
+                }
+            }
+            $ftNodes = $m.SelectNodes("//*[local-name()='Extension' and @Category='windows.fileTypeAssociation']//*[local-name()='FileType']")
+            if ($null -ne $ftNodes) {
+                foreach ($node in $ftNodes) {
+                    if ($null -eq $node) { continue }
+                    $ftVal = ([string]$node.InnerText).Trim()
+                    if ($ftVal) { [void]$manifestFileTypeSet.Add($ftVal) }
+                }
+            }
+        }
+    } catch {
+        # Manifest query can fail while package is being added or removed.
+    }
+}
+
+$protocolContractKeys = @()
+$fileContractKeys = @()
+$repoPackageKeys = @()
 if ($fullName) {
-    $protocolContract = Test-Path -LiteralPath ('HKCU:\Software\Classes\Extensions\ContractId\Windows.Protocol\PackageId\' + $fullName)
-    $fileContract = Test-Path -LiteralPath ('HKCU:\Software\Classes\Extensions\ContractId\Windows.File\PackageId\' + $fullName)
-    $repoPackage = Test-Path -LiteralPath ('HKCU:\Software\Classes\Local Settings\Software\Microsoft\Windows\CurrentVersion\AppModel\Repository\Packages\' + $fullName)
-}
-$schemeInfo = Inspect-Association $scheme $tokens
-$extMap = @{}
-foreach ($ext in $exts) {
-    $extMap[$ext] = Inspect-Association $ext $tokens
-}
-$staleProgids = @()
-$appxTokens = @($fullName, $familyName | Where-Object { $_ })
-if ($appxTokens.Count -gt 0 -and (Test-Path -LiteralPath 'HKCU:\Software\Classes')) {
-    $appxKeys = @(Get-ChildItem -LiteralPath 'HKCU:\Software\Classes' -ErrorAction SilentlyContinue | Where-Object { $_.PSChildName -like 'AppX*' })
-    foreach ($k in $appxKeys) {
-        $info = Inspect-RegistryKey $k.PSPath $appxTokens
-        if ($info.matches) {
-            $staleProgids += [string]$k.PSChildName
+    foreach ($candidate in @(
+        'HKCU\Software\Classes\Extensions\ContractId\Windows.Protocol\PackageId\' + $fullName,
+        'HKCR\Extensions\ContractId\Windows.Protocol\PackageId\' + $fullName
+    )) {
+        if (Test-Path -LiteralPath (To-PsRegPath $candidate) -ErrorAction SilentlyContinue) {
+            $protocolContractKeys += $candidate
+        }
+    }
+    foreach ($candidate in @(
+        'HKCU\Software\Classes\Extensions\ContractId\Windows.File\PackageId\' + $fullName,
+        'HKCR\Extensions\ContractId\Windows.File\PackageId\' + $fullName
+    )) {
+        if (Test-Path -LiteralPath (To-PsRegPath $candidate) -ErrorAction SilentlyContinue) {
+            $fileContractKeys += $candidate
+        }
+    }
+    foreach ($candidate in @(
+        'HKCU\Software\Classes\Local Settings\Software\Microsoft\Windows\CurrentVersion\AppModel\Repository\Packages\' + $fullName,
+        'HKCU\Software\Classes\Local Settings\Software\Microsoft\Windows\CurrentVersion\AppModel\PackageRepository\Packages\' + $fullName,
+        'HKCR\Local Settings\Software\Microsoft\Windows\CurrentVersion\AppModel\PackageRepository\Packages\' + $fullName
+    )) {
+        if (Test-Path -LiteralPath (To-PsRegPath $candidate) -ErrorAction SilentlyContinue) {
+            $repoPackageKeys += $candidate
         }
     }
 }
+
+$schemeCandidates = @(
+    'HKCU\Software\Classes\' + $scheme,
+    'HKCR\' + $scheme,
+    'HKCU\Software\Classes\Local Settings\Software\Microsoft\Windows\CurrentVersion\AppModel\PackageRepository\Extensions\windows.protocol\' + $scheme,
+    'HKCR\Local Settings\Software\Microsoft\Windows\CurrentVersion\AppModel\PackageRepository\Extensions\windows.protocol\' + $scheme,
+    'HKCU\Software\Microsoft\Windows\Shell\Associations\UrlAssociations\' + $scheme
+)
+$schemeInfo = Inspect-AssociationLocations $schemeCandidates $tokens
+
+$extMap = @{}
+foreach ($ext in $exts) {
+    $extCandidates = @(
+        'HKCU\Software\Classes\' + $ext,
+        'HKCR\' + $ext,
+        'HKCU\Software\Classes\Local Settings\Software\Microsoft\Windows\CurrentVersion\AppModel\PackageRepository\Extensions\windows.fileTypeAssociation\' + $ext,
+        'HKCR\Local Settings\Software\Microsoft\Windows\CurrentVersion\AppModel\PackageRepository\Extensions\windows.fileTypeAssociation\' + $ext,
+        'HKCU\Software\Microsoft\Windows\CurrentVersion\Explorer\FileExts\' + $ext
+    )
+    $extMap[$ext] = Inspect-AssociationLocations $extCandidates $tokens
+}
+
+$staleProgidSet = [System.Collections.Generic.HashSet[string]]::new([StringComparer]::OrdinalIgnoreCase)
+$staleProgidKeySet = [System.Collections.Generic.HashSet[string]]::new([StringComparer]::OrdinalIgnoreCase)
+$appxTokens = @($fullName, $familyName | Where-Object { $_ }) + $expectedProgids
+if ($appxTokens.Count -gt 0 -and (Test-Path -LiteralPath 'HKCU:\Software\Classes' -ErrorAction SilentlyContinue)) {
+    $appxKeys = @(Get-ChildItem -LiteralPath 'HKCU:\Software\Classes' -ErrorAction SilentlyContinue | Where-Object { $_.PSChildName -like 'AppX*' })
+    foreach ($k in $appxKeys) {
+        $pidName = [string]$k.PSChildName
+        $displayKey = 'HKCU\Software\Classes\' + $pidName
+        if ($expectedProgidSet.Contains($pidName)) {
+            [void]$staleProgidSet.Add($pidName)
+            [void]$staleProgidKeySet.Add($displayKey)
+            continue
+        }
+        $info = Inspect-RegistryKey $k.PSPath $appxTokens
+        if ($info.matches) {
+            [void]$staleProgidSet.Add($pidName)
+            [void]$staleProgidKeySet.Add($displayKey)
+        }
+    }
+}
+foreach ($ep in $expectedProgids) {
+    foreach ($displayKey in @('HKCU\Software\Classes\' + $ep, 'HKCR\' + $ep)) {
+        if (Test-Path -LiteralPath (To-PsRegPath $displayKey) -ErrorAction SilentlyContinue) {
+            [void]$staleProgidSet.Add($ep)
+            [void]$staleProgidKeySet.Add($displayKey)
+        }
+    }
+}
+
+$reprobed = @()
+foreach ($ek in $expectedKeys) {
+    $info = Inspect-RegistryKey (To-PsRegPath $ek) $tokens
+    $reprobedProgids = [System.Collections.Generic.HashSet[string]]::new([StringComparer]::OrdinalIgnoreCase)
+    foreach ($pidName in $info.appx_progids) {
+        $progInfo = Resolve-AppXProgid $pidName $tokens
+        if ($progInfo.matches) {
+            [void]$reprobedProgids.Add($pidName)
+        }
+    }
+    $reprobed += [pscustomobject]@{
+        key = $ek
+        exists = [bool]$info.exists
+        matches = [bool]$info.matches
+        matched_progids = @($reprobedProgids | Where-Object { $_ } | Sort-Object)
+    }
+}
+
 ConvertTo-Json -InputObject ([pscustomobject]@{
     packages = $pkgs
-    protocol_contract_exists = [bool]$protocolContract
-    file_contract_exists = [bool]$fileContract
-    repo_package_key_exists = [bool]$repoPackage
+    manifest_protocols = @($manifestProtoSet | Where-Object { $_ } | Sort-Object)
+    manifest_file_types = @($manifestFileTypeSet | Where-Object { $_ } | Sort-Object)
+    protocol_contract_exists = ($protocolContractKeys.Count -gt 0)
+    protocol_contract_keys = @($protocolContractKeys | Sort-Object)
+    file_contract_exists = ($fileContractKeys.Count -gt 0)
+    file_contract_keys = @($fileContractKeys | Sort-Object)
+    repo_package_key_exists = ($repoPackageKeys.Count -gt 0)
+    repo_package_keys = @($repoPackageKeys | Sort-Object)
     scheme = $schemeInfo
     extensions = $extMap
-    appx_progids_for_package = $staleProgids
-}) -Compress -Depth 6
+    appx_progids_for_package = @($staleProgidSet | Where-Object { $_ } | Sort-Object)
+    appx_progid_keys = @($staleProgidKeySet | Where-Object { $_ } | Sort-Object)
+    reprobed_keys = $reprobed
+}) -Compress -Depth 8
 """
 
 
@@ -2780,6 +3002,68 @@ def close_packaged_processes(install_location):
     return _as_list(_parse_json_output(proc.stdout, "close_packaged_processes"))
 
 
+def _normalize_association_entry(entry):
+    if not isinstance(entry, dict):
+        return {
+            "key_exists": False,
+            "registered_to_package": False,
+            "existing_keys": [],
+            "matched_keys": [],
+            "matched_progids": [],
+        }
+    return {
+        "key_exists": bool(entry.get("key_exists")),
+        "registered_to_package": bool(entry.get("registered_to_package")),
+        "existing_keys": [str(k) for k in _as_list(entry.get("existing_keys")) if k],
+        "matched_keys": [str(k) for k in _as_list(entry.get("matched_keys")) if k],
+        "matched_progids": [str(p) for p in _as_list(entry.get("matched_progids")) if p],
+    }
+
+
+def _normalize_registration_data(data):
+    data = dict(data or {})
+    for field in (
+        "packages",
+        "manifest_protocols",
+        "manifest_file_types",
+        "protocol_contract_keys",
+        "file_contract_keys",
+        "repo_package_keys",
+        "appx_progids_for_package",
+        "appx_progid_keys",
+    ):
+        data[field] = [str(v) for v in _as_list(data.get(field)) if v]
+    data["protocol_contract_exists"] = bool(
+        data.get("protocol_contract_exists") or data["protocol_contract_keys"]
+    )
+    data["file_contract_exists"] = bool(
+        data.get("file_contract_exists") or data["file_contract_keys"]
+    )
+    data["repo_package_key_exists"] = bool(
+        data.get("repo_package_key_exists") or data["repo_package_keys"]
+    )
+    data["scheme"] = _normalize_association_entry(data.get("scheme"))
+    raw_exts = data.get("extensions")
+    if isinstance(raw_exts, dict):
+        data["extensions"] = {
+            str(ext): _normalize_association_entry(info) for ext, info in raw_exts.items()
+        }
+    else:
+        data["extensions"] = {}
+    reprobed = []
+    for entry in _as_list(data.get("reprobed_keys")):
+        if not isinstance(entry, dict):
+            continue
+        reprobed.append({
+            "key": str(entry.get("key", "")),
+            "exists": bool(entry.get("exists")),
+            "matches": bool(entry.get("matches")),
+            "matched_progids": [str(p) for p in _as_list(entry.get("matched_progids")) if p],
+        })
+    data["reprobed_keys"] = reprobed
+    return data
+
+
 def inspect_registrations(
     identity_name=TEST_IDENTITY,
     *,
@@ -2787,24 +3071,23 @@ def inspect_registrations(
     extensions=tuple(f".{ext}" for ext in TEST_FILE_TYPE_EXTS),
     package_full_name="",
     package_family_name="",
+    expected_keys=(),
+    expected_progids=(),
 ):
-    proc = run_powershell(
-        INSPECT_REGISTRATIONS_SCRIPT,
-        extra_env={
-            "MSIX_TEST_IDENTITY": identity_name,
-            "MSIX_TEST_SCHEME": scheme,
-            "MSIX_TEST_EXTENSIONS": ",".join(extensions),
-            "MSIX_TEST_PACKAGE_FULL": package_full_name or "",
-            "MSIX_TEST_PACKAGE_FAMILY": package_family_name or "",
-        },
-    )
+    extra_env = {
+        "MSIX_TEST_IDENTITY": identity_name,
+        "MSIX_TEST_SCHEME": scheme,
+        "MSIX_TEST_EXTENSIONS": ",".join(extensions),
+        "MSIX_TEST_PACKAGE_FULL": package_full_name or "",
+        "MSIX_TEST_PACKAGE_FAMILY": package_family_name or "",
+        "MSIX_TEST_EXPECTED_KEYS": json.dumps(list(expected_keys)),
+        "MSIX_TEST_EXPECTED_PROGIDS": json.dumps(list(expected_progids)),
+    }
+    proc = run_powershell(INSPECT_REGISTRATIONS_SCRIPT, extra_env=extra_env)
     if proc.returncode != 0:
         detail = (proc.stderr or proc.stdout or "").strip()[-400:]
         raise RuntimeError(f"Registration inspection failed (exit {proc.returncode}): {detail}")
-    data = _parse_json_output(proc.stdout, "inspect_registrations")
-    data["packages"] = _as_list(data.get("packages"))
-    data["appx_progids_for_package"] = _as_list(data.get("appx_progids_for_package"))
-    return data
+    return _normalize_registration_data(_parse_json_output(proc.stdout, "inspect_registrations"))
 
 
 def verify_installed_package(
@@ -3184,43 +3467,164 @@ def verify_open_url_and_file_traces(
     )
 
 
-def verify_installed_registrations(
+def collect_observed_registration_keys(reg_info):
+    reg = _normalize_registration_data(reg_info)
+    keys = set()
+    keys.update(reg["protocol_contract_keys"])
+    keys.update(reg["file_contract_keys"])
+    keys.update(reg["repo_package_keys"])
+    keys.update(reg["scheme"]["matched_keys"])
+    for ext_info in reg["extensions"].values():
+        keys.update(ext_info["matched_keys"])
+    keys.update(reg["appx_progid_keys"])
+    return sorted(k for k in keys if k)
+
+
+def collect_observed_progids(reg_info):
+    reg = _normalize_registration_data(reg_info)
+    progids = set(reg["appx_progids_for_package"])
+    progids.update(reg["scheme"]["matched_progids"])
+    for ext_info in reg["extensions"].values():
+        progids.update(ext_info["matched_progids"])
+    return sorted(p for p in progids if p)
+
+
+def summarize_installed_registrations(
     reg_info,
     *,
     expected_identity=TEST_IDENTITY,
     expected_scheme=TEST_URL_SCHEME,
     expected_extensions=tuple(f".{ext}" for ext in TEST_FILE_TYPE_EXTS),
 ):
-    if not reg_info.get("packages"):
-        raise AssertionError(
-            f"Get-AppxPackage did not list {expected_identity!r} during registration check"
-        )
-    scheme_info = reg_info.get("scheme") or {}
-    scheme_ok = bool(
-        scheme_info.get("registered_to_package") or reg_info.get("protocol_contract_exists")
+    """Analyze a registration snapshot after install without failing on registry heuristics."""
+    reg = _normalize_registration_data(reg_info)
+    scheme_info = reg["scheme"]
+    scheme_keys = sorted(set(scheme_info["matched_keys"] + reg["protocol_contract_keys"]))
+    scheme_observed = bool(
+        scheme_keys or scheme_info["registered_to_package"] or reg["protocol_contract_exists"]
     )
-    if not scheme_ok:
-        raise AssertionError(
-            f"URL scheme {expected_scheme!r} was not registered to {expected_identity!r} after Add-AppxPackage"
+
+    ext_keys_map = {}
+    ext_observed_map = {}
+    for ext in expected_extensions:
+        ext_info = reg["extensions"].get(ext) or _normalize_association_entry(None)
+        keys = sorted(set(ext_info["matched_keys"] + reg["file_contract_keys"]))
+        ext_keys_map[ext] = keys
+        ext_observed_map[ext] = bool(
+            keys or ext_info["registered_to_package"] or reg["file_contract_exists"]
         )
-    ext_map = reg_info.get("extensions") or {}
-    missing_exts = [
-        ext
-        for ext in expected_extensions
-        if not (
-            (ext_map.get(ext) or {}).get("registered_to_package")
-            or reg_info.get("file_contract_exists")
+
+    all_registry_observed = bool(scheme_observed and all(ext_observed_map.values()))
+    manifest_protocols = reg["manifest_protocols"]
+    manifest_file_types = reg["manifest_file_types"]
+    manifest_scheme_ok = expected_scheme.lower() in {p.lower() for p in manifest_protocols}
+    manifest_ft_lower = {ft.lower() for ft in manifest_file_types}
+    manifest_extensions_ok = all(ext.lower() in manifest_ft_lower for ext in expected_extensions)
+    observed_keys = collect_observed_registration_keys(reg)
+    observed_progids = collect_observed_progids(reg)
+
+    def _fmt_keys(keys):
+        return ", ".join(keys) if keys else "none"
+
+    ext_summary = "; ".join(f"{ext}=[{_fmt_keys(ext_keys_map[ext])}]" for ext in expected_extensions)
+    if all_registry_observed:
+        summary = (
+            f"Observed registry registrations for {expected_scheme}: [{_fmt_keys(scheme_keys)}] "
+            f"and {ext_summary} "
+            f"(manifest protocols={manifest_protocols!r}, file_types={manifest_file_types!r}, "
+            f"progids={observed_progids!r})."
         )
+    else:
+        summary = (
+            f"Observed post-install registrations for {expected_identity}: "
+            f"scheme {expected_scheme}: [{_fmt_keys(scheme_keys)}], "
+            f"extensions {ext_summary}, "
+            f"manifest protocols={manifest_protocols!r}, file_types={manifest_file_types!r}, "
+            f"progids={observed_progids!r}; continuing because msix-open-url-and-file verifies "
+            "URL and file opens functionally."
+        )
+
+    return {
+        "package_listed": bool(reg["packages"]),
+        "manifest_protocols": manifest_protocols,
+        "manifest_file_types": manifest_file_types,
+        "manifest_scheme_ok": manifest_scheme_ok,
+        "manifest_extensions_ok": manifest_extensions_ok,
+        "scheme_registry_keys": scheme_keys,
+        "extension_registry_keys": ext_keys_map,
+        "scheme_observed": scheme_observed,
+        "extensions_observed": all(ext_observed_map.values()),
+        "all_registry_observed": all_registry_observed,
+        "observed_keys": observed_keys,
+        "observed_progids": observed_progids,
+        "summary": summary,
+    }
+
+
+def wait_for_installed_registrations(
+    identity_name=TEST_IDENTITY,
+    *,
+    scheme=TEST_URL_SCHEME,
+    extensions=tuple(f".{ext}" for ext in TEST_FILE_TYPE_EXTS),
+    package_full_name="",
+    package_family_name="",
+    timeout=REGISTRATION_WAIT_TIMEOUT_SECONDS,
+    poll_interval=0.5,
+    probe_fn=None,
+    sleep_fn=time.sleep,
+    clock_fn=time.monotonic,
+):
+    """Poll post-install registrations with a bounded wait; never fail on a registry heuristic."""
+    probe = inspect_registrations if probe_fn is None else probe_fn
+    started = clock_fn()
+    deadline = started + timeout
+    attempts = 0
+    last_reg = None
+    last_obs = None
+    while True:
+        attempts += 1
+        last_reg = probe(
+            identity_name,
+            scheme=scheme,
+            extensions=extensions,
+            package_full_name=package_full_name,
+            package_family_name=package_family_name,
+        )
+        last_obs = summarize_installed_registrations(
+            last_reg,
+            expected_identity=identity_name,
+            expected_scheme=scheme,
+            expected_extensions=extensions,
+        )
+        if last_obs["all_registry_observed"]:
+            break
+        if clock_fn() >= deadline:
+            break
+        sleep_fn(poll_interval)
+    elapsed = max(0.0, clock_fn() - started)
+    last_obs["attempts"] = attempts
+    last_obs["elapsed_seconds"] = round(elapsed, 2)
+    last_obs["summary"] = (
+        f"{last_obs['summary']} [attempts={attempts}, elapsed={last_obs['elapsed_seconds']:.2f}s]"
+    )
+    return last_reg, last_obs
+
+
+def _is_package_specific_registry_key(
+    key,
+    *,
+    expected_identity=TEST_IDENTITY,
+    package_full_name="",
+    package_family_name="",
+    expected_progids=(),
+):
+    key_lower = str(key).lower()
+    tokens = [
+        tok.lower()
+        for tok in (package_full_name, package_family_name, expected_identity, *expected_progids)
+        if tok
     ]
-    if missing_exts:
-        raise AssertionError(
-            f"File extension(s) {missing_exts!r} were not registered to {expected_identity!r} after Add-AppxPackage"
-        )
-    return (
-        f"Registered protocol {expected_scheme}: and extensions {list(expected_extensions)} "
-        f"(protocol_contract={bool(reg_info.get('protocol_contract_exists'))}, "
-        f"file_contract={bool(reg_info.get('file_contract_exists'))})."
-    )
+    return any(tok in key_lower for tok in tokens)
 
 
 def verify_uninstalled_state(
@@ -3229,45 +3633,130 @@ def verify_uninstalled_state(
     expected_identity=TEST_IDENTITY,
     expected_scheme=TEST_URL_SCHEME,
     expected_extensions=tuple(f".{ext}" for ext in TEST_FILE_TYPE_EXTS),
+    package_full_name="",
+    package_family_name="",
+    expected_progids=(),
 ):
-    if reg_info.get("packages"):
+    reg = _normalize_registration_data(reg_info)
+    if reg["packages"]:
         raise AssertionError(
             f"Get-AppxPackage still lists {expected_identity!r} after Remove-AppxPackage: "
-            f"{reg_info.get('packages')!r}"
+            f"{reg['packages']!r}"
         )
-    if reg_info.get("protocol_contract_exists"):
+    if reg["protocol_contract_exists"] or reg["protocol_contract_keys"]:
         raise AssertionError(
-            f"Windows.Protocol contract key still exists after Remove-AppxPackage"
+            "Windows.Protocol contract key still exists after Remove-AppxPackage: "
+            f"{reg['protocol_contract_keys']!r}"
         )
-    if reg_info.get("file_contract_exists"):
+    if reg["file_contract_exists"] or reg["file_contract_keys"]:
         raise AssertionError(
-            f"Windows.File contract key still exists after Remove-AppxPackage"
+            "Windows.File contract key still exists after Remove-AppxPackage: "
+            f"{reg['file_contract_keys']!r}"
         )
-    if reg_info.get("repo_package_key_exists"):
+    if reg["repo_package_key_exists"] or reg["repo_package_keys"]:
         raise AssertionError(
-            "AppModel Repository\\Packages key still exists after Remove-AppxPackage"
+            "AppModel Repository\\Packages key still exists after Remove-AppxPackage: "
+            f"{reg['repo_package_keys']!r}"
         )
-    scheme_info = reg_info.get("scheme") or {}
-    if scheme_info.get("registered_to_package"):
+    scheme_info = reg["scheme"]
+    if scheme_info["registered_to_package"]:
         raise AssertionError(
-            f"HKCR\\{expected_scheme} still points to removed package (progids={scheme_info.get('matched_progids')!r})"
+            f"URL scheme {expected_scheme!r} still points to removed package "
+            f"(keys={scheme_info['matched_keys']!r}, progids={scheme_info['matched_progids']!r})"
         )
-    ext_map = reg_info.get("extensions") or {}
     for ext in expected_extensions:
-        ext_info = ext_map.get(ext) or {}
-        if ext_info.get("registered_to_package"):
+        ext_info = reg["extensions"].get(ext) or _normalize_association_entry(None)
+        if ext_info["registered_to_package"]:
             raise AssertionError(
-                f"HKCR\\{ext} still points to removed package (progids={ext_info.get('matched_progids')!r})"
+                f"File extension {ext!r} still points to removed package "
+                f"(keys={ext_info['matched_keys']!r}, progids={ext_info['matched_progids']!r})"
             )
-    stale_progids = reg_info.get("appx_progids_for_package") or []
+    stale_progids = reg["appx_progids_for_package"]
     if stale_progids:
         raise AssertionError(
-            f"Stale HKCU\\Software\\Classes\\AppX* ProgID(s) still reference removed package: {stale_progids!r}"
+            "Stale AppX* ProgID(s) still reference removed package: "
+            f"progids={stale_progids!r}, keys={reg['appx_progid_keys']!r}"
         )
-    return (
-        f"Get-AppxPackage returned 0 packages; HKCR\\{expected_scheme}, "
-        f"{list(expected_extensions)}, AppModel contracts, and AppX ProgIDs hold no remaining registration."
+    reprobed = reg["reprobed_keys"]
+    for entry in reprobed:
+        key = entry["key"]
+        exists = entry["exists"]
+        matches = entry["matches"]
+        progids = entry["matched_progids"]
+        if matches or progids:
+            raise AssertionError(
+                f"Previously observed registration key {key!r} still references removed package "
+                f"(matches={matches}, progids={progids!r})"
+            )
+        if exists and _is_package_specific_registry_key(
+            key,
+            expected_identity=expected_identity,
+            package_full_name=package_full_name,
+            package_family_name=package_family_name,
+            expected_progids=expected_progids,
+        ):
+            raise AssertionError(
+                f"Previously observed package registration key {key!r} still exists after Remove-AppxPackage"
+            )
+    reprobed_note = (
+        f"; re-probed {len(reprobed)} install-observed key(s), all clean"
+        if reprobed
+        else ""
     )
+    return (
+        f"Get-AppxPackage returned 0 packages; {expected_scheme}:, "
+        f"{list(expected_extensions)}, AppModel PackageRepository/contracts, and AppX ProgIDs "
+        f"hold no remaining registration{reprobed_note}."
+    )
+
+
+def wait_for_uninstalled_registrations(
+    identity_name=TEST_IDENTITY,
+    *,
+    scheme=TEST_URL_SCHEME,
+    extensions=tuple(f".{ext}" for ext in TEST_FILE_TYPE_EXTS),
+    package_full_name="",
+    package_family_name="",
+    expected_keys=(),
+    expected_progids=(),
+    timeout=UNINSTALL_WAIT_TIMEOUT_SECONDS,
+    poll_interval=0.5,
+    probe_fn=None,
+    sleep_fn=time.sleep,
+    clock_fn=time.monotonic,
+):
+    """Poll after Remove-AppxPackage with a bounded wait, then fail strictly if anything remains."""
+    probe = inspect_registrations if probe_fn is None else probe_fn
+    deadline = clock_fn() + timeout
+    last_reg = None
+    last_error = None
+    while True:
+        last_reg = probe(
+            identity_name,
+            scheme=scheme,
+            extensions=extensions,
+            package_full_name=package_full_name,
+            package_family_name=package_family_name,
+            expected_keys=expected_keys,
+            expected_progids=expected_progids,
+        )
+        try:
+            summary = verify_uninstalled_state(
+                last_reg,
+                expected_identity=identity_name,
+                expected_scheme=scheme,
+                expected_extensions=extensions,
+                package_full_name=package_full_name,
+                package_family_name=package_family_name,
+                expected_progids=expected_progids,
+            )
+            return last_reg, summary
+        except AssertionError as error:
+            last_error = error
+        if clock_fn() >= deadline:
+            break
+        sleep_fn(poll_interval)
+    return last_reg, last_error
 
 
 def find_real_packaged_window(probe_result, *, expected_name="yard", exclude_pids=()):
@@ -3397,6 +3886,21 @@ def _strip_extended_prefix(path):
     return text
 
 
+def _ensure_packaged_user_env(env_state, checks_lines):
+    if env_state is None or env_state.get("env_modified"):
+        return
+    env_state["saved_lifecycle"] = get_user_env("YARD_LIFECYCLE")
+    env_state["saved_home"] = get_user_env("YARD_HOME")
+    env_state["env_modified"] = True
+    set_user_env("YARD_LIFECYCLE", PACKAGED_APP_LIFECYCLE)
+    set_user_env("YARD_HOME", None)
+    time.sleep(1.0)
+    checks_lines.append(
+        f"Set User HKCU\\Environment YARD_LIFECYCLE={PACKAGED_APP_LIFECYCLE!r} and unset User YARD_HOME "
+        "(packaged app writes to redirected LocalAppData under Packages\\<PFN>\\LocalCache)."
+    )
+
+
 def run_install_run_case(
     results,
     *,
@@ -3448,15 +3952,27 @@ def run_install_run_case(
             "URL scheme, file type association, and 50/150/44 px PNG logos)."
         )
 
-        reg_after_install = inspect_registrations(
-            TEST_IDENTITY,
-            scheme=TEST_URL_SCHEME,
-            extensions=tuple(f".{ext}" for ext in TEST_FILE_TYPE_EXTS),
-            package_full_name=installed_info["package_full_name"],
-            package_family_name=pfn,
-        )
-        reg_summary = verify_installed_registrations(reg_after_install)
-        checks_lines.append(reg_summary)
+        try:
+            reg_after_install, reg_obs = wait_for_installed_registrations(
+                TEST_IDENTITY,
+                scheme=TEST_URL_SCHEME,
+                extensions=tuple(f".{ext}" for ext in TEST_FILE_TYPE_EXTS),
+                package_full_name=installed_info["package_full_name"],
+                package_family_name=pfn,
+            )
+            installed_info["observed_registration_keys"] = list(reg_obs["observed_keys"])
+            installed_info["observed_progids"] = list(reg_obs["observed_progids"])
+            extra_files["registrations-after-install.json"] = (
+                json.dumps(reg_after_install, indent=2, sort_keys=True) + "\n"
+            )
+            checks_lines.append(reg_obs["summary"])
+        except Exception as reg_error:
+            installed_info["observed_registration_keys"] = []
+            installed_info["observed_progids"] = []
+            checks_lines.append(
+                "Registry observation error (non-blocking; msix-open-url-and-file verifies "
+                f"URL and file opens functionally): {reg_error}"
+            )
 
         before_install_snapshot = snapshot_directory(install_location)
         checks_lines.append(
@@ -3465,16 +3981,7 @@ def run_install_run_case(
 
         # Set User-level YARD_LIFECYCLE (and ensure User-level YARD_HOME is unset) so Explorer/AppModel
         # activation passes the trace filter to the packaged app while keeping Windows-redirected LocalAppData.
-        env_state["saved_lifecycle"] = get_user_env("YARD_LIFECYCLE")
-        env_state["saved_home"] = get_user_env("YARD_HOME")
-        env_state["env_modified"] = True
-        set_user_env("YARD_LIFECYCLE", PACKAGED_APP_LIFECYCLE)
-        set_user_env("YARD_HOME", None)
-        time.sleep(1.0)
-        checks_lines.append(
-            f"Set User HKCU\\Environment YARD_LIFECYCLE={PACKAGED_APP_LIFECYCLE!r} and unset User YARD_HOME "
-            "(packaged app writes to redirected LocalAppData under Packages\\<PFN>\\LocalCache)."
-        )
+        _ensure_packaged_user_env(env_state, checks_lines)
 
         local_cache = package_local_cache_dir(pfn)
         lifecycle_path = local_cache / "Local" / "yard" / "logs" / "lifecycle.jsonl"
@@ -3585,7 +4092,11 @@ def run_install_run_case(
         extra_files=extra_files,
         redact_values=redact,
     )
-    return installed_info if status == "PASS" else None
+    if installed_info is not None:
+        installed_info.setdefault("observed_registration_keys", [])
+        installed_info.setdefault("observed_progids", [])
+        installed_info["install_run_status"] = status
+    return installed_info
 
 
 def run_open_url_and_file_case(
@@ -3595,6 +4106,7 @@ def run_open_url_and_file_case(
     installed_info,
     feed_server,
     thumbprint,
+    env_state=None,
 ):
     checks_lines = []
     extra_files = {}
@@ -3606,8 +4118,14 @@ def run_open_url_and_file_case(
     try:
         if not installed_info:
             raise AssertionError(
-                "Installed MSIX package unavailable because msix-install-run did not succeed."
+                "Installed MSIX package unavailable because msix-install-run did not install one."
             )
+        if installed_info.get("install_run_status") == "FAIL":
+            checks_lines.append(
+                "Note: msix-install-run reported FAIL after package installation; "
+                "continuing functional URL and file open checks on the installed package."
+            )
+        _ensure_packaged_user_env(env_state, checks_lines)
         install_location = Path(installed_info["install_location"])
         pfn = installed_info["package_family_name"]
         local_cache = package_local_cache_dir(pfn)
@@ -3772,10 +4290,13 @@ def _restore_user_env_state(env_state, checks_lines=None):
 
 def run_uninstall_case(results, *, installed_info, thumbprint, env_state):
     checks_lines = []
+    extra_files = {}
     status = "FAIL"
     detail = ""
     full_name = installed_info["package_full_name"] if installed_info else ""
     family_name = installed_info["package_family_name"] if installed_info else ""
+    expected_keys = tuple(installed_info.get("observed_registration_keys") or ()) if installed_info else ()
+    expected_progids = tuple(installed_info.get("observed_progids") or ()) if installed_info else ()
 
     try:
         if not installed_info:
@@ -3791,14 +4312,22 @@ def run_uninstall_case(results, *, installed_info, thumbprint, env_state):
         remove_appx_packages(TEST_IDENTITY)
         checks_lines.append(f"Remove-AppxPackage removed {TEST_IDENTITY}.")
 
-        reg_after = inspect_registrations(
+        reg_after, uninstall_outcome = wait_for_uninstalled_registrations(
             TEST_IDENTITY,
             scheme=TEST_URL_SCHEME,
             extensions=tuple(f".{ext}" for ext in TEST_FILE_TYPE_EXTS),
             package_full_name=full_name,
             package_family_name=family_name,
+            expected_keys=expected_keys,
+            expected_progids=expected_progids,
         )
-        uninstall_summary = verify_uninstalled_state(reg_after)
+        if reg_after is not None:
+            extra_files["registrations-after-uninstall.json"] = (
+                json.dumps(reg_after, indent=2, sort_keys=True) + "\n"
+            )
+        if isinstance(uninstall_outcome, Exception):
+            raise uninstall_outcome
+        uninstall_summary = uninstall_outcome
         checks_lines.append(uninstall_summary)
 
         remove_cert_from_all_stores(thumbprint)
@@ -3826,6 +4355,7 @@ def run_uninstall_case(results, *, installed_info, thumbprint, env_state):
         status,
         detail,
         checks_lines,
+        extra_files=extra_files,
         redact_values=redact,
     )
 
@@ -3896,6 +4426,7 @@ def main(source, results):
                     installed_info=installed_info,
                     feed_server=feed_server,
                     thumbprint=thumbprint,
+                    env_state=env_state,
                 )
                 run_uninstall_case(
                     results,
