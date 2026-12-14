@@ -56,6 +56,8 @@ FLATPAK_CARGO_HOME = "/run/build/application/cargo"
 FLATPAK_PRODUCT_CONFIG_ENV = "/run/build/application/flatpak-product.toml"
 FLATPAK_VENDOR_ARCHIVE = "vendor.tar"
 FLATPAK_VENDOR_CONFIG = "cargo-config.toml"
+FLATPAK_MAX_ICON_SIZE = 512
+HICOLOR_ICON_RE = re.compile(r"^icons/hicolor/(\d+)x(\d+)/apps/([^/]+)$")
 FLATPAK_BASE_FINISH_ARGS = (
     "--socket=wayland",
     "--socket=fallback-x11",
@@ -425,11 +427,16 @@ def norm_path(value):
     return os.path.normcase(os.path.abspath(text))
 
 
-def png_width(path):
+def png_dimensions(path):
     data = Path(path).read_bytes()
     if len(data) < 24 or data[:8] != b"\x89PNG\r\n\x1a\n" or data[12:16] != b"IHDR":
         raise ValueError(f"{path} is not a valid PNG")
-    return struct.unpack(">I", data[16:20])[0]
+    width, height = struct.unpack(">II", data[16:24])
+    return width, height
+
+
+def png_width(path):
+    return png_dimensions(path)[0]
 
 
 def sha256_file(path):
@@ -1791,6 +1798,8 @@ def verify_flatpak_manifest(
     config,
     icon_path,
     metainfo_path=None,
+    license_path=None,
+    expected_license_bytes=None,
     expect_network=False,
     expect_vendor_sources=True,
     expected_vendor_sha256=None,
@@ -1891,7 +1900,23 @@ def verify_flatpak_manifest(
     if "cargo-sources.json" in sources:
         raise AssertionError("Manifest sources must not include legacy 'cargo-sources.json'")
 
-    git_sources = [s for s in sources if isinstance(s, dict) and s.get("type") == "git"]
+    allowed_source_types = {"git", "dir", "inline", "archive", "file"}
+    for src in sources:
+        if not isinstance(src, dict) or src.get("type") not in allowed_source_types:
+            raise AssertionError(f"Unexpected source entry in Flatpak manifest: {src!r}")
+
+    resolved_license_path = license_path
+    if resolved_license_path is None:
+        cfg_file = Path(config)
+        if cfg_file.is_file():
+            cfg_text = cfg_file.read_text(encoding="utf-8")
+            if cfg_text.strip():
+                cfg_data = tomllib.loads(cfg_text)
+                cfg_lic = ((cfg_data.get("release") or {}).get("linux") or {}).get("license_file")
+                if cfg_lic:
+                    resolved_license_path = (cfg_file.parent / cfg_lic).resolve()
+
+    git_sources = [s for s in sources if s.get("type") == "git"]
     if len(git_sources) != 1:
         raise AssertionError(f"Expected one git source in manifest, found {git_sources!r}")
     git_src = git_sources[0]
@@ -1909,16 +1934,12 @@ def verify_flatpak_manifest(
     if "branch" in git_src:
         raise AssertionError(f"Manifest git source must pin commit without branch: {git_src!r}")
 
-    dir_sources = [s for s in sources if isinstance(s, dict) and s.get("type") == "dir"]
+    dir_sources = [s for s in sources if s.get("type") == "dir"]
     if dir_sources != [{"type": "dir", "path": "share", "dest": "share"}]:
         raise AssertionError(f"Unexpected dir sources in manifest: {dir_sources!r}")
 
-    inline_sources = [
-        s for s in sources
-        if isinstance(s, dict) and s.get("type") == "inline"
-        and s.get("dest-filename") == "flatpak-build-product.toml"
-    ]
-    if len(inline_sources) != 1:
+    inline_sources = [s for s in sources if s.get("type") == "inline"]
+    if len(inline_sources) != 1 or inline_sources[0].get("dest-filename") != "flatpak-build-product.toml":
         raise AssertionError(f"Expected one flatpak-build-product.toml inline source, found {inline_sources!r}")
     inline_cfg = tomllib.loads(str(inline_sources[0].get("contents", "")))
     if inline_cfg.get("icon") != "flatpak-icon.png":
@@ -1926,14 +1947,25 @@ def verify_flatpak_manifest(
     inline_release = inline_cfg.get("release") or {}
     if "macos" in inline_release or "windows" in inline_release:
         raise AssertionError("Normalized inline product config kept macos/windows release tables")
+    inline_linux = inline_release.get("linux") or {}
     if metainfo_path is not None:
-        inline_meta = (inline_release.get("linux") or {}).get("metainfo")
+        inline_meta = inline_linux.get("metainfo")
         if inline_meta != "flatpak-metainfo.xml":
             raise AssertionError(
                 f"Normalized inline product config metainfo mismatch: {inline_meta!r}"
             )
+    if resolved_license_path is not None:
+        inline_lic = inline_linux.get("license_file")
+        if inline_lic != "flatpak-license.txt":
+            raise AssertionError(
+                f"Normalized inline product config license_file mismatch: {inline_lic!r}"
+            )
+    elif "license_file" in inline_linux:
+        raise AssertionError(
+            f"Normalized inline product config unexpectedly set license_file: {inline_linux.get('license_file')!r}"
+        )
 
-    archive_sources = [s for s in sources if isinstance(s, dict) and s.get("type") == "archive"]
+    archive_sources = [s for s in sources if s.get("type") == "archive"]
     if expect_vendor_sources:
         if len(archive_sources) != 1:
             raise AssertionError(
@@ -1969,7 +2001,7 @@ def verify_flatpak_manifest(
                 f"Manifest in --manifest-only mode must omit vendor archive source: {archive_sources!r}"
             )
 
-    raw_file_sources = [s for s in sources if isinstance(s, dict) and s.get("type") == "file"]
+    raw_file_sources = [s for s in sources if s.get("type") == "file"]
     cargo_cfg_sources = [
         s for s in raw_file_sources
         if s.get("dest-filename") == "config.toml" or s.get("path") == FLATPAK_VENDOR_CONFIG
@@ -1992,17 +2024,24 @@ def verify_flatpak_manifest(
                 f"Manifest in --manifest-only mode must omit cargo-config.toml source: {cargo_cfg_sources!r}"
             )
 
-    product_file_sources = {
-        s.get("dest-filename"): s.get("path")
-        for s in raw_file_sources
-        if s not in cargo_cfg_sources
-    }
+    product_file_sources = {}
+    for s in raw_file_sources:
+        if s in cargo_cfg_sources:
+            continue
+        dest_name = s.get("dest-filename")
+        if not isinstance(dest_name, str) or dest_name in product_file_sources:
+            raise AssertionError(f"Duplicate or invalid manifest file source: {s!r}")
+        if set(s) != {"type", "path", "dest-filename"}:
+            raise AssertionError(f"Unexpected fields in manifest file source {dest_name!r}: {s!r}")
+        product_file_sources[dest_name] = s.get("path")
     expected_files = {
         "flatpak-product.toml": norm_path(config),
         "flatpak-icon.png": norm_path(icon_path),
     }
     if metainfo_path is not None:
         expected_files["flatpak-metainfo.xml"] = norm_path(metainfo_path)
+    if resolved_license_path is not None:
+        expected_files["flatpak-license.txt"] = norm_path(resolved_license_path)
     if set(product_file_sources) != set(expected_files):
         raise AssertionError(
             f"Manifest file sources mismatch: actual={sorted(product_file_sources)!r}, "
@@ -2014,6 +2053,32 @@ def verify_flatpak_manifest(
             raise AssertionError(
                 f"Manifest file source {dest_name!r} path mismatch: "
                 f"actual={actual_path!r}, expected={want_path!r}"
+            )
+    if resolved_license_path is not None:
+        expected_lic = Path(resolved_license_path)
+        if not expected_lic.is_file():
+            raise AssertionError(f"Expected licence file does not exist: {expected_lic}")
+        actual_lic_raw = product_file_sources["flatpak-license.txt"]
+        actual_lic = Path(actual_lic_raw)
+        if not actual_lic.is_file():
+            raise AssertionError(
+                f"Manifest flatpak-license.txt path is not an existing file: {actual_lic_raw!r}"
+            )
+        if norm_path(os.path.realpath(actual_lic)) != norm_path(os.path.realpath(expected_lic)):
+            raise AssertionError(
+                f"Manifest flatpak-license.txt resolved path mismatch: "
+                f"actual={os.path.realpath(actual_lic)!r}, expected={os.path.realpath(expected_lic)!r}"
+            )
+        actual_bytes = actual_lic.read_bytes()
+        want_bytes = (
+            expected_lic.read_bytes()
+            if expected_license_bytes is None
+            else expected_license_bytes
+        )
+        if not actual_bytes or actual_bytes != want_bytes:
+            raise AssertionError(
+                f"Manifest flatpak-license.txt bytes mismatch against {expected_lic} "
+                f"(actual={len(actual_bytes)} bytes, expected={len(want_bytes)} bytes)"
             )
 
     return manifest
@@ -2083,6 +2148,133 @@ def verify_vendor_cargo_config(cargo_config_path):
     return len(sources), text
 
 
+def verify_flatpak_icons(
+    share_dir,
+    identifier,
+    *,
+    max_size=FLATPAK_MAX_ICON_SIZE,
+    only_matching_identifier=False,
+    label="Flatpak share/",
+):
+    share = Path(share_dir)
+    icons_dir = share / "icons"
+    if not icons_dir.is_dir():
+        raise AssertionError(f"Missing icons directory in {label}: {icons_dir}")
+
+    found = []
+    candidates = sorted(
+        item for item in icons_dir.rglob("*")
+        if item.is_file() or item.is_symlink()
+    )
+    for item in candidates:
+        if only_matching_identifier:
+            if item.name != f"{identifier}.png" and not item.name.startswith(f"{identifier}."):
+                continue
+        rel = item.relative_to(share).as_posix()
+        if item.is_symlink() and not item.is_file():
+            raise AssertionError(f"Broken icon symlink in {label}: share/{rel}")
+        match = HICOLOR_ICON_RE.match(rel)
+        if not match:
+            raise AssertionError(f"Unexpected icon path in {label}: share/{rel}")
+        dir_w, dir_h, filename = int(match.group(1)), int(match.group(2)), match.group(3)
+        if filename != f"{identifier}.png":
+            raise AssertionError(
+                f"Unexpected icon filename in {label}: share/{rel} (expected {identifier}.png)"
+            )
+        if dir_w > max_size or dir_h > max_size:
+            raise AssertionError(
+                f"{label} contains oversized icon share/{rel} ({dir_w}x{dir_h}; max {max_size}x{max_size})"
+            )
+        png_w, png_h = png_dimensions(item)
+        if png_w > max_size or png_h > max_size:
+            raise AssertionError(
+                f"{label} icon share/{rel} image dimensions {png_w}x{png_h} exceed max {max_size}x{max_size}"
+            )
+        if png_w != dir_w or png_h != dir_h:
+            raise AssertionError(
+                f"{label} icon share/{rel} PNG dimensions {png_w}x{png_h} do not match directory {dir_w}x{dir_h}"
+            )
+        byte_size = item.stat().st_size
+        found.append({
+            "path": f"share/{rel}",
+            "dir_size": f"{dir_w}x{dir_h}",
+            "width": png_w,
+            "height": png_h,
+            "bytes": byte_size,
+        })
+
+    expected_512 = f"share/icons/hicolor/{max_size}x{max_size}/apps/{identifier}.png"
+    if not any(entry["path"] == expected_512 for entry in found):
+        raise AssertionError(
+            f"{label} missing required {max_size}x{max_size} icon {expected_512}; "
+            f"found {[entry['path'] for entry in found]!r}"
+        )
+
+    formatted = ", ".join(
+        f"{entry['path']} ({entry['width']}x{entry['height']} px, {entry['bytes']} bytes)"
+        for entry in found
+    )
+    summary = f"Verified {label} icons (max {max_size}x{max_size}, no larger icon): {formatted}."
+    return summary, found
+
+
+def verify_installed_flatpak_icons(
+    identifier,
+    *,
+    exports_share=None,
+    home=None,
+    runner=_run_cmd,
+    which=shutil.which,
+):
+    flatpak_bin = which("flatpak")
+    if not flatpak_bin:
+        raise AssertionError("Required tool `flatpak` is not installed on PATH")
+    loc_code, loc_out, loc_err = runner(
+        [flatpak_bin, "info", "--user", "--show-location", identifier],
+        timeout=30,
+    )
+    if loc_code != 0 or not loc_out.strip():
+        raise AssertionError(
+            f"flatpak info --user --show-location {identifier} failed (exit {loc_code}): {loc_err.strip()}"
+        )
+    app_location = Path(loc_out.strip())
+    if not app_location.is_dir():
+        raise AssertionError(f"Installed Flatpak location does not exist: {app_location}")
+
+    base_home = Path.home() if home is None else Path(home)
+    resolved_exports = (
+        Path(exports_share)
+        if exports_share is not None
+        else base_home / ".local/share/flatpak/exports/share"
+    )
+
+    app_summary, app_icons = verify_flatpak_icons(
+        app_location / "files/share",
+        identifier,
+        label="installed Flatpak files/share/",
+    )
+    export_summary, export_icons = verify_flatpak_icons(
+        app_location / "export/share",
+        identifier,
+        label="installed Flatpak export/share/",
+    )
+    user_export_summary, user_export_icons = verify_flatpak_icons(
+        resolved_exports,
+        identifier,
+        only_matching_identifier=True,
+        label="user Flatpak exports/share/",
+    )
+    report = {
+        "identifier": identifier,
+        "max_icon_size": FLATPAK_MAX_ICON_SIZE,
+        "app_location": str(app_location),
+        "files_share": app_icons,
+        "export_share": export_icons,
+        "user_exports_share": user_export_icons,
+    }
+    return [app_summary, export_summary, user_export_summary], report
+
+
 def verify_flatpak_generation(
     result,
     *,
@@ -2092,11 +2284,13 @@ def verify_flatpak_generation(
     config,
     icon_path,
     metainfo_path,
-    icon_width,
+    icon_width=None,
     out_dir,
     allowed_config_paths,
     disallowed_markers,
     planted_content_markers,
+    license_path=None,
+    expected_license_bytes=None,
     manifest_only=False,
     expect_network=False,
     expected_comment=EXPECTED_ESCAPED_COMMENT,
@@ -2157,6 +2351,17 @@ def verify_flatpak_generation(
             f"Expected bundle-linux format='flatpak', got {bundle_groups[0].get('fields')!r}"
         )
     bundle_lines = _lines_for_group(records, bundle_groups[0]["id"])
+    oversized_icon_events = [
+        line for line in bundle_lines
+        if line.get("level") == "DEBUG"
+        and line.get("message") == "icon"
+        and isinstance((line.get("fields") or {}).get("size"), int)
+        and (line.get("fields") or {}).get("size", 0) > FLATPAK_MAX_ICON_SIZE
+    ]
+    if oversized_icon_events:
+        raise AssertionError(
+            f"Flatpak bundle-linux staged icon larger than {FLATPAK_MAX_ICON_SIZE}px: {oversized_icon_events!r}"
+        )
     if not any(line.get("level") == "DEBUG" and line.get("message") == "published" for line in bundle_lines):
         raise AssertionError(f"Missing DEBUG 'published' event in bundle-linux: {bundle_lines!r}")
     if not manifest_only:
@@ -2220,6 +2425,8 @@ def verify_flatpak_generation(
         config=config,
         icon_path=icon_path,
         metainfo_path=metainfo_path,
+        license_path=license_path,
+        expected_license_bytes=expected_license_bytes,
         expect_network=expect_network,
         expect_vendor_sources=(not manifest_only),
         expected_vendor_sha256=vendor_sha,
@@ -2229,24 +2436,25 @@ def verify_flatpak_generation(
     desktop_path = share_dir / f"applications/{identifier}.desktop"
     mime_path = share_dir / f"mime/packages/{identifier}.xml"
     metainfo_staged = share_dir / f"metainfo/{identifier}.metainfo.xml"
-    expected_share = {
+    icon_summary, _staged_icons = verify_flatpak_icons(
+        share_dir, identifier, label="staged Flatpak share/",
+    )
+    expected_non_icon_share = {
         f"applications/{identifier}.desktop",
-        f"icons/hicolor/512x512/apps/{identifier}.png",
     }
-    if icon_width >= 1024:
-        expected_share.add(f"icons/hicolor/1024x1024/apps/{identifier}.png")
     if expected_file_types:
-        expected_share.add(f"mime/packages/{identifier}.xml")
+        expected_non_icon_share.add(f"mime/packages/{identifier}.xml")
     if metainfo_path is not None:
-        expected_share.add(f"metainfo/{identifier}.metainfo.xml")
-    actual_share = {
+        expected_non_icon_share.add(f"metainfo/{identifier}.metainfo.xml")
+    actual_non_icon_share = {
         item.relative_to(share_dir).as_posix()
         for item in share_dir.rglob("*")
-        if item.is_file()
+        if item.is_file() and not item.relative_to(share_dir).as_posix().startswith("icons/")
     }
-    if actual_share != expected_share:
+    if actual_non_icon_share != expected_non_icon_share:
         raise AssertionError(
-            f"Unexpected staged Flatpak share/ layout: {sorted(actual_share)!r} != {sorted(expected_share)!r}"
+            f"Unexpected staged Flatpak share/ layout: "
+            f"{sorted(actual_non_icon_share)!r} != {sorted(expected_non_icon_share)!r}"
         )
 
     desktop_fields = parse_desktop_entry(desktop_path.read_text(encoding="utf-8"))
@@ -2287,6 +2495,7 @@ def verify_flatpak_generation(
         f"bundle-linux --format flatpak{' --manifest-only' if manifest_only else ''} exited 0 "
         f"(commit={commit[:12]}, network={expect_network}, {vendor_note}); "
         "manifest fields, finish-args, archive/file sources, PRODUCT_CONFIG, and trace verified.",
+        icon_summary,
         verify_desktop_file_validate(desktop_path, runner=validator_runner),
     ]
     metainfo_bytes = None
@@ -2719,6 +2928,7 @@ def run_flatpak_manifest_case(source, results, target_dir, work_dir):
         product = fixture["product"]
         identifier = product["identifier"]
         icon_width = png_width(fixture["icon_abs"])
+        fixture_license_bytes = fixture["license_abs"].read_bytes()
         work_path = Path(work_dir).resolve()
         fixture_file_types = ((FIXTURE_FILE_TYPE_EXT, FIXTURE_FILE_TYPE_MIME),)
         allowed_fixture_cfg = (fixture["config_rel"], str(fixture["config_abs"]))
@@ -2742,10 +2952,12 @@ def run_flatpak_manifest_case(source, results, target_dir, work_dir):
             config=fixture["config_abs"],
             icon_path=fixture["icon_abs"],
             metainfo_path=fixture["metainfo_abs"],
+            license_path=fixture["license_abs"],
+            expected_license_bytes=fixture_license_bytes,
             icon_width=icon_width,
             out_dir=preview_out,
             allowed_config_paths=allowed_fixture_cfg,
-            disallowed_markers=(str(work_path), preview_out.name, "icon.png", "metainfo.xml"),
+            disallowed_markers=(str(work_path), preview_out.name, "icon.png", "metainfo.xml", "LICENSE"),
             planted_content_markers=fixture_planted_content(),
             manifest_only=True,
             expect_network=False,
@@ -2770,7 +2982,7 @@ def run_flatpak_manifest_case(source, results, target_dir, work_dir):
         if run["xtask_log"]:
             xtask_log_parts.append(run["xtask_log"].rstrip("\n"))
 
-        disallowed = (str(work_path), out_dir.name, "icon.png", "metainfo.xml")
+        disallowed = (str(work_path), out_dir.name, "icon.png", "metainfo.xml", "LICENSE")
         evidence, manifest_path, manifest_text, metainfo_bytes = verify_flatpak_generation(
             run,
             product=product,
@@ -2779,6 +2991,8 @@ def run_flatpak_manifest_case(source, results, target_dir, work_dir):
             config=fixture["config_abs"],
             icon_path=fixture["icon_abs"],
             metainfo_path=fixture["metainfo_abs"],
+            license_path=fixture["license_abs"],
+            expected_license_bytes=fixture_license_bytes,
             icon_width=icon_width,
             out_dir=out_dir,
             allowed_config_paths=allowed_fixture_cfg,
@@ -2808,7 +3022,7 @@ def run_flatpak_manifest_case(source, results, target_dir, work_dir):
         }
 
         # 3. Confirm network = true adds only --share=network on a temporary copy of the fixture.
-        cfg_net, net_product, icon_net, meta_net, _lic_net = prepare_fixture_copy(
+        cfg_net, net_product, icon_net, meta_net, lic_net = prepare_fixture_copy(
             source, work_path / "cfg-network", include_network=True,
         )
         out_net = work_path / "out-network"
@@ -2829,10 +3043,12 @@ def run_flatpak_manifest_case(source, results, target_dir, work_dir):
             config=cfg_net,
             icon_path=icon_net,
             metainfo_path=meta_net,
+            license_path=lic_net,
+            expected_license_bytes=fixture_license_bytes,
             icon_width=png_width(icon_net),
             out_dir=out_net,
             allowed_config_paths=(str(cfg_net), str(cfg_net.resolve())),
-            disallowed_markers=(str(work_path), out_net.name, icon_net.name, meta_net.name),
+            disallowed_markers=(str(work_path), out_net.name, icon_net.name, meta_net.name, lic_net.name),
             planted_content_markers=fixture_planted_content(),
             manifest_only=True,
             expect_network=True,
@@ -2851,7 +3067,8 @@ def run_flatpak_manifest_case(source, results, target_dir, work_dir):
             f"Verified examples/linux_packaging_fixture/product.toml manifest-only preview and full "
             f"Flatpak bundle (vendor.tar SHA-256 + cargo-config.toml) at clean commit {commit[:12]} in "
             f"{gen_elapsed:.1f}s; verified runtime 26.08, Rust extension, exact minimal finish-args "
-            "(network gated on network = true), .yardnote MIME data, desktop-file-validate, "
+            "(network gated on network = true), flatpak-license.txt source, 512x512 icons (no larger icon), "
+            ".yardnote MIME data, desktop-file-validate, "
             "appstreamcli validate --no-net, and flatpak-builder-lint manifest."
         )
         status = "PASS"
@@ -2965,6 +3182,14 @@ def run_flatpak_build_run_case(source, results, target_dir, work_dir, generated=
             manifest_path = out_dir / f"{identifier}.json"
             checks_lines.append(f"Generated fixture Flatpak manifest {manifest_path.name} at {commit[:12]}.")
 
+        staged_share = manifest_path.parent / "share"
+        staged_icons = None
+        if staged_share.is_dir():
+            staged_icon_summary, staged_icons = verify_flatpak_icons(
+                staged_share, identifier, label="staged Flatpak output share/",
+            )
+            checks_lines.append(staged_icon_summary)
+
         state_dir = flatpak_state_dir(work_path)
         shutil.rmtree(build_dir, ignore_errors=True)
         shutil.rmtree(repo_dir, ignore_errors=True)
@@ -3028,6 +3253,16 @@ def run_flatpak_build_run_case(source, results, target_dir, work_dir, generated=
             raise AssertionError(f"flatpak info --show-permissions failed (exit {p_code}): {p_err.strip()}")
         extra_files["flatpak-info-permissions.txt"] = perm_out
         checks_lines.append(verify_flatpak_permissions(perm_out, expect_network=False))
+
+        installed_icon_lines, installed_icon_report = verify_installed_flatpak_icons(
+            identifier,
+            runner=_run_cmd,
+            which=shutil.which,
+        )
+        if staged_icons is not None:
+            installed_icon_report["staged_share"] = staged_icons
+        checks_lines.extend(installed_icon_lines)
+        extra_files["flatpak-icons.json"] = json.dumps(installed_icon_report, indent=2) + "\n"
 
         # Run the installed Flatpak app headless under the runner's X11/Wayland session.
         expected_logs_dir = flatpak_app_logs_dir(identifier, file_name)
@@ -3108,10 +3343,15 @@ def run_flatpak_build_run_case(source, results, target_dir, work_dir, generated=
                 update_url=update_url,
             )
         )
+        icon_sizes = ", ".join(
+            f"{entry['width']}x{entry['height']} px ({entry['bytes']} bytes)"
+            for entry in installed_icon_report["files_share"]
+        )
         status = "PASS"
         detail = (
             f"Built fixture {identifier} offline with flatpak-builder ({elapsed:.1f}s), installed for --user, "
-            "verified flatpak info --show-permissions matches the manifest, observed a real visible "
+            f"verified flatpak info --show-permissions matches the manifest and installed icons [{icon_sizes}] "
+            "(max 512x512, no larger icon), observed a real visible "
             f"X11 window and lifecycle trace under ~/.var/app/{identifier}/data/{file_name}/logs/ "
             "with no update check or HTTP requests."
         )
@@ -3529,6 +3769,13 @@ def run_flatpak_portals_case(source, results, work_dir, build_info=None):
             file_ext=FIXTURE_FILE_TYPE_EXT,
         )
         checks_lines.append(export_note)
+        exported_icon_note, _exported_icons = verify_flatpak_icons(
+            exports_share,
+            identifier,
+            only_matching_identifier=True,
+            label="exported Flatpak share/",
+        )
+        checks_lines.append(exported_icon_note)
         extra_files[f"exported-{identifier}.desktop"] = exported_desktop
         extra_files[f"exported-{identifier}.xml"] = exported_mime
 

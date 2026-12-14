@@ -57,7 +57,9 @@ def rows(report, feature, os_name):
                 "pinned YARD checkout: verified `id`, Freedesktop 26.08 runtime/SDK and "
                 "`rust-stable` extension, `command`, exact minimal `finish-args` (no network without "
                 "`network = true`, adding only `--share=network` with it; never home, host, session "
-                "or system bus), `.yardnote` MIME data, `archive`/`file` sources, `PRODUCT_CONFIG`, "
+                "or system bus), `.yardnote` MIME data, `archive`/`file` sources (including "
+                "`flatpak-license.txt` matching the real licence file when `license_file` is set), "
+                "`PRODUCT_CONFIG`, `share/icons/hicolor/512x512/apps/<id>.png` with no larger icon, "
                 "`desktop-file-validate`, `appstreamcli validate --no-net`, and "
                 "`flatpak-builder-lint manifest`."
             )
@@ -70,7 +72,9 @@ def rows(report, feature, os_name):
                 "Built the fixture Flatpak offline from `vendor.tar` and `cargo-config.toml` with "
                 "`flatpak-builder` (with host `elfutils`/`eu-strip`), installed it for `--user`, "
                 "verified `flatpak info --show-permissions` matches the manifest's exact minimal "
-                "permissions, ran the sandboxed app headless under X11 until a visible window and "
+                "permissions, verified `share/icons/hicolor/512x512/apps/<id>.png` with no larger "
+                "icon in both staged output and the installed app, ran the sandboxed app headless "
+                "under X11 until a visible window and "
                 "`~/.var/app/<id>/data/yard/logs/lifecycle.jsonl` appeared, and confirmed no update "
                 "check or HTTP request was made."
             )

@@ -15,7 +15,7 @@ from unittest.mock import patch
 
 FEATURE_DIR = Path(__file__).resolve().parent
 REPO = FEATURE_DIR.parents[1]
-EXPECTED_COMMIT = "d6529001ac96680247923fb192a23c33a0a37317"
+EXPECTED_COMMIT = "dfb5afdc96494ffb62c7020154b48b48ff2f37bf"
 
 
 def load_module(name, path):
@@ -742,6 +742,7 @@ class LinuxFlatpakTests(unittest.TestCase):
         config,
         icon_path,
         metainfo_path=None,
+        license_path=None,
         expect_network=False,
         include_vendor=True,
         vendor_sha256=None,
@@ -764,6 +765,8 @@ class LinuxFlatpakTests(unittest.TestCase):
         ]
         if metainfo_path is not None:
             inline_lines.append('metainfo = "flatpak-metainfo.xml"')
+        if license_path is not None:
+            inline_lines.append('license_file = "flatpak-license.txt"')
         if expect_network:
             inline_lines.append("network = true")
         sources = [
@@ -780,6 +783,10 @@ class LinuxFlatpakTests(unittest.TestCase):
         if metainfo_path is not None:
             sources.append(
                 {"type": "file", "path": str(metainfo_path), "dest-filename": "flatpak-metainfo.xml"}
+            )
+        if license_path is not None:
+            sources.append(
+                {"type": "file", "path": str(license_path), "dest-filename": "flatpak-license.txt"}
             )
         if include_vendor:
             sha = "a" * 64 if vendor_sha256 is None else vendor_sha256
@@ -832,8 +839,9 @@ class LinuxFlatpakTests(unittest.TestCase):
         *,
         manifest_only=False,
         vendor_config_text=None,
-        icon_width=1024,
+        icon_sizes=(512,),
         with_metainfo=True,
+        extra_share_files=None,
     ):
         out_dir.mkdir(parents=True, exist_ok=True)
         if not manifest_only:
@@ -866,12 +874,13 @@ class LinuxFlatpakTests(unittest.TestCase):
         ]
         files = {
             "applications/vn.risotech.yard.desktop": ("\n".join(desktop_lines) + "\n").encode("utf-8"),
-            "icons/hicolor/512x512/apps/vn.risotech.yard.png": make_png(512),
         }
-        if icon_width >= 1024:
-            files["icons/hicolor/1024x1024/apps/vn.risotech.yard.png"] = make_png(1024)
+        for size in icon_sizes:
+            files[f"icons/hicolor/{size}x{size}/apps/vn.risotech.yard.png"] = make_png(size)
         if with_metainfo:
             files["metainfo/vn.risotech.yard.metainfo.xml"] = rendered_metainfo().encode("utf-8")
+        if extra_share_files:
+            files.update(extra_share_files)
         for rel, data in files.items():
             path = share / rel
             path.parent.mkdir(parents=True, exist_ok=True)
@@ -1077,6 +1086,198 @@ class LinuxFlatpakTests(unittest.TestCase):
                 config=cfg, icon_path=icon, metainfo_path=meta, expect_vendor_sources=False,
             )
 
+        # Reject unexpected flatpak-license.txt or other extra sources when config has no license_file.
+        extra_lic = self.root / "unexpected-license.txt"
+        extra_lic.write_text("MIT\n", encoding="utf-8")
+        unexpected_source_cases = [
+            (
+                "unexpected-license-source-without-config-license",
+                self.make_flatpak_manifest_dict(
+                    source=source, config=cfg, icon_path=icon, metainfo_path=meta,
+                    license_path=extra_lic, include_vendor=False,
+                ),
+            ),
+            (
+                "unexpected-extra-file-source",
+                (lambda d: (
+                    d["modules"][0]["sources"].append(
+                        {"type": "file", "path": str(extra_lic), "dest-filename": "flatpak-extra.txt"}
+                    ),
+                    d,
+                )[1])(
+                    self.make_flatpak_manifest_dict(
+                        source=source, config=cfg, icon_path=icon, metainfo_path=meta, include_vendor=False,
+                    )
+                ),
+            ),
+            (
+                "unexpected-inline-source",
+                (lambda d: (
+                    d["modules"][0]["sources"].append(
+                        {"type": "inline", "dest-filename": "extra.txt", "contents": "x"}
+                    ),
+                    d,
+                )[1])(
+                    self.make_flatpak_manifest_dict(
+                        source=source, config=cfg, icon_path=icon, metainfo_path=meta, include_vendor=False,
+                    )
+                ),
+            ),
+            (
+                "unexpected-script-source",
+                (lambda d: (
+                    d["modules"][0]["sources"].append({"type": "script", "commands": ["true"]}),
+                    d,
+                )[1])(
+                    self.make_flatpak_manifest_dict(
+                        source=source, config=cfg, icon_path=icon, metainfo_path=meta, include_vendor=False,
+                    )
+                ),
+            ),
+        ]
+        for label, bad_doc in unexpected_source_cases:
+            with self.subTest(unexpected=label), self.assertRaises(AssertionError):
+                checks.verify_flatpak_manifest(
+                    json.dumps(bad_doc), product=product, source=source, commit=EXPECTED_COMMIT,
+                    config=cfg, icon_path=icon, metainfo_path=meta, expect_vendor_sources=False,
+                )
+
+    def test_verify_flatpak_manifest_license_file_source_and_bytes(self):
+        source = self.make_fake_fixture_source()
+        fixture = checks.fixture_paths(source)
+        product = fixture["product"]
+        lic_bytes = fixture["license_abs"].read_bytes()
+
+        # Happy path with explicit license_path and with auto-detection from config.
+        doc = self.make_flatpak_manifest_dict(
+            source=source,
+            config=fixture["config_abs"],
+            icon_path=fixture["icon_abs"],
+            metainfo_path=fixture["metainfo_abs"],
+            license_path=fixture["license_abs"],
+            include_vendor=True,
+        )
+        checks.verify_flatpak_manifest(
+            json.dumps(doc),
+            product=product,
+            source=source,
+            commit=EXPECTED_COMMIT,
+            config=fixture["config_abs"],
+            icon_path=fixture["icon_abs"],
+            metainfo_path=fixture["metainfo_abs"],
+            license_path=fixture["license_abs"],
+            expected_license_bytes=lic_bytes,
+            expect_vendor_sources=True,
+        )
+        # Auto-detects release.linux.license_file from config when license_path is omitted.
+        checks.verify_flatpak_manifest(
+            json.dumps(doc),
+            product=product,
+            source=source,
+            commit=EXPECTED_COMMIT,
+            config=fixture["config_abs"],
+            icon_path=fixture["icon_abs"],
+            metainfo_path=fixture["metainfo_abs"],
+            expect_vendor_sources=True,
+        )
+
+        # Reject missing flatpak-license.txt when config has license_file.
+        doc_no_lic = self.make_flatpak_manifest_dict(
+            source=source,
+            config=fixture["config_abs"],
+            icon_path=fixture["icon_abs"],
+            metainfo_path=fixture["metainfo_abs"],
+            license_path=None,
+            include_vendor=True,
+        )
+        with self.assertRaisesRegex(AssertionError, "license_file"):
+            checks.verify_flatpak_manifest(
+                json.dumps(doc_no_lic),
+                product=product,
+                source=source,
+                commit=EXPECTED_COMMIT,
+                config=fixture["config_abs"],
+                icon_path=fixture["icon_abs"],
+                metainfo_path=fixture["metainfo_abs"],
+                license_path=fixture["license_abs"],
+                expect_vendor_sources=True,
+            )
+
+        # Reject inline config missing flatpak-license.txt rewrite even if file source exists.
+        bad_inline = json.loads(json.dumps(doc))
+        bad_inline["modules"][0]["sources"][2]["contents"] = bad_inline["modules"][0]["sources"][2][
+            "contents"
+        ].replace('license_file = "flatpak-license.txt"', 'license_file = "../../LICENSE"')
+        with self.assertRaisesRegex(AssertionError, "license_file mismatch"):
+            checks.verify_flatpak_manifest(
+                json.dumps(bad_inline),
+                product=product,
+                source=source,
+                commit=EXPECTED_COMMIT,
+                config=fixture["config_abs"],
+                icon_path=fixture["icon_abs"],
+                metainfo_path=fixture["metainfo_abs"],
+                license_path=fixture["license_abs"],
+                expect_vendor_sources=True,
+            )
+
+        # Reject flatpak-license.txt pointing at the wrong file path.
+        other_lic = self.root / "other-LICENSE"
+        other_lic.write_bytes(lic_bytes)
+        bad_path = self.make_flatpak_manifest_dict(
+            source=source,
+            config=fixture["config_abs"],
+            icon_path=fixture["icon_abs"],
+            metainfo_path=fixture["metainfo_abs"],
+            license_path=other_lic,
+            include_vendor=True,
+        )
+        with self.assertRaisesRegex(AssertionError, "flatpak-license.txt.*path mismatch"):
+            checks.verify_flatpak_manifest(
+                json.dumps(bad_path),
+                product=product,
+                source=source,
+                commit=EXPECTED_COMMIT,
+                config=fixture["config_abs"],
+                icon_path=fixture["icon_abs"],
+                metainfo_path=fixture["metainfo_abs"],
+                license_path=fixture["license_abs"],
+                expect_vendor_sources=True,
+            )
+
+        # Reject flatpak-license.txt whose bytes differ from expected licence bytes.
+        with self.assertRaisesRegex(AssertionError, "flatpak-license.txt bytes mismatch"):
+            checks.verify_flatpak_manifest(
+                json.dumps(doc),
+                product=product,
+                source=source,
+                commit=EXPECTED_COMMIT,
+                config=fixture["config_abs"],
+                icon_path=fixture["icon_abs"],
+                metainfo_path=fixture["metainfo_abs"],
+                license_path=fixture["license_abs"],
+                expected_license_bytes=b"DIFFERENT LICENSE BYTES\n",
+                expect_vendor_sources=True,
+            )
+
+        # Still refuse any unexpected extra file source alongside flatpak-license.txt.
+        extra_src = json.loads(json.dumps(doc))
+        extra_src["modules"][0]["sources"].append(
+            {"type": "file", "path": str(fixture["license_abs"]), "dest-filename": "flatpak-stray.txt"}
+        )
+        with self.assertRaisesRegex(AssertionError, "Manifest file sources mismatch"):
+            checks.verify_flatpak_manifest(
+                json.dumps(extra_src),
+                product=product,
+                source=source,
+                commit=EXPECTED_COMMIT,
+                config=fixture["config_abs"],
+                icon_path=fixture["icon_abs"],
+                metainfo_path=fixture["metainfo_abs"],
+                license_path=fixture["license_abs"],
+                expect_vendor_sources=True,
+            )
+
     def test_verify_vendor_archive_and_cargo_config(self):
         good_tar = self.root / "vendor-good.tar"
         expected_sha = self.make_vendor_tar(good_tar)
@@ -1147,6 +1348,67 @@ class LinuxFlatpakTests(unittest.TestCase):
         self.assertIsNotNone(meta_bytes)
         self.assertEqual(called, ["desktop-file-validate", "appstreamcli"])
         self.assertTrue(any("vendor.tar=2 files" in line for line in evidence))
+        self.assertTrue(any("512x512 px" in line for line in evidence))
+
+        # Reject 1024x1024 icon staged in Flatpak output.
+        out_1024 = self.root / "fp-out-1024"
+        dict_1024 = self.make_flatpak_manifest_dict(
+            source=source, config=cfg, icon_path=icon, metainfo_path=meta, include_vendor=False,
+        )
+        path_1024 = self.make_flatpak_out(
+            out_1024, dict_1024, manifest_only=True, icon_sizes=(512, 1024),
+        )
+        res_1024 = self.valid_flatpak_gen_result(cfg, path_1024, manifest_only=True)
+        with self.assertRaisesRegex(AssertionError, "oversized icon.*1024x1024"):
+            checks.verify_flatpak_generation(
+                res_1024,
+                product=product, source=source, commit=EXPECTED_COMMIT, config=cfg,
+                icon_path=icon, metainfo_path=meta, icon_width=1024, out_dir=out_1024,
+                allowed_config_paths=(str(cfg),), disallowed_markers=(),
+                planted_content_markers=(), manifest_only=True, validator_runner=ok_validator,
+            )
+
+        # Reject oversized icon trace event in Flatpak bundle-linux lifecycle.
+        out_trace_1024 = self.root / "fp-out-trace-1024"
+        dict_trace = self.make_flatpak_manifest_dict(
+            source=source, config=cfg, icon_path=icon, metainfo_path=meta, include_vendor=False,
+        )
+        path_trace = self.make_flatpak_out(out_trace_1024, dict_trace, manifest_only=True)
+        res_trace_1024 = self.valid_flatpak_gen_result(
+            cfg,
+            path_trace,
+            manifest_only=True,
+            extra_records=(
+                {"kind": "line", "t": 7, "group": 1, "level": "DEBUG",
+                 "target": "xtask::dev::bundle::linux", "message": "icon", "fields": {"size": 1024}},
+            ),
+        )
+        with self.assertRaisesRegex(AssertionError, "larger than 512px"):
+            checks.verify_flatpak_generation(
+                res_trace_1024,
+                product=product, source=source, commit=EXPECTED_COMMIT, config=cfg,
+                icon_path=icon, metainfo_path=meta, icon_width=1024, out_dir=out_trace_1024,
+                allowed_config_paths=(str(cfg),), disallowed_markers=(),
+                planted_content_markers=(), manifest_only=True, validator_runner=ok_validator,
+            )
+
+        # Smaller icons alongside 512x512 are accepted as long as no icon exceeds 512x512.
+        out_256_512 = self.root / "fp-out-256-512"
+        dict_256 = self.make_flatpak_manifest_dict(
+            source=source, config=cfg, icon_path=icon, metainfo_path=meta, include_vendor=False,
+        )
+        path_256 = self.make_flatpak_out(
+            out_256_512, dict_256, manifest_only=True, icon_sizes=(256, 512),
+        )
+        res_256 = self.valid_flatpak_gen_result(cfg, path_256, manifest_only=True)
+        ev_256, _, _, _ = checks.verify_flatpak_generation(
+            res_256,
+            product=product, source=source, commit=EXPECTED_COMMIT, config=cfg,
+            icon_path=icon, metainfo_path=meta, icon_width=1024, out_dir=out_256_512,
+            allowed_config_paths=(str(cfg),), disallowed_markers=(),
+            planted_content_markers=(), manifest_only=True, validator_runner=ok_validator,
+        )
+        self.assertTrue(any("256x256 px" in line and "512x512 px" in line for line in ev_256))
 
         # Tampering with vendor.tar after manifest creation must fail SHA-256 check.
         self.make_vendor_tar(
@@ -1405,6 +1667,100 @@ class LinuxFlatpakTests(unittest.TestCase):
         res_text = (results / "flatpak-build-run/result.txt").read_text(encoding="utf-8")
         self.assertTrue(res_text.startswith("FAIL\n"))
         self.assertIn("simulated builder failure", res_text)
+
+    def test_verify_flatpak_icons_and_installed_flatpak_icons(self):
+        identifier = "vn.risotech.yard"
+        app_loc = self.root / "flatpak-app-deploy"
+        exports_share = self.root / "flatpak-user-exports/share"
+
+        def write_icon(share_root, size, png_size=None, name=None):
+            icon_name = f"{identifier}.png" if name is None else name
+            target = share_root / f"icons/hicolor/{size}x{size}/apps/{icon_name}"
+            target.parent.mkdir(parents=True, exist_ok=True)
+            target.write_bytes(make_png(size if png_size is None else png_size))
+            return target
+
+        write_icon(app_loc / "files/share", 512)
+        write_icon(app_loc / "export/share", 512)
+        write_icon(exports_share, 512)
+        # Unrelated app icons and icon-theme.cache in shared user exports must be ignored.
+        write_icon(exports_share, 512, name="org.flatpak.Builder.png")
+        (exports_share / "icons/hicolor/icon-theme.cache").write_bytes(b"cache")
+
+        def loc_runner(cmd, **_kw):
+            self.assertIn("--show-location", cmd)
+            return 0, str(app_loc) + "\n", ""
+
+        lines, report = checks.verify_installed_flatpak_icons(
+            identifier,
+            exports_share=exports_share,
+            runner=loc_runner,
+            which=lambda name: "/usr/bin/flatpak" if name == "flatpak" else None,
+        )
+        self.assertEqual(len(lines), 3)
+        for line in lines:
+            self.assertIn("512x512 px", line)
+            self.assertIn("bytes", line)
+            self.assertIn("no larger icon", line)
+        self.assertEqual(report["max_icon_size"], 512)
+        self.assertEqual(report["files_share"][0]["width"], 512)
+        self.assertEqual(report["files_share"][0]["height"], 512)
+        self.assertGreater(report["files_share"][0]["bytes"], 0)
+        self.assertEqual(len(report["user_exports_share"]), 1)
+
+        # Reject 1024x1024 icon in any of the three installed locations.
+        for label, share_root in (
+            ("files-share-1024", app_loc / "files/share"),
+            ("export-share-1024", app_loc / "export/share"),
+            ("user-exports-1024", exports_share),
+        ):
+            with self.subTest(case=label):
+                oversized = write_icon(share_root, 1024)
+                try:
+                    with self.assertRaisesRegex(AssertionError, "oversized icon.*1024x1024"):
+                        checks.verify_installed_flatpak_icons(
+                            identifier,
+                            exports_share=exports_share,
+                            runner=loc_runner,
+                            which=lambda name: "/usr/bin/flatpak" if name == "flatpak" else None,
+                        )
+                finally:
+                    oversized.unlink()
+
+        # Reject 1024x1024 PNG bytes stored under 512x512 directory.
+        bad_share = self.root / "bad-png-dim/share"
+        write_icon(bad_share, 512, png_size=1024)
+        with self.assertRaisesRegex(AssertionError, "1024x1024 exceed max 512x512"):
+            checks.verify_flatpak_icons(bad_share, identifier)
+
+        # Reject missing 512x512 icon even if 256x256 exists.
+        only_256 = self.root / "only-256/share"
+        write_icon(only_256, 256)
+        with self.assertRaisesRegex(AssertionError, "missing required 512x512 icon"):
+            checks.verify_flatpak_icons(only_256, identifier)
+
+        # flatpak-build-run fails fast if staged Flatpak output contains a 1024x1024 icon.
+        source = self.make_fake_source()
+        results = self.root / "results-oversized-staged"
+        work_dir = self.root / "work-oversized-staged"
+        work_dir.mkdir()
+        manifest = work_dir / "vn.risotech.yard.json"
+        manifest.write_text("{}", encoding="utf-8")
+        write_icon(work_dir / "share", 512)
+        write_icon(work_dir / "share", 1024)
+        with patch.object(checks, "cleanup_flatpak_app", return_value=["cleaned"]), \
+                patch.object(checks.shutil, "which", return_value="/usr/bin/flatpak"), \
+                patch.object(checks, "_run_cmd", side_effect=AssertionError("builder should not run")):
+            info = checks.run_flatpak_build_run_case(
+                source, results, self.root / "target", work_dir,
+                generated={"product": checks.read_product_toml(source / "app/yard/product.toml"),
+                           "manifest_path": manifest},
+            )
+        self.assertFalse(info["installed"])
+        res_text = (results / "flatpak-build-run/result.txt").read_text(encoding="utf-8")
+        self.assertTrue(res_text.startswith("FAIL\n"))
+        self.assertIn("oversized icon", res_text)
+        self.assertIn("1024x1024", res_text)
 
     def test_non_linux_host_skips_cleanly(self):
         out = self.root / "results-win"
@@ -1855,6 +2211,50 @@ class LinuxFlatpakTests(unittest.TestCase):
                 rpm_path,
                 product=product, arch="x86_64", icon_width=1024, extract_dir=self.root / "rpm-ext-missing-dep",
                 runner=lambda cmd, **_kw: (0, bad_rpm_req, "") if "-qRp" in cmd else rpm_runner(cmd),
+                extractor=lambda _p, d: self.make_extracted_package_tree(d, fmt="rpm"),
+                validator_runner=lambda _t, _a: (0, "OK\n", ""),
+                which=lambda name: f"/usr/bin/{name}",
+            )
+
+        # Reject missing 1024x1024 icon in tarball, .deb, and .rpm when source icon is 1024px.
+        out_no_1024 = self.root / "tar-no-1024"
+        archive_no_1024, digest_no_1024 = self.make_linux_bundle(out_no_1024, icon_width=512, with_metadata=False)
+        cfg_default = (source / "app/yard/product.toml").resolve()
+        res_no_1024 = self.valid_bundle_result(
+            cfg_default, archive_no_1024, digest_no_1024, with_metadata=False, include_span_config=False,
+        )
+        with self.assertRaisesRegex(AssertionError, "1024x1024"):
+            checks.verify_bundle_run(
+                res_no_1024,
+                arch="x86_64",
+                product=product,
+                config=cfg_default,
+                out_dir=out_no_1024,
+                unpack_dir=self.root / "tar-no-1024-unpack",
+                icon_width=1024,
+                expect_metadata=False,
+                allowed_config_paths=(str(cfg_default),),
+                disallowed_markers=(),
+                planted_content_markers=(),
+                validator_runner=lambda _t, _a: (0, "OK\n", ""),
+            )
+
+        deb_no_1024 = "\n".join(line for line in deb_contents.splitlines() if "1024x1024" not in line) + "\n"
+        with self.assertRaisesRegex(AssertionError, "1024x1024"):
+            checks.verify_deb_package(
+                deb_path,
+                product=product, arch="x86_64", icon_width=1024, extract_dir=self.root / "deb-ext-no-1024",
+                runner=lambda cmd, **_kw: (0, deb_no_1024, "") if "-c" in cmd else deb_runner(cmd),
+                validator_runner=lambda _t, _a: (0, "OK\n", ""),
+                which=lambda name: f"/usr/bin/{name}",
+            )
+
+        rpm_no_1024 = "\n".join(line for line in rpm_contents.splitlines() if "1024x1024" not in line) + "\n"
+        with self.assertRaisesRegex(AssertionError, "1024x1024"):
+            checks.verify_rpm_package(
+                rpm_path,
+                product=product, arch="x86_64", icon_width=1024, extract_dir=self.root / "rpm-ext-no-1024",
+                runner=lambda cmd, **_kw: (0, rpm_no_1024, "") if "-qlp" in cmd else rpm_runner(cmd),
                 extractor=lambda _p, d: self.make_extracted_package_tree(d, fmt="rpm"),
                 validator_runner=lambda _t, _a: (0, "OK\n", ""),
                 which=lambda name: f"/usr/bin/{name}",

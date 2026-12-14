@@ -1,6 +1,6 @@
 # icon-set runner coverage
 
-YARD `d6529001ac96680247923fb192a23c33a0a37317`; `ICON_SET_TOUR`; target `icon_set_tour`.
+YARD `dfb5afdc96494ffb62c7020154b48b48ff2f37bf`; `ICON_SET_TOUR`; target `icon_set_tour`.
 
 Each named smoke case checks the rendered title by OCR and its init lifecycle group; captures a screenshot; checks operation fields for private data; the frame checks diagnostic ERRORs. No application evidence is staged.
 
