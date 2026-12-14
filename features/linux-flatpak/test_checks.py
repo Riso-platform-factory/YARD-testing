@@ -1511,21 +1511,44 @@ class LinuxFlatpakTests(unittest.TestCase):
         valid_no_net = "[Context]\nshared=ipc;\nsockets=wayland;fallback-x11;\ndevices=dri;\n"
         summary = checks.verify_flatpak_permissions(valid_no_net, expect_network=False)
         self.assertIn("shared=['ipc']", summary)
+        self.assertIn("matches manifest exactly", summary)
+
+        # Flatpak <=1.16 writes sockets=x11;wayland;fallback-x11; for pre-0.11.3 backcompat.
+        valid_backcompat_x11 = "[Context]\nshared=ipc;\nsockets=x11;wayland;fallback-x11;\ndevices=dri;\n"
+        bc_summary = checks.verify_flatpak_permissions(valid_backcompat_x11, expect_network=False)
+        self.assertIn("sockets=['fallback-x11', 'wayland', 'x11']", bc_summary)
+        self.assertIn("option_socket_cb", bc_summary)
+        self.assertIn("Wayland sessions get no X11 socket", bc_summary)
 
         valid_net = "[Context]\nshared=ipc;network;\nsockets=wayland;fallback-x11;\ndevices=dri;\n"
         checks.verify_flatpak_permissions(valid_net, expect_network=True)
         with self.assertRaisesRegex(AssertionError, "shared mismatch"):
             checks.verify_flatpak_permissions(valid_net, expect_network=False)
 
+        valid_net_bc = "[Context]\nshared=ipc;network;\nsockets=x11;wayland;fallback-x11;\ndevices=dri;\n"
+        checks.verify_flatpak_permissions(valid_net_bc, expect_network=True)
+        with self.assertRaisesRegex(AssertionError, "shared mismatch"):
+            checks.verify_flatpak_permissions(valid_net_bc, expect_network=False)
+
         bad_cases = [
             ("missing-context", "[Environment]\nFOO=1\n"),
             ("filesystem-home", valid_no_net + "filesystems=home;\n"),
             ("filesystem-host", valid_no_net + "filesystems=host;\n"),
-            ("socket-x11", "[Context]\nshared=ipc;\nsockets=wayland;x11;\ndevices=dri;\n"),
+            ("filesystem-home-with-backcompat-x11", valid_backcompat_x11 + "filesystems=home;\n"),
+            ("filesystem-host-with-backcompat-x11", valid_backcompat_x11 + "filesystems=host;\n"),
+            ("socket-x11-alone", "[Context]\nshared=ipc;\nsockets=x11;\ndevices=dri;\n"),
+            ("socket-wayland-x11-without-fallback", "[Context]\nshared=ipc;\nsockets=wayland;x11;\ndevices=dri;\n"),
+            ("socket-fallback-x11-without-wayland", "[Context]\nshared=ipc;\nsockets=fallback-x11;x11;\ndevices=dri;\n"),
+            ("socket-pulseaudio-with-backcompat-x11", "[Context]\nshared=ipc;\nsockets=x11;wayland;fallback-x11;pulseaudio;\ndevices=dri;\n"),
             ("session-bus-socket", "[Context]\nshared=ipc;\nsockets=wayland;fallback-x11;session-bus;\ndevices=dri;\n"),
+            ("session-bus-socket-with-backcompat-x11", "[Context]\nshared=ipc;\nsockets=x11;wayland;fallback-x11;session-bus;\ndevices=dri;\n"),
+            ("system-bus-socket-with-backcompat-x11", "[Context]\nshared=ipc;\nsockets=x11;wayland;fallback-x11;system-bus;\ndevices=dri;\n"),
             ("devices-all", "[Context]\nshared=ipc;\nsockets=wayland;fallback-x11;\ndevices=all;\n"),
+            ("devices-all-with-backcompat-x11", "[Context]\nshared=ipc;\nsockets=x11;wayland;fallback-x11;\ndevices=all;\n"),
             ("session-bus-policy", valid_no_net + "\n[Session Bus Policy]\norg.freedesktop.Notifications=talk\n"),
+            ("session-bus-policy-with-backcompat-x11", valid_backcompat_x11 + "\n[Session Bus Policy]\norg.freedesktop.Notifications=talk\n"),
             ("system-bus-policy", valid_no_net + "\n[System Bus Policy]\norg.freedesktop.NetworkManager=talk\n"),
+            ("system-bus-policy-with-backcompat-x11", valid_backcompat_x11 + "\n[System Bus Policy]\norg.freedesktop.NetworkManager=talk\n"),
         ]
         for label, text in bad_cases:
             with self.subTest(label=label), self.assertRaises(AssertionError):
@@ -3027,6 +3050,35 @@ class LinuxFlatpakTests(unittest.TestCase):
         res = (results / "flatpak-portals/result.txt").read_text(encoding="utf-8")
         self.assertTrue(res.startswith("FAIL\n"))
         self.assertIn("did not install", res)
+
+    def test_flatpak_portals_proceeds_past_backcompat_x11_permissions(self):
+        source = self.make_fake_fixture_source()
+        results = self.root / "results-portals-backcompat"
+        results.mkdir()
+        perm_output = "[Context]\nshared=ipc;\nsockets=x11;wayland;fallback-x11;\ndevices=dri;\n"
+
+        def fake_which(name):
+            return {"flatpak": "/usr/bin/flatpak", "xdotool": "/usr/bin/xdotool", "gdbus": "/usr/bin/gdbus"}.get(name)
+
+        def fake_run(cmd, **_kwargs):
+            if cmd[:4] == ["/usr/bin/flatpak", "info", "--user", "--show-permissions"]:
+                return (0, perm_output, "")
+            if cmd[0] == "/usr/bin/gdbus":
+                return (1, "", "stop-after-permissions-check")
+            raise AssertionError(f"Unexpected command: {cmd!r}")
+
+        with patch.object(checks.shutil, "which", side_effect=fake_which), \
+                patch.object(checks, "_run_cmd", side_effect=fake_run), \
+                patch.object(checks, "_stop_flatpak_process"):
+            checks.run_flatpak_portals_case(
+                source, results, self.root / "work", build_info={"installed": True},
+            )
+
+        checks_txt = (results / "flatpak-portals/checks.txt").read_text(encoding="utf-8")
+        self.assertIn("accepted 'x11' alongside 'fallback-x11'", checks_txt)
+        self.assertIn("option_socket_cb", checks_txt)
+        self.assertIn("stop-after-permissions-check", checks_txt)
+        self.assertNotIn("sockets mismatch", checks_txt)
 
 
 if __name__ == "__main__":

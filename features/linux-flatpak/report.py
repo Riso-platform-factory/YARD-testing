@@ -71,8 +71,9 @@ def rows(report, feature, os_name):
             summary = (
                 "Built the fixture Flatpak offline from `vendor.tar` and `cargo-config.toml` with "
                 "`flatpak-builder` (with host `elfutils`/`eu-strip`), installed it for `--user`, "
-                "verified `flatpak info --show-permissions` matches the manifest's exact minimal "
-                "permissions, verified `share/icons/hicolor/512x512/apps/<id>.png` with no larger "
+                "verified `flatpak info --show-permissions` matches the manifest's minimal "
+                "permissions (accepting Flatpak <=1.16 backcompat `x11` only alongside `fallback-x11`), "
+                "verified `share/icons/hicolor/512x512/apps/<id>.png` with no larger "
                 "icon in both staged output and the installed app, ran the sandboxed app headless "
                 "under X11 until a visible window and "
                 "`~/.var/app/<id>/data/yard/logs/lifecycle.jsonl` appeared, and confirmed no update "

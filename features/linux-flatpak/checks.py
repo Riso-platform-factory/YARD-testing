@@ -2674,10 +2674,11 @@ def verify_flatpak_permissions(text, *, expect_network=False):
 
     actual_sockets = _split_semicolon_set(context.get("sockets", ""))
     expected_sockets = {"wayland", "fallback-x11"}
-    if actual_sockets != expected_sockets:
+    backcompat_x11 = actual_sockets == (expected_sockets | {"x11"})
+    if actual_sockets != expected_sockets and not backcompat_x11:
         raise AssertionError(
             f"flatpak permissions sockets mismatch: actual={sorted(actual_sockets)!r}, "
-            f"expected={sorted(expected_sockets)!r}"
+            f"expected={sorted(expected_sockets)!r} (or with backcompat 'x11' alongside 'fallback-x11')"
         )
 
     actual_devices = _split_semicolon_set(context.get("devices", ""))
@@ -2692,6 +2693,19 @@ def verify_flatpak_permissions(text, *, expect_network=False):
     if actual_filesystems:
         raise AssertionError(
             f"flatpak permissions granted unexpected filesystems: {sorted(actual_filesystems)!r}"
+        )
+
+    if backcompat_x11:
+        return (
+            f"flatpak info --show-permissions matches manifest: "
+            f"shared={sorted(actual_shared)}, sockets={sorted(actual_sockets)} "
+            "(accepted 'x11' alongside 'fallback-x11': Flatpak <=1.16 common/flatpak-context.c "
+            "option_socket_cb ORs FLATPAK_CONTEXT_SOCKET_X11 when parsing --socket=fallback-x11 "
+            "for pre-0.11.3 backcompat per flatpak-build-finish(1); at runtime fallback-x11 takes "
+            "precedence so Wayland sessions get no X11 socket per common/flatpak-run.c "
+            "flatpak_run_add_environment_args / common/flatpak-run-sockets.c "
+            "flatpak_run_add_socket_args_environment and flatpak_run_add_x11_args), "
+            f"devices={sorted(actual_devices)}, filesystems=[], bus policies=none."
         )
 
     return (
@@ -3252,7 +3266,8 @@ def run_flatpak_build_run_case(source, results, target_dir, work_dir, generated=
         if p_code != 0:
             raise AssertionError(f"flatpak info --show-permissions failed (exit {p_code}): {p_err.strip()}")
         extra_files["flatpak-info-permissions.txt"] = perm_out
-        checks_lines.append(verify_flatpak_permissions(perm_out, expect_network=False))
+        perm_summary = verify_flatpak_permissions(perm_out, expect_network=False)
+        checks_lines.append(perm_summary)
 
         installed_icon_lines, installed_icon_report = verify_installed_flatpak_icons(
             identifier,
@@ -3347,10 +3362,16 @@ def run_flatpak_build_run_case(source, results, target_dir, work_dir, generated=
             f"{entry['width']}x{entry['height']} px ({entry['bytes']} bytes)"
             for entry in installed_icon_report["files_share"]
         )
+        perm_detail = (
+            "verified flatpak info --show-permissions matches the manifest "
+            "(accepting Flatpak <=1.16 backcompat 'x11' alongside 'fallback-x11')"
+            if "option_socket_cb" in perm_summary
+            else "verified flatpak info --show-permissions matches the manifest"
+        )
         status = "PASS"
         detail = (
             f"Built fixture {identifier} offline with flatpak-builder ({elapsed:.1f}s), installed for --user, "
-            f"verified flatpak info --show-permissions matches the manifest and installed icons [{icon_sizes}] "
+            f"{perm_detail} and installed icons [{icon_sizes}] "
             "(max 512x512, no larger icon), observed a real visible "
             f"X11 window and lifecycle trace under ~/.var/app/{identifier}/data/{file_name}/logs/ "
             "with no update check or HTTP requests."
@@ -3737,7 +3758,8 @@ def run_flatpak_portals_case(source, results, work_dir, build_info=None):
         if p_code != 0:
             raise AssertionError(f"flatpak info --show-permissions failed (exit {p_code}): {p_err.strip()}")
         extra_files["flatpak-info-permissions.txt"] = perm_out
-        checks_lines.append(verify_flatpak_permissions(perm_out, expect_network=False))
+        perm_summary = verify_flatpak_permissions(perm_out, expect_network=False)
+        checks_lines.append(perm_summary)
 
         # 2. Check session portal interfaces available on the runner.
         gdbus_bin = shutil.which("gdbus")
@@ -4033,6 +4055,7 @@ def run_flatpak_portals_case(source, results, work_dir, build_info=None):
             "identifier": identifier,
             "elapsed_seconds": round(elapsed, 2),
             "permissions_minimal": True,
+            "permissions_note": perm_summary,
             "exported_mime_type": FIXTURE_FILE_TYPE_MIME,
             "gio_mime_resolved": gio_mime_resolved,
             "file_association_method": assoc_method,
