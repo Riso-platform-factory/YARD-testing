@@ -1,6 +1,6 @@
 # linux-flatpak (#39) runner coverage
 
-YARD `4e1deebfcd00e459587daf7886f8dac11eb0fc60`; `cargo xtask bundle linux` (parts A–C; no desktop tour).
+YARD `8da568e28b63f468e61acf3e82ec14428489ff8f`; `cargo xtask bundle linux` (parts A–C; no desktop tour).
 No Linux or Windows hand-test issues are opened (`issues: {"linux": 0, "windows": 0}`).
 
 Part A covers Linux desktop entry metadata (`Comment`, `Categories`, `StartupWMClass`) and AppStream metainfo (`share/metainfo/<identifier>.metainfo.xml`) generated from `[release.linux]` in `product.toml`. Part B covers Flatpak manifest generation (`cargo xtask bundle linux --format flatpak`) using `cargo vendor --locked --versioned-dirs` packed into a deterministic uncompressed `vendor.tar` archive plus `cargo-config.toml` (replacing `flatpak-cargo-generator` / `cargo-sources.json`), and a real offline Flatpak build, user install, permission check, headless X11 launch, lifecycle/updater check, and cleanup on Linux. Part C covers `.deb` (`cargo-deb --no-build`) and `.rpm` (`cargo-generate-rpm`) packaging, package metadata/layout/dependency inspection, and install/run/upgrade/remove in disposable `debian:stable-slim` and `fedora:latest` containers. On Linux, `features/linux-flatpak/checks.py` builds `xtask` once and runs all seven cases in one shared `CARGO_TARGET_DIR`.
