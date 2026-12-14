@@ -4,9 +4,11 @@ import base64
 import hashlib
 import importlib.util
 import json
+import os
 from pathlib import Path
 import socket
 import struct
+import subprocess
 import tempfile
 import tomllib
 from types import SimpleNamespace
@@ -1064,7 +1066,7 @@ class WindowsMsixTests(unittest.TestCase):
         found = checks.find_signtool({"PATH": "", "ProgramFiles(x86)": str(pf86)})
         self.assertEqual(found, pf86 / "Windows Kits/10/bin/10.0.26100.0/x64/signtool.exe")
 
-    def test_run_powershell_strips_psmodulepath_and_uses_encoded_command(self):
+    def test_run_powershell_strips_psmodulepath_and_uses_temp_files(self):
         win_root = self.root / "Windows"
         ps = win_root / "System32/WindowsPowerShell/v1.0/powershell.exe"
         ps.parent.mkdir(parents=True, exist_ok=True)
@@ -1072,22 +1074,56 @@ class WindowsMsixTests(unittest.TestCase):
         captured = {}
 
         def fake_run(cmd, **kwargs):
-            captured["cmd"] = cmd
-            captured["env"] = kwargs["env"]
+            captured["cmd"] = list(cmd)
+            captured["env"] = dict(kwargs["env"])
+            script_path = Path(cmd[cmd.index("-File") + 1])
+            captured["script_path"] = script_path
+            captured["script_bytes"] = script_path.read_bytes()
+            input_path_str = captured["env"].get("MSIX_TEST_INPUT_JSON")
+            if input_path_str:
+                input_path = Path(input_path_str)
+                captured["input_path"] = input_path
+                captured["input_data"] = json.loads(input_path.read_text(encoding="utf-8"))
             return SimpleNamespace(returncode=0, stdout="", stderr="")
 
         with patch.object(checks.subprocess, "run", side_effect=fake_run):
             checks.run_powershell(
                 "Write-Output 'ok'\n",
                 extra_env={"MSIX_TEST_FILE": "sample.msix"},
-                env={"SystemRoot": str(win_root), "PSModulePath": "C:\\pwsh7\\Modules"},
+                env={
+                    "SystemRoot": str(win_root),
+                    "PSModulePath": "C:\\pwsh7\\Modules",
+                    "MSIX_TEST_INPUT_JSON": "stale.json",
+                },
             )
         self.assertEqual(captured["cmd"][0], str(ps))
-        self.assertIn("-EncodedCommand", captured["cmd"])
-        encoded = captured["cmd"][captured["cmd"].index("-EncodedCommand") + 1]
-        self.assertEqual(base64.b64decode(encoded).decode("utf-16-le"), "Write-Output 'ok'")
+        self.assertNotIn("-EncodedCommand", captured["cmd"])
+        self.assertIn("-ExecutionPolicy", captured["cmd"])
+        self.assertEqual(
+            captured["cmd"][captured["cmd"].index("-ExecutionPolicy") + 1],
+            "Bypass",
+        )
+        self.assertIn("-File", captured["cmd"])
+        self.assertTrue(captured["script_bytes"].startswith(b"\xef\xbb\xbf"))
+        self.assertEqual(
+            captured["script_bytes"].decode("utf-8-sig"),
+            "Write-Output 'ok'\n",
+        )
         self.assertNotIn("PSModulePath", captured["env"])
+        self.assertNotIn("MSIX_TEST_INPUT_JSON", captured["env"])
         self.assertEqual(captured["env"]["MSIX_TEST_FILE"], "sample.msix")
+        self.assertFalse(captured["script_path"].exists())
+
+        captured.clear()
+        with patch.object(checks.subprocess, "run", side_effect=fake_run):
+            checks.run_powershell(
+                "Write-Output 'ok'\n",
+                env={"SystemRoot": str(win_root)},
+                json_input={"keys": [r"HKCU\Software\Classes\yard"]},
+            )
+        self.assertEqual(captured["input_data"], {"keys": [r"HKCU\Software\Classes\yard"]})
+        self.assertFalse(captured["script_path"].exists())
+        self.assertFalse(captured["input_path"].exists())
 
     def test_sideload_and_altered_cases_always_remove_cert_even_on_failure(self):
         source = self.make_fake_source()
@@ -1679,7 +1715,6 @@ class WindowsMsixTests(unittest.TestCase):
         self.assertIn("msix-open-url-and-file", obs_timeout["summary"])
 
     def test_inspect_registrations_passes_expected_keys_and_normalizes_ps51_scalar_arrays(self):
-        captured_env = {}
         ps51_payload = {
             "packages": f"{checks.TEST_IDENTITY}_1.2.3.0_x64__abc",
             "manifest_protocols": "yard",
@@ -1716,8 +1751,12 @@ class WindowsMsixTests(unittest.TestCase):
             },
         }
 
-        def fake_ps(script, *, extra_env=None, env=None):
-            captured_env.update(extra_env or {})
+        captured = {}
+
+        def fake_ps(script, *, extra_env=None, env=None, json_input=None):
+            captured["script"] = script
+            captured["extra_env"] = extra_env
+            captured["json_input"] = json_input
             return SimpleNamespace(returncode=0, stdout=json.dumps(ps51_payload), stderr="")
 
         with patch.object(checks, "run_powershell", side_effect=fake_ps):
@@ -1726,12 +1765,13 @@ class WindowsMsixTests(unittest.TestCase):
                 expected_progids=("AppXsingle1",),
             )
 
+        self.assertIsNone(captured["extra_env"])
         self.assertEqual(
-            json.loads(captured_env["MSIX_TEST_EXPECTED_KEYS"]),
+            captured["json_input"]["expected_keys"],
             [r"HKCU\Software\Classes\AppXsingle1"],
         )
         self.assertEqual(
-            json.loads(captured_env["MSIX_TEST_EXPECTED_PROGIDS"]),
+            captured["json_input"]["expected_progids"],
             ["AppXsingle1"],
         )
         self.assertEqual(data["packages"], [f"{checks.TEST_IDENTITY}_1.2.3.0_x64__abc"])
@@ -1740,6 +1780,112 @@ class WindowsMsixTests(unittest.TestCase):
         self.assertEqual(data["scheme"]["matched_progids"], ["AppXsingle1"])
         self.assertEqual(len(data["reprobed_keys"]), 1)
         self.assertEqual(data["reprobed_keys"][0]["matched_progids"], [])
+
+    def test_inspect_registrations_large_key_list_keeps_command_line_and_env_short(self):
+        win_root = self.root / "Windows"
+        ps = win_root / "System32/WindowsPowerShell/v1.0/powershell.exe"
+        ps.parent.mkdir(parents=True, exist_ok=True)
+        ps.write_bytes(b"")
+
+        # Build a key list large enough to exceed Windows' 32,767-character CreateProcess limit.
+        large_keys = tuple(
+            rf"HKCU\Software\Classes\Local Settings\Software\Microsoft\Windows\CurrentVersion"
+            rf"\AppModel\PackageRepository\Extensions\windows.fileTypeAssociation\.yardnote\AppX{i:04d}abcdef1234567890"
+            for i in range(300)
+        )
+        large_progids = tuple(f"AppX{i:04d}abcdef1234567890" for i in range(300))
+        self.assertGreater(len(json.dumps(list(large_keys))), 32767)
+        self.assertGreater(
+            len(base64.b64encode(checks.INSPECT_REGISTRATIONS_SCRIPT.strip().encode("utf-16-le"))),
+            32767,
+        )
+
+        clean_payload = {
+            "packages": [],
+            "manifest_protocols": [],
+            "manifest_file_types": [],
+            "protocol_contract_exists": False,
+            "protocol_contract_keys": [],
+            "file_contract_exists": False,
+            "file_contract_keys": [],
+            "repo_package_key_exists": False,
+            "repo_package_keys": [],
+            "scheme": {
+                "key_exists": False,
+                "registered_to_package": False,
+                "existing_keys": [],
+                "matched_keys": [],
+                "matched_progids": [],
+            },
+            "extensions": {
+                ".yardnote": {
+                    "key_exists": False,
+                    "registered_to_package": False,
+                    "existing_keys": [],
+                    "matched_keys": [],
+                    "matched_progids": [],
+                },
+                ".ynote": {
+                    "key_exists": False,
+                    "registered_to_package": False,
+                    "existing_keys": [],
+                    "matched_keys": [],
+                    "matched_progids": [],
+                },
+            },
+            "appx_progids_for_package": [],
+            "appx_progid_keys": [],
+            "reprobed_keys": [
+                {"key": key, "exists": False, "matches": False, "matched_progids": []}
+                for key in large_keys
+            ],
+        }
+        captured = {}
+
+        def fake_run(cmd, **kwargs):
+            captured["cmd"] = list(cmd)
+            captured["cmdline"] = subprocess.list2cmdline(cmd)
+            captured["env"] = dict(kwargs["env"])
+            script_path = Path(cmd[cmd.index("-File") + 1])
+            input_path = Path(captured["env"]["MSIX_TEST_INPUT_JSON"])
+            captured["script_path"] = script_path
+            captured["input_path"] = input_path
+            captured["script_text"] = script_path.read_text(encoding="utf-8-sig")
+            captured["input_raw"] = input_path.read_text(encoding="utf-8")
+            captured["input_json"] = json.loads(captured["input_raw"])
+            return SimpleNamespace(returncode=0, stdout=json.dumps(clean_payload), stderr="")
+
+        with (
+            patch.dict(os.environ, {"SystemRoot": str(win_root)}, clear=False),
+            patch.object(checks.subprocess, "run", side_effect=fake_run),
+        ):
+            reg, outcome = checks.wait_for_uninstalled_registrations(
+                checks.TEST_IDENTITY,
+                package_full_name=f"{checks.TEST_IDENTITY}_1.2.3.0_x64__abc",
+                package_family_name=f"{checks.TEST_IDENTITY}_abc",
+                expected_keys=large_keys,
+                expected_progids=large_progids,
+            )
+
+        self.assertIsInstance(outcome, str)
+        self.assertIn(f"re-probed {len(large_keys)} install-observed key(s), all clean", outcome)
+        self.assertEqual(len(reg["reprobed_keys"]), len(large_keys))
+        self.assertEqual(captured["cmd"][0], str(ps))
+        self.assertNotIn("-EncodedCommand", captured["cmd"])
+        self.assertIn("-File", captured["cmd"])
+        self.assertLess(len(captured["cmdline"]), 1000)
+        self.assertNotIn("MSIX_TEST_EXPECTED_KEYS", captured["env"])
+        self.assertNotIn("MSIX_TEST_EXPECTED_PROGIDS", captured["env"])
+        for env_key, env_val in captured["env"].items():
+            if env_key.startswith("MSIX_TEST_"):
+                self.assertLess(len(env_val), 1000)
+        self.assertIn("MSIX_TEST_INPUT_JSON", captured["script_text"])
+        self.assertNotIn("MSIX_TEST_EXPECTED_KEYS", captured["script_text"])
+        self.assertGreater(len(captured["input_raw"]), 32767)
+        self.assertEqual(captured["input_json"]["expected_keys"], list(large_keys))
+        self.assertEqual(captured["input_json"]["expected_progids"], list(large_progids))
+        self.assertFalse(captured["script_path"].exists())
+        self.assertFalse(captured["input_path"].exists())
 
     def test_verify_uninstalled_state_strictly_checks_standard_and_reprobed_install_keys(self):
         full_name = f"{checks.TEST_IDENTITY}_1.2.3.0_x64__abc"

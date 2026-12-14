@@ -1154,25 +1154,41 @@ def find_windows_powershell(env=None):
     return Path(found) if found else None
 
 
-def run_powershell(script, *, extra_env=None, env=None):
+def run_powershell(script, *, extra_env=None, env=None, json_input=None):
     base_env = dict(os.environ if env is None else env)
     powershell = find_windows_powershell(base_env)
     if powershell is None:
         raise RuntimeError("Windows PowerShell (powershell.exe) was not found")
     for key in list(base_env):
-        if key.upper() == "PSMODULEPATH":
+        if key.upper() in ("PSMODULEPATH", "MSIX_TEST_INPUT_JSON"):
             base_env.pop(key, None)
     if extra_env:
         base_env.update(extra_env)
-    encoded = base64.b64encode(script.strip().encode("utf-16-le")).decode("ascii")
-    return subprocess.run(
-        [str(powershell), "-NoLogo", "-NoProfile", "-NonInteractive", "-EncodedCommand", encoded],
-        stdout=subprocess.PIPE,
-        stderr=subprocess.PIPE,
-        encoding="utf-8",
-        errors="replace",
-        env=base_env,
-    )
+    with tempfile.TemporaryDirectory(prefix="yard-msix-ps-") as tmp_dir:
+        tmp_path = Path(tmp_dir)
+        script_path = tmp_path / "script.ps1"
+        script_path.write_text(script.strip() + "\n", encoding="utf-8-sig")
+        if json_input is not None:
+            input_path = tmp_path / "input.json"
+            input_path.write_text(json.dumps(json_input), encoding="utf-8")
+            base_env["MSIX_TEST_INPUT_JSON"] = str(input_path)
+        return subprocess.run(
+            [
+                str(powershell),
+                "-NoLogo",
+                "-NoProfile",
+                "-NonInteractive",
+                "-ExecutionPolicy",
+                "Bypass",
+                "-File",
+                str(script_path),
+            ],
+            stdout=subprocess.PIPE,
+            stderr=subprocess.PIPE,
+            encoding="utf-8",
+            errors="replace",
+            env=base_env,
+        )
 
 
 CREATE_AND_TRUST_CERT_SCRIPT = r"""
@@ -2563,21 +2579,18 @@ ConvertTo-Json -InputObject $closed -Compress -Depth 4
 
 INSPECT_REGISTRATIONS_SCRIPT = r"""
 $ErrorActionPreference = 'Stop'
-$identity = $env:MSIX_TEST_IDENTITY
-$scheme = $env:MSIX_TEST_SCHEME
-$exts = @($env:MSIX_TEST_EXTENSIONS -split ',' | Where-Object { $_ })
-$fullName = [string]$env:MSIX_TEST_PACKAGE_FULL
-$familyName = [string]$env:MSIX_TEST_PACKAGE_FAMILY
-$expectedKeys = @()
-if ($env:MSIX_TEST_EXPECTED_KEYS) {
-    $parsedKeys = ConvertFrom-Json -InputObject $env:MSIX_TEST_EXPECTED_KEYS
-    $expectedKeys = @($parsedKeys | Where-Object { $_ } | ForEach-Object { [string]$_ })
+$inputPath = $env:MSIX_TEST_INPUT_JSON
+if (-not $inputPath -or -not (Test-Path -LiteralPath $inputPath -PathType Leaf)) {
+    throw 'MSIX_TEST_INPUT_JSON input file was not provided'
 }
-$expectedProgids = @()
-if ($env:MSIX_TEST_EXPECTED_PROGIDS) {
-    $parsedProgids = ConvertFrom-Json -InputObject $env:MSIX_TEST_EXPECTED_PROGIDS
-    $expectedProgids = @($parsedProgids | Where-Object { $_ } | ForEach-Object { [string]$_ })
-}
+$inputData = ConvertFrom-Json -InputObject ([System.IO.File]::ReadAllText($inputPath, [System.Text.Encoding]::UTF8))
+$identity = [string]$inputData.identity
+$scheme = [string]$inputData.scheme
+$exts = @($inputData.extensions | Where-Object { $_ } | ForEach-Object { [string]$_ })
+$fullName = [string]$inputData.package_full_name
+$familyName = [string]$inputData.package_family_name
+$expectedKeys = @($inputData.expected_keys | Where-Object { $_ } | ForEach-Object { [string]$_ })
+$expectedProgids = @($inputData.expected_progids | Where-Object { $_ } | ForEach-Object { [string]$_ })
 $expectedProgidSet = [System.Collections.Generic.HashSet[string]]::new([StringComparer]::OrdinalIgnoreCase)
 foreach ($ep in $expectedProgids) { [void]$expectedProgidSet.Add($ep) }
 
@@ -2849,8 +2862,7 @@ foreach ($ep in $expectedProgids) {
     }
 }
 
-$reprobed = @()
-foreach ($ek in $expectedKeys) {
+$reprobed = @(foreach ($ek in $expectedKeys) {
     $info = Inspect-RegistryKey (To-PsRegPath $ek) $tokens
     $reprobedProgids = [System.Collections.Generic.HashSet[string]]::new([StringComparer]::OrdinalIgnoreCase)
     foreach ($pidName in $info.appx_progids) {
@@ -2859,13 +2871,13 @@ foreach ($ek in $expectedKeys) {
             [void]$reprobedProgids.Add($pidName)
         }
     }
-    $reprobed += [pscustomobject]@{
+    [pscustomobject]@{
         key = $ek
         exists = [bool]$info.exists
         matches = [bool]$info.matches
         matched_progids = @($reprobedProgids | Where-Object { $_ } | Sort-Object)
     }
-}
+})
 
 ConvertTo-Json -InputObject ([pscustomobject]@{
     packages = $pkgs
@@ -3074,16 +3086,16 @@ def inspect_registrations(
     expected_keys=(),
     expected_progids=(),
 ):
-    extra_env = {
-        "MSIX_TEST_IDENTITY": identity_name,
-        "MSIX_TEST_SCHEME": scheme,
-        "MSIX_TEST_EXTENSIONS": ",".join(extensions),
-        "MSIX_TEST_PACKAGE_FULL": package_full_name or "",
-        "MSIX_TEST_PACKAGE_FAMILY": package_family_name or "",
-        "MSIX_TEST_EXPECTED_KEYS": json.dumps(list(expected_keys)),
-        "MSIX_TEST_EXPECTED_PROGIDS": json.dumps(list(expected_progids)),
+    payload = {
+        "identity": identity_name,
+        "scheme": scheme,
+        "extensions": list(extensions),
+        "package_full_name": package_full_name or "",
+        "package_family_name": package_family_name or "",
+        "expected_keys": list(expected_keys),
+        "expected_progids": list(expected_progids),
     }
-    proc = run_powershell(INSPECT_REGISTRATIONS_SCRIPT, extra_env=extra_env)
+    proc = run_powershell(INSPECT_REGISTRATIONS_SCRIPT, json_input=payload)
     if proc.returncode != 0:
         detail = (proc.stderr or proc.stdout or "").strip()[-400:]
         raise RuntimeError(f"Registration inspection failed (exit {proc.returncode}): {detail}")
