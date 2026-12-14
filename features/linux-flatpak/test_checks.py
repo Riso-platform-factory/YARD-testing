@@ -3080,6 +3080,611 @@ class LinuxFlatpakTests(unittest.TestCase):
         self.assertIn("stop-after-permissions-check", checks_txt)
         self.assertNotIn("sockets mismatch", checks_txt)
 
+    def test_close_flatpak_app_like_user_clean_exit_and_run_end(self):
+        class FakeProc:
+            def __init__(self, exit_on_poll):
+                self.exit_on_poll = exit_on_poll
+                self.polls = 0
+                self.returncode = None
+                self.waits = []
+
+            def poll(self):
+                self.polls += 1
+                if self.polls >= self.exit_on_poll:
+                    self.returncode = 0
+                return self.returncode
+
+            def wait(self, timeout=None):
+                self.waits.append(timeout)
+                return self.returncode
+
+        # Process exits on poll 2; run-end arrives on poll 3 (while an unrelated message
+        # containing the string "run-end" is ignored).
+        lifecycle = self.root / "close-clean-lifecycle.jsonl"
+        lifecycle.write_text(
+            jsonl([
+                {"kind": "run-start", "t": 1, "name": "yard", "version": "0.1.0", "os": "linux"},
+                {"kind": "line", "t": 2, "group": 1, "level": "INFO", "message": "not a run-end record"},
+            ]),
+            encoding="utf-8",
+        )
+        now = [100.0]
+        cmds = []
+        stopped = []
+
+        def fake_runner(cmd, **kw):
+            cmds.append((cmd, kw.get("timeout")))
+            return 0, "", ""
+
+        def fake_sleep(dt):
+            now[0] += dt
+            if now[0] >= 100.4:
+                with lifecycle.open("a", encoding="utf-8") as fh:
+                    fh.write(json.dumps({"kind": "run-end", "t": 50}) + "\n")
+
+        proc = FakeProc(exit_on_poll=2)
+        ok, note = checks.close_flatpak_app_like_user(
+            proc,
+            "vn.risotech.yard",
+            "8388609",
+            lifecycle,
+            timeout=5.0,
+            poll_interval=0.2,
+            xdotool_bin="/usr/bin/xdotool",
+            runner=fake_runner,
+            stop_process=lambda p, ident: stopped.append((p, ident)),
+            monotonic=lambda: now[0],
+            sleep=fake_sleep,
+        )
+        self.assertTrue(ok, note)
+        self.assertIn("ctrl+q", note)
+        self.assertIn("run-end", note)
+        self.assertEqual(
+            cmds,
+            [(["/usr/bin/xdotool", "windowactivate", "--sync", "8388609", "key", "--clearmodifiers", "ctrl+q"], 6)],
+        )
+        self.assertEqual(stopped, [])
+        self.assertEqual(proc.waits, [])
+
+        # Reverse order: run-end already present before process exits on a later poll.
+        lifecycle2 = self.root / "close-clean-reverse.jsonl"
+        lifecycle2.write_text(
+            jsonl([
+                {"kind": "run-start", "t": 1, "name": "yard", "version": "0.1.0", "os": "linux"},
+                {"kind": "run-end", "t": 20},
+            ]),
+            encoding="utf-8",
+        )
+        now2 = [200.0]
+        cmds2 = []
+        stopped2 = []
+        proc2 = FakeProc(exit_on_poll=3)
+        ok2, note2 = checks.close_flatpak_app_like_user(
+            proc2,
+            "vn.risotech.yard",
+            "8388610",
+            lifecycle2,
+            timeout=5.0,
+            poll_interval=0.2,
+            runner=lambda cmd, **_kw: (cmds2.append(cmd) or (0, "", "")),
+            which=lambda name: "/usr/bin/xdotool" if name == "xdotool" else None,
+            stop_process=lambda p, ident: stopped2.append((p, ident)),
+            monotonic=lambda: now2[0],
+            sleep=lambda dt: now2.__setitem__(0, now2[0] + dt),
+        )
+        self.assertTrue(ok2, note2)
+        self.assertEqual(
+            cmds2,
+            [["/usr/bin/xdotool", "windowactivate", "--sync", "8388610", "key", "--clearmodifiers", "ctrl+q"]],
+        )
+        self.assertEqual(stopped2, [])
+
+    def test_close_flatpak_app_like_user_timeout_and_error_fallbacks(self):
+        class StuckProc:
+            def __init__(self, *, exit_on_wait=False):
+                self.returncode = None
+                self.exit_on_wait = exit_on_wait
+                self.waits = []
+
+            def poll(self):
+                return self.returncode
+
+            def wait(self, timeout=None):
+                self.waits.append(timeout)
+                if self.exit_on_wait:
+                    self.returncode = 0
+                    return 0
+                raise checks.subprocess.TimeoutExpired(cmd=["flatpak"], timeout=timeout)
+
+        # 1. Process never exits within bounded timeout -> falls back to windowclose + stop_process.
+        lifecycle_stuck = self.root / "stuck-lifecycle.jsonl"
+        lifecycle_stuck.write_text(
+            jsonl([{"kind": "run-start", "t": 1, "name": "yard", "version": "0.1.0", "os": "linux"}]),
+            encoding="utf-8",
+        )
+        now = [0.0]
+        cmds = []
+        stopped = []
+        proc = StuckProc()
+        ok, detail = checks.close_flatpak_app_like_user(
+            proc,
+            "vn.risotech.yard",
+            "8388609",
+            lifecycle_stuck,
+            timeout=1.0,
+            poll_interval=0.25,
+            xdotool_bin="/usr/bin/xdotool",
+            runner=lambda cmd, **_kw: (cmds.append(cmd) or (0, "", "")),
+            stop_process=lambda p, ident: stopped.append((p, ident)),
+            monotonic=lambda: now[0],
+            sleep=lambda dt: now.__setitem__(0, now[0] + dt),
+        )
+        self.assertFalse(ok)
+        self.assertIn("fell back to forced close", detail)
+        self.assertIn("exited=False", detail)
+        self.assertIn("run_end=False", detail)
+        self.assertEqual(
+            cmds,
+            [
+                ["/usr/bin/xdotool", "windowactivate", "--sync", "8388609", "key", "--clearmodifiers", "ctrl+q"],
+                ["/usr/bin/xdotool", "windowclose", "8388609"],
+            ],
+        )
+        self.assertEqual(proc.waits, [10])
+        self.assertEqual(stopped, [(proc, "vn.risotech.yard")])
+        self.assertGreaterEqual(now[0], 1.0)
+
+        # 2. Process exits after ctrl+q, but trace never records run-end -> fails after timeout.
+        class ExitedAfterQuitProc:
+            def __init__(self):
+                self.returncode = None
+                self.calls = 0
+
+            def poll(self):
+                self.calls += 1
+                if self.calls >= 2:
+                    self.returncode = 0
+                return self.returncode
+
+            def wait(self, timeout=None):
+                return self.returncode
+
+        now2 = [0.0]
+        cmds2 = []
+        stopped2 = []
+        proc2 = ExitedAfterQuitProc()
+        ok2, detail2 = checks.close_flatpak_app_like_user(
+            proc2,
+            "vn.risotech.yard",
+            "8388609",
+            lifecycle_stuck,
+            timeout=0.6,
+            poll_interval=0.2,
+            xdotool_bin="/usr/bin/xdotool",
+            runner=lambda cmd, **_kw: (cmds2.append(cmd) or (0, "", "")),
+            stop_process=lambda p, ident: stopped2.append((p, ident)),
+            monotonic=lambda: now2[0],
+            sleep=lambda dt: now2.__setitem__(0, now2[0] + dt),
+        )
+        self.assertFalse(ok2)
+        self.assertIn("exited=True", detail2)
+        self.assertIn("run_end=False", detail2)
+        self.assertIn("fell back to forced close", detail2)
+        # Process already exited, so windowclose is not called on a dead window.
+        self.assertEqual(
+            cmds2,
+            [["/usr/bin/xdotool", "windowactivate", "--sync", "8388609", "key", "--clearmodifiers", "ctrl+q"]],
+        )
+        self.assertEqual(stopped2, [(proc2, "vn.risotech.yard")])
+
+        # 3. xdotool ctrl+q itself fails -> immediate fallback to windowclose + stop_process.
+        cmds3 = []
+        stopped3 = []
+        proc3 = StuckProc(exit_on_wait=True)
+        ok3, detail3 = checks.close_flatpak_app_like_user(
+            proc3,
+            "vn.risotech.yard",
+            "8388609",
+            lifecycle_stuck,
+            timeout=5.0,
+            xdotool_bin="/usr/bin/xdotool",
+            runner=lambda cmd, **_kw: (cmds3.append(cmd) or ((1, "", "cannot activate window") if "ctrl+q" in cmd else (0, "", ""))),
+            stop_process=lambda p, ident: stopped3.append((p, ident)),
+            monotonic=lambda: 0.0,
+            sleep=lambda _dt: (_ for _ in ()).throw(AssertionError("should not wait when xdotool fails")),
+        )
+        self.assertFalse(ok3)
+        self.assertIn("failed with exit 1", detail3)
+        self.assertIn("cannot activate window", detail3)
+        self.assertIn("fell back to forced close", detail3)
+        self.assertEqual(
+            cmds3,
+            [
+                ["/usr/bin/xdotool", "windowactivate", "--sync", "8388609", "key", "--clearmodifiers", "ctrl+q"],
+                ["/usr/bin/xdotool", "windowclose", "8388609"],
+            ],
+        )
+        self.assertEqual(stopped3, [(proc3, "vn.risotech.yard")])
+
+        # 4. xdotool missing on PATH -> falls back to stop_process and reports failure.
+        stopped4 = []
+        proc4 = StuckProc()
+        ok4, detail4 = checks.close_flatpak_app_like_user(
+            proc4,
+            "vn.risotech.yard",
+            "8388609",
+            lifecycle_stuck,
+            which=lambda _name: None,
+            stop_process=lambda p, ident: stopped4.append((p, ident)),
+        )
+        self.assertFalse(ok4)
+        self.assertIn("xdotool not found on PATH", detail4)
+        self.assertIn("fell back to forced close", detail4)
+        self.assertEqual(stopped4, [(proc4, "vn.risotech.yard")])
+
+        # 5. Process already exited early without run-end -> fails without invoking xdotool.
+        early_proc = SimpleNamespace(returncode=139, poll=lambda: 139)
+        stopped5 = []
+        ok5, detail5 = checks.close_flatpak_app_like_user(
+            early_proc,
+            "vn.risotech.yard",
+            "8388609",
+            lifecycle_stuck,
+            xdotool_bin="/usr/bin/xdotool",
+            runner=lambda cmd, **_kw: (_ for _ in ()).throw(AssertionError(f"unexpected {cmd!r}")),
+            stop_process=lambda p, ident: stopped5.append((p, ident)),
+        )
+        self.assertFalse(ok5)
+        self.assertIn("exited early", detail5)
+        self.assertIn("without trace run-end", detail5)
+
+    def test_verify_flatpak_traces_still_reject_gpui_x11_window_errors(self):
+        product = {"name": "yard", "version": "0.1.0", "identifier": "vn.risotech.yard"}
+        logs_dir = self.root / "x11-err-home/.var/app/vn.risotech.yard/data/yard/logs"
+        logs_dir.mkdir(parents=True)
+        gpui_errors = [
+            (
+                "query-pointer",
+                'X11 QueryPointer failed.: X11 error X11Error { error_kind: Window, error_code: 3, sequence: 302, bad_value: 8388609, minor_opcode: 0, major_opcode: 38, extension_name: None, request_name: Some("QueryPointer") }',
+            ),
+            (
+                "net-wm-state",
+                'X11: Failed to handle property notify: X11 GetProperty for _NET_WM_STATE failed.: X11 error X11Error { error_kind: Window, error_code: 3, sequence: 304, bad_value: 8388609, minor_opcode: 0, major_opcode: 20, extension_name: None, request_name: Some("GetProperty") }',
+            ),
+        ]
+        for label, message in gpui_errors:
+            with self.subTest(kind=label):
+                run_trace = jsonl([
+                    {"kind": "run-start", "t": 1, "name": "yard", "version": "0.1.0", "os": "linux"},
+                    {"kind": "group-start", "t": 2, "id": 1, "name": "window-open", "fields": {}},
+                    {"kind": "group-start", "t": 3, "id": 2, "name": "app-running", "fields": {}},
+                    {"kind": "line", "t": 4, "group": 2, "level": "ERROR", "target": "", "message": message, "fields": {}},
+                    {"kind": "run-end", "t": 5},
+                ])
+                with self.assertRaisesRegex(AssertionError, "Unexpected ERROR"):
+                    checks.verify_flatpak_run_trace(
+                        run_trace, "", product=product, expected_logs_dir=logs_dir, update_url=None,
+                    )
+
+                portal_trace = jsonl([
+                    {"kind": "run-start", "t": 1, "name": "yard", "version": "0.1.0", "os": "linux"},
+                    {"kind": "group-start", "t": 2, "id": 1, "name": "window-open", "fields": {}},
+                    {"kind": "group-start", "t": 3, "id": 2, "name": "instance-request", "fields": {}},
+                    {"kind": "line", "t": 4, "group": 2, "level": "DEBUG", "message": "received", "fields": {"urls": 0, "paths": 1}},
+                    {"kind": "group-start", "t": 5, "id": 3, "name": "files-open", "fields": {"count": 1}},
+                    {"kind": "group-start", "t": 6, "id": 4, "name": "file-open", "fields": {}},
+                    {"kind": "line", "t": 7, "group": 4, "level": "INFO", "message": "refused", "fields": {"reason": "no handler"}},
+                    {"kind": "line", "t": 8, "group": 2, "level": "ERROR", "target": "", "message": message, "fields": {}},
+                    {"kind": "run-end", "t": 9},
+                ])
+                with self.assertRaisesRegex(AssertionError, "Unexpected ERROR"):
+                    checks.verify_flatpak_file_association_evidence(
+                        portal_trace, "", "", host_forbidden_markers=("secret",), require_documents_portal=False,
+                    )
+
+    def test_flatpak_build_run_uses_user_close_and_fails_on_fallback(self):
+        perm_output = "[Context]\nshared=ipc;\nsockets=wayland;fallback-x11;\ndevices=dri;\n"
+        for mode in ("clean", "fallback"):
+            with self.subTest(mode=mode):
+                source = self.make_fake_fixture_source()
+                results = self.root / f"results-build-close-{mode}"
+                work_dir = self.root / f"work-build-close-{mode}"
+                work_dir.mkdir()
+                manifest = work_dir / "vn.risotech.yard.json"
+                manifest.write_text("{}", encoding="utf-8")
+                fake_home = self.root / f"home-build-close-{mode}"
+                logs_dir = fake_home / ".var/app/vn.risotech.yard/data/yard/logs"
+                lifecycle_file = logs_dir / "lifecycle.jsonl"
+
+                cmds = []
+                stopped = []
+
+                class FakeAppProc:
+                    def __init__(self):
+                        self.returncode = None
+
+                    def poll(self):
+                        return self.returncode
+
+                    def wait(self, timeout=None):
+                        if self.returncode is None:
+                            raise checks.subprocess.TimeoutExpired(cmd=["flatpak"], timeout=timeout)
+                        return self.returncode
+
+                app_proc = FakeAppProc()
+
+                def fake_popen(_cmd, **_kw):
+                    logs_dir.mkdir(parents=True, exist_ok=True)
+                    lifecycle_file.write_text(
+                        jsonl([
+                            {"kind": "run-start", "t": 1, "name": "yard", "version": "0.1.0", "os": "linux"},
+                            {"kind": "group-start", "t": 2, "id": 1, "name": "window-open", "fields": {}},
+                            {"kind": "group-start", "t": 3, "id": 2, "name": "app-running", "fields": {}},
+                        ]),
+                        encoding="utf-8",
+                    )
+                    return app_proc
+
+                def fake_run(cmd, **_kw):
+                    cmds.append(cmd)
+                    if cmd[0].endswith("flatpak") and "--show-permissions" in cmd:
+                        return 0, perm_output, ""
+                    if cmd[0].endswith("xdotool") and "ctrl+q" in cmd:
+                        if mode == "clean":
+                            with lifecycle_file.open("a", encoding="utf-8") as fh:
+                                fh.write(json.dumps({"kind": "run-end", "t": 10}) + "\n")
+                            app_proc.returncode = 0
+                        return 0, "", ""
+                    return 0, "", ""
+
+                def fake_which(name):
+                    if name == "import":
+                        return None
+                    return f"/usr/bin/{name}"
+
+                def fake_stop(proc, ident):
+                    if proc is not None and proc.poll() is None:
+                        stopped.append(ident)
+                        proc.returncode = -15
+
+                now = [0.0]
+
+                def fake_sleep(dt):
+                    now[0] += max(dt, 1.0)
+
+                with patch.object(checks, "cleanup_flatpak_app", return_value=["cleaned"]), \
+                        patch.object(checks.shutil, "which", side_effect=fake_which), \
+                        patch.object(checks, "_run_cmd", side_effect=fake_run), \
+                        patch.object(checks, "verify_installed_flatpak_icons", return_value=(
+                            ["icons ok"], {"files_share": [{"width": 512, "height": 512, "bytes": 123}]},
+                        )), \
+                        patch.object(checks, "flatpak_app_logs_dir", return_value=logs_dir), \
+                        patch.object(checks, "find_flatpak_x11_window", return_value=("8388609", 'WM_NAME="yard"')), \
+                        patch.object(checks.subprocess, "Popen", side_effect=fake_popen), \
+                        patch.object(checks, "_stop_flatpak_process", side_effect=fake_stop), \
+                        patch.object(checks, "FLATPAK_USER_CLOSE_TIMEOUT_SECONDS", 2.0), \
+                        patch.object(checks.time, "monotonic", side_effect=lambda: now[0]), \
+                        patch.object(checks.time, "sleep", side_effect=fake_sleep):
+                    checks.run_flatpak_build_run_case(
+                        source,
+                        results,
+                        self.root / "target",
+                        work_dir,
+                        generated={"product": checks.read_product_toml(source / checks.FIXTURE_REL_CONFIG),
+                                   "manifest_path": manifest},
+                    )
+
+                res_text = (results / "flatpak-build-run/result.txt").read_text(encoding="utf-8")
+                self.assertTrue(any("ctrl+q" in cmd and "windowactivate" in cmd for cmd in cmds), cmds)
+                self.assertTrue((results / "flatpak-build-run/home/logs/lifecycle.jsonl").is_file())
+                if mode == "clean":
+                    self.assertTrue(res_text.startswith("PASS\n"), res_text)
+                    self.assertFalse(any("windowclose" in cmd for cmd in cmds), cmds)
+                    self.assertEqual(stopped, [])
+                else:
+                    self.assertTrue(res_text.startswith("FAIL\n"), res_text)
+                    self.assertIn("fell back to forced close", res_text)
+                    self.assertTrue(any("windowclose" in cmd for cmd in cmds), cmds)
+                    self.assertEqual(stopped, ["vn.risotech.yard"])
+
+    def test_flatpak_portals_uses_user_close_for_both_runs_and_fails_on_fallback(self):
+        perm_output = "[Context]\nshared=ipc;\nsockets=wayland;fallback-x11;\ndevices=dri;\n"
+        portal_introspect = (
+            "interface org.freedesktop.portal.FileChooser {}\n"
+            "interface org.freedesktop.portal.OpenURI {}\n"
+        )
+        doc_dbus_text = (
+            "method call time=1.0 sender=:1.42 -> destination=org.freedesktop.portal.Documents "
+            "serial=7 path=/org/freedesktop/portal/documents; "
+            "interface=org.freedesktop.portal.Documents; member=AddFull\n"
+            '   string "vn.risotech.yard"\n'
+        )
+        ou_dbus_text = (
+            "method call time=2.0 sender=:1.50 -> destination=org.freedesktop.portal.Desktop "
+            "serial=11 path=/org/freedesktop/portal/desktop; "
+            "interface=org.freedesktop.portal.OpenURI; member=OpenDirectory\n"
+            '   string ""\n'
+        )
+        desktop_text = (
+            "[Desktop Entry]\n"
+            "Version=1.0\n"
+            "Type=Application\n"
+            "Name=yard\n"
+            "Exec=/usr/bin/flatpak run --file-forwarding vn.risotech.yard @@u %U @@\n"
+            "MimeType=x-scheme-handler/yard;application/x-yard-fixture-note;\n"
+        )
+        mime_text = (
+            '<mime-info xmlns="http://www.freedesktop.org/standards/shared-mime-info">\n'
+            '  <mime-type type="application/x-yard-fixture-note">\n'
+            '    <glob pattern="*.yardnote"/>\n'
+            "  </mime-type>\n"
+            "</mime-info>\n"
+        )
+
+        for mode in ("clean", "fa-fallback", "ou-fallback"):
+            with self.subTest(mode=mode):
+                source = self.make_fake_fixture_source()
+                results = self.root / f"results-portals-close-{mode}"
+                work_dir = self.root / f"work-portals-close-{mode}"
+                work_dir.mkdir()
+                fake_home = self.root / f"home-portals-close-{mode}"
+                data_root = fake_home / ".var/app/vn.risotech.yard"
+                logs_dir = data_root / "data/yard/logs"
+                lifecycle_file = logs_dir / "lifecycle.jsonl"
+
+                cmds = []
+                stopped = []
+                run_index = [0]
+                current_proc = [None]
+
+                class FakePortalProc:
+                    def __init__(self, idx):
+                        self.idx = idx
+                        self.returncode = None
+
+                    def poll(self):
+                        return self.returncode
+
+                    def wait(self, timeout=None):
+                        if self.returncode is None:
+                            raise checks.subprocess.TimeoutExpired(cmd=["flatpak"], timeout=timeout)
+                        return self.returncode
+
+                def fake_popen(_cmd, **_kw):
+                    run_index[0] += 1
+                    idx = run_index[0]
+                    proc = FakePortalProc(idx)
+                    current_proc[0] = proc
+                    logs_dir.mkdir(parents=True, exist_ok=True)
+                    if idx == 1:
+                        lifecycle_file.write_text(
+                            jsonl([
+                                {"kind": "run-start", "t": 1, "name": "yard", "version": "0.1.0", "os": "linux"},
+                                {"kind": "group-start", "t": 2, "id": 1, "name": "window-open", "fields": {}},
+                                {"kind": "group-start", "t": 3, "id": 2, "name": "app-running", "fields": {}},
+                            ]),
+                            encoding="utf-8",
+                        )
+                    else:
+                        lifecycle_file.write_text(
+                            jsonl([
+                                {"kind": "run-start", "t": 1, "name": "yard", "version": "0.1.0", "os": "linux"},
+                                {"kind": "group-start", "t": 2, "id": 1, "name": "toast-show", "fields": {"kind": "warning"}},
+                                {"kind": "group-start", "t": 3, "id": 2, "name": "app-running", "fields": {}},
+                            ]),
+                            encoding="utf-8",
+                        )
+                    return proc
+
+                def fake_start_dbus_monitor(log_path, _rules):
+                    Path(log_path).write_text(
+                        doc_dbus_text if "file-assoc" in Path(log_path).name else ou_dbus_text,
+                        encoding="utf-8",
+                    )
+                    return None, None, None
+
+                def fake_run(cmd, **_kw):
+                    cmds.append(cmd)
+                    if cmd[0].endswith("flatpak") and "--show-permissions" in cmd:
+                        return 0, perm_output, ""
+                    if cmd[0].endswith("gdbus"):
+                        return 0, portal_introspect, ""
+                    if cmd[0].endswith("gio") and cmd[1] == "info":
+                        return 0, "  standard::content-type: application/x-yard-fixture-note\n", ""
+                    if cmd[0].endswith("gio") and cmd[1] == "mime":
+                        return 0, "Default application: vn.risotech.yard.desktop\n", ""
+                    if cmd[0].endswith("gio") and cmd[1] == "open":
+                        with lifecycle_file.open("a", encoding="utf-8") as fh:
+                            fh.write(jsonl([
+                                {"kind": "group-start", "t": 4, "id": 3, "name": "instance-request", "fields": {}},
+                                {"kind": "line", "t": 5, "group": 3, "level": "DEBUG", "message": "received", "fields": {"urls": 0, "paths": 1}},
+                                {"kind": "group-start", "t": 6, "id": 4, "name": "files-open", "fields": {"count": 1}},
+                                {"kind": "group-start", "t": 7, "id": 5, "name": "file-open", "fields": {}},
+                                {"kind": "line", "t": 8, "group": 5, "level": "INFO", "message": "refused", "fields": {"reason": "no handler"}},
+                            ]))
+                        return 0, "", ""
+                    if cmd[0].endswith("xdotool") and "ctrl+shift+p" in cmd:
+                        with lifecycle_file.open("a", encoding="utf-8") as fh:
+                            fh.write(jsonl([
+                                {"kind": "line", "t": 4, "group": 2, "level": "DEBUG", "message": "commands listed", "fields": {}},
+                            ]))
+                        return 0, "", ""
+                    if cmd[0].endswith("xdotool") and "Return" in cmd:
+                        with lifecycle_file.open("a", encoding="utf-8") as fh:
+                            fh.write(jsonl([
+                                {"kind": "group-start", "t": 5, "id": 3, "name": "toast-action", "fields": {"kind": "warning"}},
+                                {"kind": "group-start", "t": 6, "id": 4, "name": "external-open", "fields": {"kind": "reveal"}},
+                                {"kind": "line", "t": 7, "group": 4, "level": "DEBUG", "message": "handed off", "fields": {}},
+                            ]))
+                        return 0, "", ""
+                    if cmd[0].endswith("xdotool") and "ctrl+q" in cmd:
+                        idx = run_index[0]
+                        should_hang = (idx == 1 and mode == "fa-fallback") or (idx == 2 and mode == "ou-fallback")
+                        if not should_hang:
+                            with lifecycle_file.open("a", encoding="utf-8") as fh:
+                                fh.write(json.dumps({"kind": "run-end", "t": 20}) + "\n")
+                            current_proc[0].returncode = 0
+                        return 0, "", ""
+                    return 0, "", ""
+
+                def fake_which(name):
+                    if name == "import":
+                        return None
+                    return f"/usr/bin/{name}"
+
+                def fake_stop(proc, ident):
+                    if proc is not None and proc.poll() is None:
+                        stopped.append((proc.idx, ident))
+                        proc.returncode = -15
+
+                now = [0.0]
+
+                def fake_sleep(dt):
+                    now[0] += max(dt, 1.0)
+
+                with patch.object(checks.shutil, "which", side_effect=fake_which), \
+                        patch.object(checks, "_run_cmd", side_effect=fake_run), \
+                        patch.object(checks, "verify_exported_flatpak_desktop_and_mime", return_value=("exported ok", desktop_text, mime_text)), \
+                        patch.object(checks, "verify_flatpak_icons", return_value=("icons ok", [])), \
+                        patch.object(checks, "flatpak_app_data_dir", return_value=data_root), \
+                        patch.object(checks, "flatpak_app_logs_dir", return_value=logs_dir), \
+                        patch.object(checks, "_start_dbus_monitor", side_effect=fake_start_dbus_monitor), \
+                        patch.object(checks, "_stop_dbus_monitor"), \
+                        patch.object(checks, "find_flatpak_x11_window", return_value=("12582913", 'WM_NAME="yard"')), \
+                        patch.object(checks.subprocess, "Popen", side_effect=fake_popen), \
+                        patch.object(checks, "_stop_flatpak_process", side_effect=fake_stop), \
+                        patch.object(checks, "FLATPAK_USER_CLOSE_TIMEOUT_SECONDS", 2.0), \
+                        patch.object(checks.time, "monotonic", side_effect=lambda: now[0]), \
+                        patch.object(checks.time, "sleep", side_effect=fake_sleep):
+                    checks.run_flatpak_portals_case(
+                        source, results, work_dir, build_info={"installed": True},
+                    )
+
+                res_text = (results / "flatpak-portals/result.txt").read_text(encoding="utf-8")
+                ctrl_q_cmds = [cmd for cmd in cmds if "ctrl+q" in cmd and "windowactivate" in cmd]
+                windowclose_cmds = [cmd for cmd in cmds if "windowclose" in cmd]
+                if mode == "clean":
+                    self.assertTrue(res_text.startswith("PASS\n"), res_text)
+                    self.assertEqual(len(ctrl_q_cmds), 2, cmds)
+                    self.assertEqual(windowclose_cmds, [])
+                    self.assertEqual(stopped, [])
+                elif mode == "fa-fallback":
+                    self.assertTrue(res_text.startswith("FAIL\n"), res_text)
+                    self.assertIn("File-association Flatpak run", res_text)
+                    self.assertIn("fell back to forced close", res_text)
+                    self.assertEqual(len(ctrl_q_cmds), 1)
+                    self.assertEqual(len(windowclose_cmds), 1)
+                    self.assertEqual(stopped, [(1, "vn.risotech.yard")])
+                    self.assertTrue((results / "flatpak-portals/file-assoc-lifecycle.jsonl").is_file())
+                else:
+                    self.assertTrue(res_text.startswith("FAIL\n"), res_text)
+                    self.assertIn("OpenURI Flatpak run", res_text)
+                    self.assertIn("fell back to forced close", res_text)
+                    self.assertEqual(len(ctrl_q_cmds), 2)
+                    self.assertEqual(len(windowclose_cmds), 1)
+                    self.assertEqual(stopped, [(2, "vn.risotech.yard")])
+                    self.assertTrue((results / "flatpak-portals/open-uri-lifecycle.jsonl").is_file())
+
 
 if __name__ == "__main__":
     unittest.main()

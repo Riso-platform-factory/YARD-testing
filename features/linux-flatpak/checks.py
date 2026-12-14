@@ -3106,6 +3106,10 @@ def run_flatpak_manifest_case(source, results, target_dir, work_dir):
     return generated
 
 
+FLATPAK_USER_CLOSE_TIMEOUT_SECONDS = 15.0
+FLATPAK_USER_CLOSE_POLL_SECONDS = 0.2
+
+
 def _stop_flatpak_process(proc, identifier):
     if proc is None:
         return
@@ -3122,6 +3126,154 @@ def _stop_flatpak_process(proc, identifier):
             except subprocess.TimeoutExpired:
                 proc.kill()
                 proc.wait(timeout=5)
+
+
+def _trace_has_run_end(lifecycle_file):
+    if lifecycle_file is None:
+        return False
+    path = Path(lifecycle_file)
+    if not path.is_file():
+        return False
+    text = path.read_text(encoding="utf-8", errors="replace")
+    for raw in text.splitlines():
+        raw = raw.strip()
+        if not raw or "run-end" not in raw:
+            continue
+        try:
+            record = json.loads(raw)
+        except json.JSONDecodeError:
+            continue
+        if isinstance(record, dict) and record.get("kind") == "run-end":
+            return True
+    return False
+
+
+def _force_close_flatpak_app(
+    proc,
+    identifier,
+    win_id,
+    *,
+    xdotool_bin=None,
+    runner=None,
+    stop_process=None,
+):
+    if runner is None:
+        runner = _run_cmd
+    if stop_process is None:
+        stop_process = _stop_flatpak_process
+    if proc is not None and proc.poll() is None and win_id is not None and xdotool_bin:
+        runner([xdotool_bin, "windowclose", win_id], timeout=6)
+        try:
+            proc.wait(timeout=10)
+        except subprocess.TimeoutExpired:
+            pass
+    stop_process(proc, identifier)
+
+
+def close_flatpak_app_like_user(
+    proc,
+    identifier,
+    win_id,
+    lifecycle_file,
+    *,
+    timeout=None,
+    poll_interval=None,
+    xdotool_bin=None,
+    runner=None,
+    which=None,
+    stop_process=None,
+    monotonic=None,
+    sleep=None,
+):
+    if proc is None:
+        return True, f"Flatpak app {identifier} had no active process to close."
+
+    if timeout is None:
+        timeout = FLATPAK_USER_CLOSE_TIMEOUT_SECONDS
+    if poll_interval is None:
+        poll_interval = FLATPAK_USER_CLOSE_POLL_SECONDS
+    if runner is None:
+        runner = _run_cmd
+    if which is None:
+        which = shutil.which
+    if stop_process is None:
+        stop_process = _stop_flatpak_process
+    if monotonic is None:
+        monotonic = time.monotonic
+    if sleep is None:
+        sleep = time.sleep
+
+    resolved_xdotool = xdotool_bin if xdotool_bin is not None else which("xdotool")
+
+    if proc.poll() is not None:
+        saw_run_end = _trace_has_run_end(lifecycle_file)
+        if saw_run_end:
+            return (
+                True,
+                f"Flatpak app {identifier} already exited (code {proc.returncode}) with trace run-end.",
+            )
+        stop_process(proc, identifier)
+        return (
+            False,
+            f"Flatpak app {identifier} exited early (code {proc.returncode}) without trace run-end before user close.",
+        )
+
+    if win_id is None or not resolved_xdotool:
+        reason = "no window id" if win_id is None else "xdotool not found on PATH"
+        _force_close_flatpak_app(
+            proc,
+            identifier,
+            win_id,
+            xdotool_bin=resolved_xdotool,
+            runner=runner,
+            stop_process=stop_process,
+        )
+        return (
+            False,
+            f"Could not close Flatpak app {identifier} via user quit ({reason}); fell back to forced close.",
+        )
+
+    quit_cmd = [resolved_xdotool, "windowactivate", "--sync", win_id, "key", "--clearmodifiers", "ctrl+q"]
+    q_code, _q_out, q_err = runner(quit_cmd, timeout=6)
+
+    deadline = monotonic() + timeout
+    exited = proc.poll() is not None
+    saw_run_end = _trace_has_run_end(lifecycle_file)
+    if q_code == 0 or exited:
+        while not (exited and saw_run_end) and monotonic() < deadline:
+            sleep(poll_interval)
+            exited = proc.poll() is not None
+            saw_run_end = _trace_has_run_end(lifecycle_file)
+
+    if exited and saw_run_end:
+        return (
+            True,
+            f"Closed Flatpak app {identifier} window {win_id} via xdotool ctrl+q; "
+            f"process exited (code {proc.returncode}) with trace run-end.",
+        )
+
+    _force_close_flatpak_app(
+        proc,
+        identifier,
+        win_id,
+        xdotool_bin=resolved_xdotool,
+        runner=runner,
+        stop_process=stop_process,
+    )
+    if q_code != 0 and not exited:
+        err_note = f" ({q_err.strip()})" if q_err and q_err.strip() else ""
+        return (
+            False,
+            f"User-like close (`xdotool windowactivate --sync {win_id} key --clearmodifiers ctrl+q`) "
+            f"failed with exit {q_code}{err_note} for Flatpak app {identifier}; "
+            "fell back to forced close (`xdotool windowclose` / process termination).",
+        )
+    return (
+        False,
+        f"Flatpak app {identifier} window {win_id} did not exit cleanly with trace run-end within "
+        f"{timeout:.1f}s after xdotool ctrl+q (exited={exited}, run_end={saw_run_end}); "
+        "fell back to forced close (`xdotool windowclose` / process termination).",
+    )
 
 
 def run_flatpak_build_run_case(source, results, target_dir, work_dir, generated=None, *, cleanup_after=True):
@@ -3318,13 +3470,17 @@ def run_flatpak_build_run_case(source, results, target_dir, work_dir, generated=
                 _run_cmd(["import", "-window", "root", str(case_dir / "window.png")], timeout=10)
                 _run_cmd(["import", "-window", win_id, str(case_dir / "app-window.png")], timeout=10)
 
-            if win_id is not None and proc.poll() is None and shutil.which("xdotool"):
-                _run_cmd(["xdotool", "windowclose", win_id], timeout=6)
-                try:
-                    proc.wait(timeout=10)
-                except subprocess.TimeoutExpired:
-                    pass
-            _stop_flatpak_process(proc, identifier)
+            close_ok = True
+            close_note = ""
+            if win_id is not None:
+                close_ok, close_note = close_flatpak_app_like_user(
+                    proc,
+                    identifier,
+                    win_id,
+                    lifecycle_file,
+                )
+            else:
+                _stop_flatpak_process(proc, identifier)
             proc = None
 
         run_stdout = run_stdout_path.read_text(encoding="utf-8", errors="replace") if run_stdout_path.is_file() else ""
@@ -3338,6 +3494,8 @@ def run_flatpak_build_run_case(source, results, target_dir, work_dir, generated=
         checks_lines.append(f"Observed visible Flatpak X11 window id={win_id} ({win_props}).")
 
         if not lifecycle_file.is_file():
+            if not close_ok:
+                raise AssertionError(close_note)
             raise AssertionError(f"Flatpak app did not write lifecycle trace at {lifecycle_file}")
         app_lifecycle_text = lifecycle_file.read_text(encoding="utf-8", errors="replace")
         app_diag_text = (
@@ -3348,6 +3506,10 @@ def run_flatpak_build_run_case(source, results, target_dir, work_dir, generated=
         extra_files["home/logs/lifecycle.jsonl"] = app_lifecycle_text
         if app_diag_text:
             extra_files[f"home/logs/{product['name']}.log"] = app_diag_text
+
+        if not close_ok:
+            raise AssertionError(close_note)
+        checks_lines.append(close_note)
 
         checks_lines.append(
             verify_flatpak_run_trace(
@@ -3916,12 +4078,13 @@ def run_flatpak_portals_case(source, results, work_dir, build_info=None):
 
             _wait_for_trace_token(lifecycle_file, '"file-open"', timeout=5.0, proc=proc)
             time.sleep(0.5)
-            _run_cmd([xdotool_bin, "windowclose", win_id], timeout=6)
-            try:
-                proc.wait(timeout=10)
-            except subprocess.TimeoutExpired:
-                pass
-            _stop_flatpak_process(proc, identifier)
+            fa_close_ok, fa_close_note = close_flatpak_app_like_user(
+                proc,
+                identifier,
+                win_id,
+                lifecycle_file,
+                xdotool_bin=xdotool_bin,
+            )
             proc = None
 
         _stop_dbus_monitor(*monitor_state)
@@ -3933,6 +4096,9 @@ def run_flatpak_portals_case(source, results, work_dir, build_info=None):
         extra_files["file-assoc-lifecycle.jsonl"] = fa_lifecycle
         if fa_diag:
             extra_files["file-assoc-yard.log"] = fa_diag
+        if not fa_close_ok:
+            raise AssertionError(f"File-association Flatpak run: {fa_close_note}")
+        checks_lines.append(f"File-association close: {fa_close_note}")
         checks_lines.append(
             verify_flatpak_file_association_evidence(
                 fa_lifecycle,
@@ -4016,12 +4182,13 @@ def run_flatpak_portals_case(source, results, work_dir, build_info=None):
             # Dismiss any GTK AppChooser popup before closing the Flatpak window.
             _run_cmd([xdotool_bin, "key", "--clearmodifiers", "Escape"], timeout=5)
             time.sleep(0.2)
-            _run_cmd([xdotool_bin, "windowclose", win_id], timeout=6)
-            try:
-                proc.wait(timeout=10)
-            except subprocess.TimeoutExpired:
-                pass
-            _stop_flatpak_process(proc, identifier)
+            ou_close_ok, ou_close_note = close_flatpak_app_like_user(
+                proc,
+                identifier,
+                win_id,
+                lifecycle_file,
+                xdotool_bin=xdotool_bin,
+            )
             proc = None
 
         _stop_dbus_monitor(*monitor_state)
@@ -4033,6 +4200,9 @@ def run_flatpak_portals_case(source, results, work_dir, build_info=None):
         extra_files["open-uri-lifecycle.jsonl"] = ou_lifecycle
         if ou_diag:
             extra_files["open-uri-yard.log"] = ou_diag
+        if not ou_close_ok:
+            raise AssertionError(f"OpenURI Flatpak run: {ou_close_note}")
+        checks_lines.append(f"OpenURI close: {ou_close_note}")
         checks_lines.append(
             verify_flatpak_open_uri_evidence(
                 ou_lifecycle,
