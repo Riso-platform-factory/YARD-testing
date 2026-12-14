@@ -1,5 +1,5 @@
 {
-  "commit": "2aa97f4ebf7fd0232fbcf255cdc10b0ec3228023",
+  "commit": "ced86ac9fda192ffb1b8e6ceae468c3e93e9ef11",
   "tour": null,
   "build_log": "linux-flatpak",
   "label": "linux-flatpak",
@@ -11,14 +11,17 @@
     "linux": [
       "linux-metadata-bundle",
       "linux-metadata-refused",
-      "linux-metadata-absent"
+      "linux-metadata-absent",
+      "flatpak-manifest",
+      "flatpak-build-run"
     ],
     "windows": []
   },
   "no_app_cases": [
     "linux-metadata-bundle",
     "linux-metadata-refused",
-    "linux-metadata-absent"
+    "linux-metadata-absent",
+    "flatpak-manifest"
   ],
   "diagnostic_log": "xtask.log"
 }

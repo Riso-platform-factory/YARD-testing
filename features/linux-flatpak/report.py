@@ -1,4 +1,4 @@
-"""Summarize linux-flatpak part A (desktop metadata and AppStream metainfo) checks."""
+"""Summarize linux-flatpak parts A–B (desktop metadata, AppStream, Flatpak) checks."""
 
 
 def rows(report, feature, os_name):
@@ -31,5 +31,24 @@ def rows(report, feature, os_name):
                 "`StartupWMClass` (no `Comment` or `Categories`) and passed `desktop-file-validate`, "
                 "no `share/metainfo` file was written, and trace logged `metadata` with zero "
                 "categories and `comment=false`, `metainfo=false` with no extra paths."
+            )
+        elif row["case"] == "flatpak-manifest":
+            row["detail"] = (
+                "Generated Flatpak manifest and `cargo-sources.json` from the clean pinned YARD "
+                "checkout with `[release.linux]` metadata: verified `id`, Freedesktop 26.08 "
+                "runtime/SDK and `rust-stable` extension, `command`, exact minimal `finish-args` "
+                "(no network without `network = true`, adding only `--share=network` with it; "
+                "never home, host, session or system bus), `file` sources and `PRODUCT_CONFIG`; "
+                "`desktop-file-validate` and `appstreamcli validate --no-net` passed on staged "
+                "files; `flatpak-builder-lint manifest` reported no unexpected errors or warnings."
+            )
+        elif row["case"] == "flatpak-build-run":
+            row["detail"] = (
+                "Built the Flatpak offline from `cargo-sources.json` with `flatpak-builder`, "
+                "installed it for the user, verified `flatpak info --show-permissions` matches "
+                "the manifest's exact minimal permissions, ran the sandboxed app headless under "
+                "X11 until a visible window and `~/.var/app/<id>/data/yard/logs/lifecycle.jsonl` "
+                "appeared, confirmed the updater stopped on `/.flatpak-info` with no update check, "
+                "and removed the installed app and user Flatpak data."
             )
     return cases

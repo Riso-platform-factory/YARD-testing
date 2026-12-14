@@ -1,4 +1,4 @@
-"""Verify linux-flatpak part A (desktop metadata and AppStream metainfo) on Linux."""
+"""Verify linux-flatpak parts A–B (metadata, AppStream, Flatpak manifest and offline build/run) on Linux."""
 
 from dataclasses import dataclass
 import hashlib
@@ -14,6 +14,7 @@ import subprocess
 import sys
 import tarfile
 import tempfile
+import time
 import tomllib
 import xml.etree.ElementTree as ET
 
@@ -22,16 +23,78 @@ LINUX_CASES = (
     "linux-metadata-bundle",
     "linux-metadata-refused",
     "linux-metadata-absent",
+    "flatpak-manifest",
+    "flatpak-build-run",
+)
+NO_APP_CASES = (
+    "linux-metadata-bundle",
+    "linux-metadata-refused",
+    "linux-metadata-absent",
+    "flatpak-manifest",
 )
 XTASK_LIFECYCLE = "info,xtask=debug,yard_build_config=debug"
+FLATPAK_APP_LIFECYCLE = "info,yard_shell=debug,yard_ui=debug,yard_update=debug,yard_app=debug"
 LINUX_STEPS = ("stages", "build", "icon", "bundle", "archive")
+FLATPAK_STEPS = ("metadata", "sources", "manifest", "publish")
+FLATPAK_MANIFEST_ONLY_STEPS = ("metadata", "manifest", "publish")
 BUNDLE_STEP_LINES = frozenset(LINUX_STEPS)
 NOTICES = ("VSCode-NOTICE", "Fonts-NOTICE", "Lilex-OFL.txt", "Lucide-NOTICE")
 XML_LANG_ATTR = "{http://www.w3.org/XML/1998/namespace}lang"
 
+FLATPAK_RUNTIME = "org.freedesktop.Platform"
+FLATPAK_RUNTIME_VERSION = "26.08"
+FLATPAK_SDK = "org.freedesktop.Sdk"
+FLATPAK_RUST_EXTENSION = "org.freedesktop.Sdk.Extension.rust-stable"
+FLATPAK_APPEND_PATH = "/usr/lib/sdk/rust-stable/bin"
+FLATPAK_CARGO_HOME = "/run/build/application/cargo"
+FLATPAK_PRODUCT_CONFIG_ENV = "/run/build/application/flatpak-product.toml"
+FLATPAK_BASE_FINISH_ARGS = (
+    "--socket=wayland",
+    "--socket=fallback-x11",
+    "--share=ipc",
+    "--device=dri",
+)
+FLATPAK_FORBIDDEN_FINISH_ARGS = (
+    "--filesystem=home",
+    "--filesystem=host",
+    "--socket=session-bus",
+    "--socket=system-bus",
+    "--talk-name=org.freedesktop.Flatpak",
+)
+FLATPAK_FORBIDDEN_ARG_PREFIXES = (
+    "--filesystem=",
+    "--talk-name=",
+    "--own-name=",
+    "--system-talk-name=",
+    "--system-own-name=",
+)
+FLATPAK_UPDATE_URL = "https://updates.yardtest.invalid/latest.json"
+FLATPAK_UPDATE_HOST = "updates.yardtest.invalid"
+FLATPAK_REMOTE_NAME = "yard-flatpak-test"
+FLATPAK_BUILDER_APP_ID = "org.flatpak.Builder"
+FLATPAK_STATE_ENV = "YARD_FLATPAK_STATE_DIR"
+FLATPAK_SKIP_MESSAGE = "skipped update check inside Flatpak"
+FLATPAK_NOT_ON_SYSTEM_MESSAGE = "updates on this system come with the release-updates slice"
+EXPECTED_NON_FLATHUB_LINT_ERRORS = {
+    "module-application-source-git-url-not-http": (
+        "generated local manifest pins the checkout via file:// rather than an HTTPS repository URL"
+    ),
+    "appid-url-not-reachable": (
+        "Flathub domain reachability check does not apply to generated non-Flathub manifests"
+    ),
+    "appid-url-check-internal-error": (
+        "Flathub domain reachability lookup cannot verify generated non-Flathub manifests"
+    ),
+}
+LINUX_ENV_ERROR_RULES = (
+    ("gpui_linux::linux::x11::client", "Found no xinput mouse pointers."),
+)
+
 DIAGNOSTIC_ERROR_RE = re.compile(r"^\S+\s+ERROR\s+\[", re.MULTILINE)
+DIAGNOSTIC_ERROR_LINE_RE = re.compile(r"^\S+\s+ERROR\s+\[([^\]]+)\]\s*(.*)$")
 COMPILING_LINE_RE = re.compile(r"^\s*Compiling\s+(\S+)", re.MULTILINE)
 ICON_LINE_RE = re.compile(r'^icon\s*=\s*"([^"]+)"\s*$', re.MULTILINE)
+COMMIT_SHA_RE = re.compile(r"^[0-9a-f]{40}$")
 
 PLANTED_ICON_NAME = "planted_linux_icon_7341.png"
 PLANTED_COMMENT_TOKEN = "planted_linux_comment_6419"
@@ -1312,6 +1375,1289 @@ def run_absent_case(source, results, arch, target_dir):
     )
 
 
+def product_file_name(name):
+    return re.sub(r"[^a-z0-9]+", "-", name.lower()).strip("-")
+
+
+def flatpak_app_data_dir(identifier, *, home=None):
+    base = Path.home() if home is None else Path(home)
+    return base / ".var/app" / identifier
+
+
+def flatpak_app_logs_dir(identifier, file_name, *, home=None):
+    return flatpak_app_data_dir(identifier, home=home) / "data" / file_name / "logs"
+
+
+def flatpak_work_base(results, *, env=None):
+    environ = os.environ if env is None else env
+    runner_temp = (environ.get("RUNNER_TEMP") or "").strip()
+    if runner_temp:
+        candidate = Path(runner_temp).resolve()
+        if candidate.is_dir() and not str(candidate).startswith("/tmp"):
+            return candidate
+    results_parent = Path(results).resolve().parent
+    if results_parent.is_dir() and not str(results_parent).startswith("/tmp"):
+        return results_parent
+    return Path(results).resolve()
+
+
+def flatpak_state_dir(work_dir, *, env=None):
+    environ = os.environ if env is None else env
+    configured = (environ.get(FLATPAK_STATE_ENV) or "").strip()
+    if configured:
+        path = Path(os.path.expanduser(configured)).resolve()
+        path.mkdir(parents=True, exist_ok=True)
+        return path
+    path = Path(work_dir).resolve() / ".flatpak-builder"
+    path.mkdir(parents=True, exist_ok=True)
+    return path
+
+
+def _run_cmd(cmd, *, cwd=None, env=None, timeout=None):
+    proc = subprocess.run(
+        cmd,
+        cwd=cwd,
+        env=env,
+        stdout=subprocess.PIPE,
+        stderr=subprocess.PIPE,
+        encoding="utf-8",
+        errors="replace",
+        timeout=timeout,
+    )
+    return proc.returncode, proc.stdout, proc.stderr
+
+
+def verify_git_clean_at_pin(source, *, runner=_run_cmd):
+    code, stdout, stderr = runner(["git", "-C", str(source), "rev-parse", "HEAD"])
+    if code != 0:
+        raise AssertionError(f"git rev-parse HEAD failed (exit {code}): {stderr.strip()}")
+    commit = stdout.strip()
+    if not COMMIT_SHA_RE.fullmatch(commit):
+        raise AssertionError(f"Expected 40-char HEAD commit SHA, got {commit!r}")
+    status_cmd = [
+        "git", "-C", str(source), "status", "--porcelain", "--",
+        "Cargo.lock", "Cargo.toml", "app/yard",
+    ]
+    status_code, status_out, status_err = runner(status_cmd)
+    if status_code != 0:
+        raise AssertionError(f"git status failed (exit {status_code}): {status_err.strip()}")
+    if status_out.strip():
+        raise AssertionError(
+            f"YARD checkout is dirty at pinned inputs before Flatpak generation:\n{status_out}"
+        )
+    return commit
+
+
+def run_xtask_bundle_flatpak(source, out_dir, target_dir, *, config=None, manifest_only=False):
+    xtask_log_path = Path(target_dir) / "xtask.log"
+    lifecycle_path = Path(target_dir) / "lifecycle.jsonl"
+    offset = xtask_log_path.stat().st_size if xtask_log_path.is_file() else 0
+    if lifecycle_path.is_file():
+        lifecycle_path.unlink()
+    env = {
+        **os.environ,
+        "CARGO_TERM_COLOR": "never",
+        "XTASK_LIFECYCLE": XTASK_LIFECYCLE,
+    }
+    cmd = ["cargo", "xtask", "bundle", "linux", "--format", "flatpak"]
+    if manifest_only:
+        cmd.append("--manifest-only")
+    if config is not None:
+        cmd.extend(["--config", str(config)])
+    cmd.extend(["--out", str(out_dir)])
+    proc = subprocess.run(
+        cmd,
+        cwd=source,
+        stdout=subprocess.PIPE,
+        stderr=subprocess.PIPE,
+        encoding="utf-8",
+        errors="replace",
+        env=env,
+    )
+    lifecycle_text = (
+        lifecycle_path.read_text(encoding="utf-8", errors="replace")
+        if lifecycle_path.is_file()
+        else ""
+    )
+    xtask_log_delta = read_log_delta(xtask_log_path, offset)
+    return {
+        "returncode": proc.returncode,
+        "stdout": proc.stdout,
+        "stderr": proc.stderr,
+        "lifecycle": lifecycle_text,
+        "xtask_log": xtask_log_delta,
+    }
+
+
+def verify_flatpak_finish_args(finish_args, *, expect_network=False):
+    if not isinstance(finish_args, list) or not all(isinstance(arg, str) for arg in finish_args):
+        raise AssertionError(f"Manifest finish-args must be a list of strings; got {finish_args!r}")
+    expected = list(FLATPAK_BASE_FINISH_ARGS)
+    if expect_network:
+        expected.append("--share=network")
+    for forbidden in FLATPAK_FORBIDDEN_FINISH_ARGS:
+        if forbidden in finish_args:
+            raise AssertionError(f"Manifest finish-args must never grant {forbidden!r}: {finish_args!r}")
+    for arg in finish_args:
+        for prefix in FLATPAK_FORBIDDEN_ARG_PREFIXES:
+            if arg.startswith(prefix):
+                raise AssertionError(
+                    f"Manifest finish-args granted forbidden sandbox permission {arg!r}: {finish_args!r}"
+                )
+    if not expect_network and "--share=network" in finish_args:
+        raise AssertionError(f"Manifest granted --share=network without network = true: {finish_args!r}")
+    if len(finish_args) != len(expected) or set(finish_args) != set(expected):
+        raise AssertionError(
+            f"Manifest finish-args mismatch (expect_network={expect_network}): "
+            f"actual={finish_args!r}, expected={expected!r}"
+        )
+
+
+def verify_flatpak_manifest(
+    manifest_text,
+    *,
+    product,
+    source,
+    commit,
+    config,
+    icon_path,
+    metainfo_path=None,
+    expect_network=False,
+    package="yard",
+    binary="yard",
+):
+    try:
+        manifest = json.loads(manifest_text)
+    except json.JSONDecodeError as error:
+        raise AssertionError(f"Flatpak manifest is not valid JSON: {error}") from error
+    if not isinstance(manifest, dict):
+        raise AssertionError("Flatpak manifest root must be a JSON object")
+
+    identifier = product["identifier"]
+    command = product_file_name(product["name"])
+
+    for key, expected in (
+        ("id", identifier),
+        ("runtime", FLATPAK_RUNTIME),
+        ("runtime-version", FLATPAK_RUNTIME_VERSION),
+        ("sdk", FLATPAK_SDK),
+        ("command", command),
+    ):
+        actual = manifest.get(key)
+        if actual != expected:
+            raise AssertionError(f"Manifest {key!r} mismatch: actual={actual!r}, expected={expected!r}")
+
+    sdk_extensions = manifest.get("sdk-extensions")
+    if sdk_extensions != [FLATPAK_RUST_EXTENSION]:
+        raise AssertionError(
+            f"Manifest sdk-extensions mismatch: actual={sdk_extensions!r}, "
+            f"expected={[FLATPAK_RUST_EXTENSION]!r}"
+        )
+
+    verify_flatpak_finish_args(manifest.get("finish-args"), expect_network=expect_network)
+
+    build_options = manifest.get("build-options")
+    if not isinstance(build_options, dict):
+        raise AssertionError(f"Manifest missing build-options object: {build_options!r}")
+    if build_options.get("append-path") != FLATPAK_APPEND_PATH:
+        raise AssertionError(
+            f"Manifest build-options.append-path mismatch: {build_options.get('append-path')!r}"
+        )
+    env = build_options.get("env")
+    if not isinstance(env, dict):
+        raise AssertionError(f"Manifest missing build-options.env object: {env!r}")
+    if env.get("CARGO_HOME") != FLATPAK_CARGO_HOME:
+        raise AssertionError(f"Manifest CARGO_HOME mismatch: {env.get('CARGO_HOME')!r}")
+    if env.get("PRODUCT_CONFIG") != FLATPAK_PRODUCT_CONFIG_ENV:
+        raise AssertionError(
+            f"Manifest PRODUCT_CONFIG mismatch: actual={env.get('PRODUCT_CONFIG')!r}, "
+            f"expected={FLATPAK_PRODUCT_CONFIG_ENV!r}"
+        )
+    if "--share=network" in (build_options.get("build-args") or []):
+        raise AssertionError("Manifest build-options must not grant network during offline build")
+
+    modules = manifest.get("modules")
+    if not isinstance(modules, list) or len(modules) != 1 or not isinstance(modules[0], dict):
+        raise AssertionError(f"Manifest must contain one application module, got {modules!r}")
+    app = modules[0]
+    if app.get("name") != "application":
+        raise AssertionError(f"Expected module name 'application', got {app.get('name')!r}")
+    if app.get("buildsystem") != "simple":
+        raise AssertionError(f"Expected buildsystem 'simple', got {app.get('buildsystem')!r}")
+    if "--share=network" in ((app.get("build-options") or {}).get("build-args") or []):
+        raise AssertionError("Application module must build offline without --share=network")
+
+    commands = app.get("build-commands")
+    if not isinstance(commands, list) or not all(isinstance(c, str) for c in commands):
+        raise AssertionError(f"Invalid build-commands: {commands!r}")
+    expected_cargo = (
+        f"cargo --offline build --release --locked --no-default-features "
+        f"--package {package} --bin {binary}"
+    )
+    if commands[0] != "cp flatpak-build-product.toml flatpak-product.toml":
+        raise AssertionError(
+            f"Expected first build-command to copy normalized product config; got {commands[0]!r}"
+        )
+    if expected_cargo not in commands:
+        raise AssertionError(f"Missing offline Cargo build command {expected_cargo!r} in {commands!r}")
+    if not any(
+        f"/app/bin/{command}" in cmd
+        and (f"target/release/'{binary}'" in cmd or f"target/release/{binary}" in cmd)
+        for cmd in commands
+    ):
+        raise AssertionError(f"Missing /app/bin/{command} install command in {commands!r}")
+    if not any("/app/share" in cmd and "share" in cmd for cmd in commands):
+        raise AssertionError(f"Missing /app/share staging command in {commands!r}")
+
+    sources = app.get("sources")
+    if not isinstance(sources, list):
+        raise AssertionError(f"Manifest module missing sources list: {sources!r}")
+
+    if "cargo-sources.json" not in sources:
+        raise AssertionError("Manifest sources missing 'cargo-sources.json' include")
+
+    git_sources = [s for s in sources if isinstance(s, dict) and s.get("type") == "git"]
+    if len(git_sources) != 1:
+        raise AssertionError(f"Expected one git source in manifest, found {git_sources!r}")
+    git_src = git_sources[0]
+    git_url = str(git_src.get("url", ""))
+    if not git_url.startswith("file://"):
+        raise AssertionError(f"Expected local file:// git source URL, got {git_url!r}")
+    if norm_path(git_url.removeprefix("file://")) != norm_path(source):
+        raise AssertionError(
+            f"Manifest git source URL {git_url!r} does not point to checkout {source}"
+        )
+    if git_src.get("commit") != commit:
+        raise AssertionError(
+            f"Manifest git source commit mismatch: actual={git_src.get('commit')!r}, expected={commit!r}"
+        )
+    if "branch" in git_src:
+        raise AssertionError(f"Manifest git source must pin commit without branch: {git_src!r}")
+
+    dir_sources = [s for s in sources if isinstance(s, dict) and s.get("type") == "dir"]
+    if dir_sources != [{"type": "dir", "path": "share", "dest": "share"}]:
+        raise AssertionError(f"Unexpected dir sources in manifest: {dir_sources!r}")
+
+    inline_sources = [
+        s for s in sources
+        if isinstance(s, dict) and s.get("type") == "inline"
+        and s.get("dest-filename") == "flatpak-build-product.toml"
+    ]
+    if len(inline_sources) != 1:
+        raise AssertionError(f"Expected one flatpak-build-product.toml inline source, found {inline_sources!r}")
+    inline_cfg = tomllib.loads(str(inline_sources[0].get("contents", "")))
+    if inline_cfg.get("icon") != "flatpak-icon.png":
+        raise AssertionError(f"Normalized inline product config icon mismatch: {inline_cfg.get('icon')!r}")
+    inline_release = inline_cfg.get("release") or {}
+    if "macos" in inline_release or "windows" in inline_release:
+        raise AssertionError("Normalized inline product config kept macos/windows release tables")
+    if metainfo_path is not None:
+        inline_meta = (inline_release.get("linux") or {}).get("metainfo")
+        if inline_meta != "flatpak-metainfo.xml":
+            raise AssertionError(
+                f"Normalized inline product config metainfo mismatch: {inline_meta!r}"
+            )
+
+    file_sources = {
+        s.get("dest-filename"): s.get("path")
+        for s in sources
+        if isinstance(s, dict) and s.get("type") == "file"
+    }
+    expected_files = {
+        "flatpak-product.toml": norm_path(config),
+        "flatpak-icon.png": norm_path(icon_path),
+    }
+    if metainfo_path is not None:
+        expected_files["flatpak-metainfo.xml"] = norm_path(metainfo_path)
+    if set(file_sources) != set(expected_files):
+        raise AssertionError(
+            f"Manifest file sources mismatch: actual={sorted(file_sources)!r}, "
+            f"expected={sorted(expected_files)!r}"
+        )
+    for dest_name, want_path in expected_files.items():
+        actual_path = file_sources.get(dest_name)
+        if not actual_path or norm_path(actual_path) != want_path:
+            raise AssertionError(
+                f"Manifest file source {dest_name!r} path mismatch: "
+                f"actual={actual_path!r}, expected={want_path!r}"
+            )
+
+    return manifest
+
+
+def verify_flatpak_generation(
+    result,
+    *,
+    product,
+    source,
+    commit,
+    config,
+    icon_path,
+    metainfo_path,
+    icon_width,
+    out_dir,
+    allowed_config_paths,
+    disallowed_markers,
+    planted_content_markers,
+    manifest_only=False,
+    expect_network=False,
+    validator_runner=run_validator,
+):
+    stdout = result["stdout"]
+    stderr = result["stderr"]
+    lifecycle = result["lifecycle"]
+    xtask_log = result["xtask_log"]
+    returncode = result["returncode"]
+
+    if returncode != 0:
+        raise AssertionError(
+            f"Expected `cargo xtask bundle linux --format flatpak` to succeed "
+            f"(exit {returncode}): {stderr[-500:]}"
+        )
+
+    stdout_lines = [line.strip() for line in stdout.splitlines() if line.strip()]
+    expected_steps = FLATPAK_MANIFEST_ONLY_STEPS if manifest_only else FLATPAK_STEPS
+    _check_step_order(stdout_lines, expected_steps)
+
+    identifier = product["identifier"]
+    name = product["name"]
+    version = product["version"]
+    url_scheme = product["url_scheme"]
+    out_path = Path(out_dir)
+    manifest_path = out_path / f"{identifier}.json"
+    if not stdout_lines or norm_path(stdout_lines[-1]) != norm_path(manifest_path):
+        raise AssertionError(
+            f"Expected final stdout line to name {manifest_path}; saw {stdout_lines[-3:]!r}"
+        )
+
+    expected_entries = {f"{identifier}.json", "share"}
+    if not manifest_only:
+        expected_entries.add("cargo-sources.json")
+    actual_entries = {p.name for p in out_path.iterdir()}
+    if actual_entries != expected_entries:
+        raise AssertionError(
+            f"Unexpected entries in Flatpak output {out_path}: "
+            f"{sorted(actual_entries)!r} != {sorted(expected_entries)!r}"
+        )
+
+    records = parse_lifecycle(lifecycle)
+    if not records:
+        raise AssertionError("Expected xtask lifecycle.jsonl records for Flatpak generation")
+    _check_no_errors(records, xtask_log, forbid_warn=True)
+
+    bundle_groups = _find_groups(records, "bundle-linux")
+    if len(bundle_groups) != 1:
+        raise AssertionError(f"Expected one bundle-linux group, found {len(bundle_groups)}")
+    if (bundle_groups[0].get("fields") or {}).get("format") != "flatpak":
+        raise AssertionError(
+            f"Expected bundle-linux format='flatpak', got {bundle_groups[0].get('fields')!r}"
+        )
+    bundle_lines = _lines_for_group(records, bundle_groups[0]["id"])
+    if not any(line.get("level") == "DEBUG" and line.get("message") == "published" for line in bundle_lines):
+        raise AssertionError(f"Missing DEBUG 'published' event in bundle-linux: {bundle_lines!r}")
+    if not manifest_only:
+        gen_lines = [
+            line for line in bundle_lines
+            if line.get("level") == "DEBUG" and line.get("message") == "source generator finished"
+        ]
+        if len(gen_lines) != 1:
+            raise AssertionError(
+                f"Expected one 'source generator finished' event in bundle-linux; saw {gen_lines!r}"
+            )
+        gen_fields = gen_lines[0].get("fields") or {}
+        if gen_fields.get("tool") != "flatpak-cargo-generator" or gen_fields.get("status") != 0:
+            raise AssertionError(f"Unexpected generator event fields: {gen_fields!r}")
+
+    want_config = norm_path(config)
+    config_groups = [
+        g for g in _find_groups(records, "build-config-read")
+        if norm_path(g.get("fields", {}).get("file", "")) == want_config
+    ]
+    if len(config_groups) != 1:
+        raise AssertionError(
+            f"Expected one build-config-read group for {config}, found {len(config_groups)}"
+        )
+
+    check_trace_no_extra_paths(
+        records,
+        allowed_config_paths=allowed_config_paths,
+        disallowed_markers=(*disallowed_markers, *planted_content_markers),
+        strict_extensions=True,
+    )
+    check_no_text_leaks(
+        {
+            "lifecycle.jsonl": lifecycle,
+            "xtask.log": xtask_log,
+            "stdout": stdout,
+            "stderr": stderr,
+        },
+        planted_content_markers,
+    )
+    check_no_text_leaks({"xtask.log": xtask_log}, disallowed_markers)
+
+    manifest_text = manifest_path.read_text(encoding="utf-8")
+    verify_flatpak_manifest(
+        manifest_text,
+        product=product,
+        source=source,
+        commit=commit,
+        config=config,
+        icon_path=icon_path,
+        metainfo_path=metainfo_path,
+        expect_network=expect_network,
+    )
+
+    cargo_sources_count = 0
+    if not manifest_only:
+        sources_path = out_path / "cargo-sources.json"
+        try:
+            cargo_sources = json.loads(sources_path.read_text(encoding="utf-8"))
+        except json.JSONDecodeError as error:
+            raise AssertionError(f"cargo-sources.json is not valid JSON: {error}") from error
+        if not isinstance(cargo_sources, list) or not cargo_sources:
+            raise AssertionError("cargo-sources.json must be a non-empty JSON array")
+        if not all(isinstance(entry, dict) for entry in cargo_sources):
+            raise AssertionError("cargo-sources.json entries must be JSON objects")
+        cargo_sources_count = len(cargo_sources)
+
+    share_dir = out_path / "share"
+    desktop_path = share_dir / f"applications/{identifier}.desktop"
+    metainfo_staged = share_dir / f"metainfo/{identifier}.metainfo.xml"
+    expected_share = {
+        f"applications/{identifier}.desktop",
+        f"icons/hicolor/512x512/apps/{identifier}.png",
+    }
+    if icon_width >= 1024:
+        expected_share.add(f"icons/hicolor/1024x1024/apps/{identifier}.png")
+    if metainfo_path is not None:
+        expected_share.add(f"metainfo/{identifier}.metainfo.xml")
+    actual_share = {
+        item.relative_to(share_dir).as_posix()
+        for item in share_dir.rglob("*")
+        if item.is_file()
+    }
+    if actual_share != expected_share:
+        raise AssertionError(
+            f"Unexpected staged Flatpak share/ layout: {sorted(actual_share)!r} != {sorted(expected_share)!r}"
+        )
+
+    desktop_fields = parse_desktop_entry(desktop_path.read_text(encoding="utf-8"))
+    expected_desktop = {
+        "Version": "1.0",
+        "Type": "Application",
+        "Name": name,
+        "Exec": f"{name} %U",
+        "TryExec": name,
+        "Icon": identifier,
+        "StartupNotify": "true",
+        "StartupWMClass": identifier,
+        "MimeType": f"x-scheme-handler/{url_scheme};",
+        "Comment": EXPECTED_ESCAPED_COMMENT,
+        "Categories": EXPECTED_CATEGORIES_VALUE,
+    }
+    if desktop_fields != expected_desktop:
+        raise AssertionError(
+            f"Staged Flatpak desktop entry mismatch:\nactual:   {desktop_fields!r}\n"
+            f"expected: {expected_desktop!r}"
+        )
+
+    evidence = [
+        f"bundle-linux --format flatpak{' --manifest-only' if manifest_only else ''} exited 0 "
+        f"(commit={commit[:12]}, network={expect_network}, cargo_sources={cargo_sources_count}); "
+        "manifest fields, finish-args, file sources, PRODUCT_CONFIG, and trace verified.",
+        verify_desktop_file_validate(desktop_path, runner=validator_runner),
+    ]
+    metainfo_bytes = None
+    if metainfo_path is not None:
+        metainfo_bytes = metainfo_staged.read_bytes()
+        verify_metainfo_xml(
+            metainfo_bytes.decode("utf-8"),
+            expected_id=identifier,
+            expected_name=name,
+            expected_version=version,
+        )
+        evidence.append(verify_appstreamcli_validate(metainfo_staged, runner=validator_runner))
+
+    return evidence, manifest_path, manifest_text, metainfo_bytes
+
+
+def run_flatpak_builder_lint(manifest_path, work_dir, *, which=shutil.which):
+    direct = which("flatpak-builder-lint")
+    if direct:
+        cmd = [direct, "manifest", str(manifest_path)]
+    else:
+        flatpak_bin = which("flatpak")
+        if not flatpak_bin:
+            raise AssertionError(
+                "Neither `flatpak-builder-lint` nor `flatpak` (for org.flatpak.Builder) is installed on PATH"
+            )
+        cmd = [
+            flatpak_bin, "run", "--user",
+            f"--filesystem={Path(work_dir).resolve()}:ro",
+            "--command=flatpak-builder-lint",
+            FLATPAK_BUILDER_APP_ID,
+            "manifest",
+            str(manifest_path),
+        ]
+    proc = subprocess.run(
+        cmd,
+        stdout=subprocess.PIPE,
+        stderr=subprocess.PIPE,
+        encoding="utf-8",
+        errors="replace",
+        timeout=120,
+    )
+    return proc.returncode, proc.stdout, proc.stderr, cmd
+
+
+def verify_flatpak_builder_lint(manifest_path, work_dir, *, runner=run_flatpak_builder_lint):
+    code, stdout, stderr, cmd = runner(manifest_path, work_dir)
+    raw = stdout.strip()
+    if not raw:
+        if code != 0:
+            raise AssertionError(
+                f"flatpak-builder-lint manifest exited {code} with empty JSON output "
+                f"(cmd={cmd!r}): stderr={stderr.strip()!r}"
+            )
+        payload = {}
+    else:
+        try:
+            payload = json.loads(raw)
+        except json.JSONDecodeError as error:
+            raise AssertionError(
+                f"flatpak-builder-lint manifest produced non-JSON output (exit {code}, cmd={cmd!r}): "
+                f"{error}\nstdout: {stdout}\nstderr: {stderr}"
+            ) from error
+        if not isinstance(payload, dict):
+            raise AssertionError(
+                f"flatpak-builder-lint manifest JSON must be an object, got {type(payload).__name__}"
+            )
+
+    errors = list(payload.get("errors") or [])
+    warnings = list(payload.get("warnings") or [])
+    info = list(payload.get("info") or [])
+
+    expected_errors = [err for err in errors if err in EXPECTED_NON_FLATHUB_LINT_ERRORS]
+    unexpected_errors = [err for err in errors if err not in EXPECTED_NON_FLATHUB_LINT_ERRORS]
+
+    if code != 0 and not errors:
+        raise AssertionError(
+            f"flatpak-builder-lint manifest failed (exit {code}) without structured errors: "
+            f"stdout={stdout!r} stderr={stderr!r}"
+        )
+    if unexpected_errors:
+        raise AssertionError(
+            f"flatpak-builder-lint manifest reported unexpected error(s) {unexpected_errors!r} "
+            f"(expected non-Flathub errors: {expected_errors!r}; warnings: {warnings!r}; info: {info!r})"
+        )
+    if warnings:
+        raise AssertionError(
+            f"flatpak-builder-lint manifest reported unexpected warning(s) {warnings!r} "
+            f"(info: {info!r})"
+        )
+
+    lines = [
+        f"flatpak-builder-lint manifest exited {code} (expected non-Flathub errors={expected_errors}, "
+        f"unexpected errors=0, warnings=0, info={len(info)})."
+    ]
+    for err in expected_errors:
+        lines.append(
+            f"  expected non-Flathub finding: {err} ({EXPECTED_NON_FLATHUB_LINT_ERRORS[err]})"
+        )
+    for item in info:
+        lines.append(f"  info: {item}")
+
+    report_payload = {
+        "command": cmd,
+        "returncode": code,
+        "errors": errors,
+        "expected_non_flathub_errors": {
+            err: EXPECTED_NON_FLATHUB_LINT_ERRORS[err] for err in expected_errors
+        },
+        "unexpected_errors": unexpected_errors,
+        "warnings": warnings,
+        "info": info,
+        "stderr": stderr,
+    }
+    return lines, report_payload
+
+
+def parse_flatpak_permissions(text):
+    sections = {}
+    current = None
+    for raw_line in text.splitlines():
+        line = raw_line.strip()
+        if not line or line.startswith("#"):
+            continue
+        if line.startswith("[") and line.endswith("]"):
+            current = line[1:-1].strip()
+            sections.setdefault(current, {})
+            continue
+        if current is None or "=" not in line:
+            raise AssertionError(f"Unexpected line in flatpak permissions output: {raw_line!r}")
+        key, value = line.split("=", 1)
+        sections[current][key.strip()] = value.strip()
+    return sections
+
+
+def _split_semicolon_set(raw):
+    return {item.strip() for item in raw.split(";") if item.strip()}
+
+
+def verify_flatpak_permissions(text, *, expect_network=False):
+    sections = parse_flatpak_permissions(text)
+    if "Context" not in sections:
+        raise AssertionError(f"flatpak info --show-permissions missing [Context] section:\n{text}")
+
+    allowed_sections = {"Context", "Session Bus Policy", "System Bus Policy", "Environment"}
+    extra_sections = set(sections) - allowed_sections
+    if extra_sections:
+        raise AssertionError(
+            f"Unexpected permission section(s) in flatpak info --show-permissions: "
+            f"{sorted(extra_sections)!r}\n{text}"
+        )
+
+    for empty_section in ("Session Bus Policy", "System Bus Policy", "Environment"):
+        if sections.get(empty_section):
+            raise AssertionError(
+                f"Expected empty/absent [{empty_section}] in flatpak permissions, "
+                f"got {sections[empty_section]!r}"
+            )
+
+    context = sections["Context"]
+    allowed_context_keys = {"shared", "sockets", "devices", "filesystems"}
+    extra_keys = set(context) - allowed_context_keys
+    if extra_keys:
+        raise AssertionError(
+            f"Unexpected [Context] permission key(s) {sorted(extra_keys)!r}: {context!r}"
+        )
+
+    actual_shared = _split_semicolon_set(context.get("shared", ""))
+    expected_shared = {"ipc", "network"} if expect_network else {"ipc"}
+    if actual_shared != expected_shared:
+        raise AssertionError(
+            f"flatpak permissions shared mismatch: actual={sorted(actual_shared)!r}, "
+            f"expected={sorted(expected_shared)!r}"
+        )
+
+    actual_sockets = _split_semicolon_set(context.get("sockets", ""))
+    expected_sockets = {"wayland", "fallback-x11"}
+    if actual_sockets != expected_sockets:
+        raise AssertionError(
+            f"flatpak permissions sockets mismatch: actual={sorted(actual_sockets)!r}, "
+            f"expected={sorted(expected_sockets)!r}"
+        )
+
+    actual_devices = _split_semicolon_set(context.get("devices", ""))
+    expected_devices = {"dri"}
+    if actual_devices != expected_devices:
+        raise AssertionError(
+            f"flatpak permissions devices mismatch: actual={sorted(actual_devices)!r}, "
+            f"expected={sorted(expected_devices)!r}"
+        )
+
+    actual_filesystems = _split_semicolon_set(context.get("filesystems", ""))
+    if actual_filesystems:
+        raise AssertionError(
+            f"flatpak permissions granted unexpected filesystems: {sorted(actual_filesystems)!r}"
+        )
+
+    return (
+        f"flatpak info --show-permissions matches manifest exactly: "
+        f"shared={sorted(actual_shared)}, sockets={sorted(actual_sockets)}, "
+        f"devices={sorted(actual_devices)}, filesystems=[], bus policies=none."
+    )
+
+
+def _is_known_linux_env_error(target, message):
+    return any(target == want_target and message == want_msg for want_target, want_msg in LINUX_ENV_ERROR_RULES)
+
+
+def verify_flatpak_run_trace(
+    lifecycle_text,
+    diag_log_text,
+    *,
+    product,
+    expected_logs_dir,
+    update_url=FLATPAK_UPDATE_URL,
+):
+    records = parse_lifecycle(lifecycle_text)
+    if not records:
+        raise AssertionError("Flatpak app lifecycle.jsonl is empty")
+
+    run_starts = [r for r in records if r.get("kind") == "run-start"]
+    if not run_starts:
+        raise AssertionError("Flatpak app lifecycle.jsonl missing run-start record")
+    if run_starts[0].get("name") != product["name"] or run_starts[0].get("version") != product["version"]:
+        raise AssertionError(
+            f"Flatpak app run-start mismatch: {run_starts[0]!r} "
+            f"(expected name={product['name']!r}, version={product['version']!r})"
+        )
+
+    window_opens = _find_groups(records, "window-open")
+    if not window_opens:
+        raise AssertionError("Flatpak app lifecycle.jsonl missing window-open group")
+
+    paths_groups = _find_groups(records, "paths-resolve")
+    if paths_groups:
+        logs_lines = [
+            line for line in _lines_for_group(records, paths_groups[0]["id"])
+            if line.get("message") == "logs"
+        ]
+        if logs_lines:
+            logged_dir = (logs_lines[0].get("fields") or {}).get("path", "")
+            if os.path.realpath(logged_dir) != os.path.realpath(expected_logs_dir):
+                raise AssertionError(
+                    f"Flatpak app resolved logs directory {logged_dir!r}, "
+                    f"expected {expected_logs_dir}"
+                )
+
+    update_groups = _find_groups(records, "update-check")
+    if update_url:
+        if len(update_groups) != 1:
+            raise AssertionError(
+                f"Expected one update-check group stopping on /.flatpak-info; found {len(update_groups)}"
+            )
+        update_group = update_groups[0]
+        if (update_group.get("fields") or {}).get("current") != product["version"]:
+            raise AssertionError(
+                f"Unexpected update-check fields: {update_group.get('fields')!r}"
+            )
+        update_lines = _lines_for_group(records, update_group["id"])
+        messages = [line.get("message", "") for line in update_lines]
+        if not any(
+            line.get("level") == "DEBUG" and line.get("message") == FLATPAK_SKIP_MESSAGE
+            for line in update_lines
+        ):
+            raise AssertionError(
+                f"Expected DEBUG {FLATPAK_SKIP_MESSAGE!r} in update-check group; saw {update_lines!r}"
+            )
+        if any(FLATPAK_NOT_ON_SYSTEM_MESSAGE in msg for msg in messages):
+            raise AssertionError(
+                f"Updater reached platform branch instead of stopping on /.flatpak-info: {update_lines!r}"
+            )
+    else:
+        if update_groups:
+            raise AssertionError(f"Unexpected update-check group without update_url: {update_groups!r}")
+
+    http_groups = _find_groups(records, "http-request")
+    if http_groups:
+        raise AssertionError(f"Flatpak app unexpectedly made HTTP request(s): {http_groups!r}")
+
+    for stream_name, text in (("lifecycle.jsonl", lifecycle_text), ("diagnostic log", diag_log_text)):
+        for forbidden in ("/.flatpak-info", FLATPAK_UPDATE_HOST, "update check of"):
+            if forbidden in text:
+                raise AssertionError(f"Forbidden token {forbidden!r} appeared in Flatpak {stream_name}")
+
+    unexpected_trace_errors = [
+        r for r in records
+        if r.get("kind") == "line"
+        and r.get("level") == "ERROR"
+        and not _is_known_linux_env_error(str(r.get("target", "")), str(r.get("message", "")))
+    ]
+    if unexpected_trace_errors:
+        raise AssertionError(
+            f"Unexpected ERROR line(s) in Flatpak app lifecycle.jsonl: {unexpected_trace_errors[:3]!r}"
+        )
+
+    unexpected_diag_errors = []
+    for raw_line in diag_log_text.splitlines():
+        match = DIAGNOSTIC_ERROR_LINE_RE.match(raw_line)
+        if not match:
+            continue
+        target, message = match.group(1), match.group(2)
+        if not _is_known_linux_env_error(target, message):
+            unexpected_diag_errors.append(raw_line)
+    if unexpected_diag_errors:
+        raise AssertionError(
+            f"Unexpected ERROR line(s) in Flatpak diagnostic log: {unexpected_diag_errors[:3]!r}"
+        )
+
+    return (
+        f"Verified Flatpak lifecycle trace at {expected_logs_dir}: run-start={product['name']} "
+        f"{product['version']}, window-open={len(window_opens)}, update-check skipped on "
+        "/.flatpak-info (no HTTP requests, no marker path leak), zero unexpected ERROR lines."
+    )
+
+
+def find_flatpak_x11_window(identifier, app_name, *, runner=_run_cmd, which=shutil.which):
+    if not which("xdotool"):
+        raise AssertionError("xdotool is not installed on PATH")
+    queries = (
+        ["xdotool", "search", "--onlyvisible", "--class", f"^{re.escape(identifier)}$"],
+        ["xdotool", "search", "--onlyvisible", "--classname", f"^{re.escape(identifier)}$"],
+        ["xdotool", "search", "--onlyvisible", "--name", f"^{re.escape(app_name)}$"],
+    )
+    for cmd in queries:
+        code, stdout, _stderr = runner(cmd, timeout=5)
+        if code != 0 or not stdout.strip():
+            continue
+        for win_id in stdout.splitlines():
+            win_id = win_id.strip()
+            if not win_id:
+                continue
+            prop_code, prop_out, _prop_err = runner(
+                ["xprop", "-id", win_id, "WM_CLASS", "WM_NAME"], timeout=5
+            )
+            if prop_code == 0 and (identifier in prop_out or app_name in prop_out):
+                return win_id, prop_out.strip()
+    return None, ""
+
+
+def cleanup_flatpak_app(
+    identifier,
+    *,
+    remote_name=FLATPAK_REMOTE_NAME,
+    home=None,
+    runner=_run_cmd,
+    which=shutil.which,
+):
+    notes = []
+    flatpak_bin = which("flatpak")
+    if flatpak_bin:
+        runner([flatpak_bin, "kill", identifier], timeout=15)
+        code, _out, _err = runner(
+            [flatpak_bin, "uninstall", "--user", "-y", "--noninteractive", "--delete-data", identifier],
+            timeout=60,
+        )
+        if code != 0:
+            runner(
+                [flatpak_bin, "uninstall", "--user", "-y", "--noninteractive", identifier],
+                timeout=60,
+            )
+        runner(
+            [flatpak_bin, "remote-delete", "--user", "--force", remote_name],
+            timeout=30,
+        )
+
+    data_dir = flatpak_app_data_dir(identifier, home=home)
+    if data_dir.exists():
+        shutil.rmtree(data_dir, ignore_errors=False)
+
+    errors = []
+    if flatpak_bin:
+        info_code, _out, _err = runner([flatpak_bin, "info", "--user", identifier], timeout=15)
+        if info_code == 0:
+            errors.append(f"flatpak info --user {identifier} still succeeded after uninstall")
+    if data_dir.exists():
+        errors.append(f"user Flatpak data directory {data_dir} still exists after cleanup")
+    if errors:
+        raise AssertionError("; ".join(errors))
+    notes.append(f"Removed user Flatpak app {identifier}, remote {remote_name}, and {data_dir}.")
+    return notes
+
+
+def _flatpak_extra_toml(*, include_network=False):
+    network_line = "network = true\n" if include_network else ""
+    return (
+        f"update_url = {toml_basic_string(FLATPAK_UPDATE_URL)}\n\n"
+        "[release.linux]\n"
+        f"comment = {toml_basic_string(PLANTED_COMMENT)}\n"
+        f"categories = [{', '.join(toml_basic_string(c) for c in FULL_CATEGORIES)}]\n"
+        f"metainfo = {toml_basic_string(PLANTED_META_REL)}\n"
+        f"{network_line}"
+    )
+
+
+def _flatpak_planted_content():
+    return (
+        PLANTED_COMMENT,
+        PLANTED_COMMENT_TOKEN,
+        EXPECTED_ESCAPED_COMMENT,
+        PLANTED_META_SUMMARY,
+        PLANTED_META_SUMMARY_TOKEN,
+        PLANTED_META_DESC,
+        PLANTED_META_DEV_NAME,
+        PLANTED_META_CAPTION,
+        FLATPAK_UPDATE_URL,
+        FLATPAK_UPDATE_HOST,
+        "<component",
+        "<summary",
+        "<description",
+        "<launchable",
+        "<content_rating",
+    )
+
+
+def run_flatpak_manifest_case(source, results, target_dir, work_dir):
+    stdout_parts, stderr_parts, lifecycle_parts, xtask_log_parts, checks_lines = [], [], [], [], []
+    extra_files = {}
+    generated = None
+    try:
+        commit = verify_git_clean_at_pin(source)
+        checks_lines.append(f"Verified clean YARD checkout at pinned commit {commit}.")
+
+        product = read_product_toml(Path(source) / "app/yard/product.toml")
+        identifier = product["identifier"]
+        work_path = Path(work_dir).resolve()
+
+        config, _cfg_text, icon_copy, metainfo_path = prepare_config(
+            source,
+            work_path / "cfg",
+            _flatpak_extra_toml(include_network=False),
+            metainfo_rel=PLANTED_META_REL,
+            metainfo_xml=render_metainfo_template(identifier),
+        )
+        icon_width = png_width(icon_copy)
+        out_dir = work_path / "out"
+        run = run_xtask_bundle_flatpak(source, out_dir, target_dir, config=config, manifest_only=False)
+        stdout_parts.append(f"=== flatpak-full ===\n{run['stdout']}")
+        stderr_parts.append(f"=== flatpak-full ===\n{run['stderr']}")
+        if run["lifecycle"]:
+            lifecycle_parts.append(run["lifecycle"].rstrip("\n"))
+        if run["xtask_log"]:
+            xtask_log_parts.append(run["xtask_log"].rstrip("\n"))
+
+        disallowed = (
+            str(work_path),
+            out_dir.name,
+            icon_copy.name,
+            PLANTED_META_DIR,
+            PLANTED_META_FILE,
+        )
+        evidence, manifest_path, manifest_text, metainfo_bytes = verify_flatpak_generation(
+            run,
+            product=product,
+            source=source,
+            commit=commit,
+            config=config,
+            icon_path=icon_copy,
+            metainfo_path=metainfo_path,
+            icon_width=icon_width,
+            out_dir=out_dir,
+            allowed_config_paths=(str(config), str(config.resolve())),
+            disallowed_markers=disallowed,
+            planted_content_markers=_flatpak_planted_content(),
+            manifest_only=False,
+            expect_network=False,
+        )
+        checks_lines.extend(f"[default] {line}" for line in evidence)
+        extra_files[f"{identifier}.json"] = manifest_text
+        if metainfo_bytes is not None:
+            extra_files[f"{identifier}.metainfo.xml"] = metainfo_bytes
+
+        generated = {
+            "product": product,
+            "manifest_path": manifest_path,
+            "out_dir": out_dir,
+            "commit": commit,
+        }
+
+        # Confirm network = true adds only --share=network without slowing the generator.
+        cfg_net, _net_text, icon_net, meta_net = prepare_config(
+            source,
+            work_path / "cfg-network",
+            _flatpak_extra_toml(include_network=True),
+            metainfo_rel=PLANTED_META_REL,
+            metainfo_xml=render_metainfo_template(identifier),
+        )
+        out_net = work_path / "out-network"
+        net_run = run_xtask_bundle_flatpak(
+            source, out_net, target_dir, config=cfg_net, manifest_only=True
+        )
+        stdout_parts.append(f"=== flatpak-network-manifest-only ===\n{net_run['stdout']}")
+        stderr_parts.append(f"=== flatpak-network-manifest-only ===\n{net_run['stderr']}")
+        if net_run["lifecycle"]:
+            lifecycle_parts.append(net_run["lifecycle"].rstrip("\n"))
+        if net_run["xtask_log"]:
+            xtask_log_parts.append(net_run["xtask_log"].rstrip("\n"))
+        net_evidence, _net_manifest, _net_manifest_text, _net_meta = verify_flatpak_generation(
+            net_run,
+            product=product,
+            source=source,
+            commit=commit,
+            config=cfg_net,
+            icon_path=icon_net,
+            metainfo_path=meta_net,
+            icon_width=png_width(icon_net),
+            out_dir=out_net,
+            allowed_config_paths=(str(cfg_net), str(cfg_net.resolve())),
+            disallowed_markers=(str(work_path), out_net.name, icon_net.name, PLANTED_META_DIR, PLANTED_META_FILE),
+            planted_content_markers=_flatpak_planted_content(),
+            manifest_only=True,
+            expect_network=True,
+        )
+        checks_lines.extend(f"[network=true] {line}" for line in net_evidence)
+
+        lint_lines, lint_report = verify_flatpak_builder_lint(manifest_path, work_path)
+        checks_lines.extend(lint_lines)
+        extra_files["flatpak-builder-lint.json"] = json.dumps(lint_report, indent=2) + "\n"
+
+        detail = (
+            f"Generated Flatpak manifest and cargo-sources.json at clean commit {commit[:12]}; "
+            "verified manifest fields, exact finish-args (network gated on network = true), "
+            "file sources, PRODUCT_CONFIG, desktop-file-validate, appstreamcli validate --no-net, "
+            "and flatpak-builder-lint manifest."
+        )
+        status = "PASS"
+    except Exception as error:
+        detail = str(error)
+        checks_lines.append(f"FAIL: {detail}")
+        status = "FAIL"
+
+    write_case(
+        results,
+        "flatpak-manifest",
+        status,
+        detail,
+        checks_lines,
+        stdout="\n".join(stdout_parts),
+        stderr="\n".join(stderr_parts),
+        lifecycle="\n".join(lifecycle_parts) + ("\n" if lifecycle_parts else ""),
+        xtask_log="\n".join(xtask_log_parts) + ("\n" if xtask_log_parts else ""),
+        extra_files=extra_files,
+    )
+    return generated
+
+
+def _stop_flatpak_process(proc, identifier):
+    if proc is None:
+        return
+    if proc.poll() is None:
+        try:
+            proc.terminate()
+            proc.wait(timeout=8)
+        except subprocess.TimeoutExpired:
+            flatpak_bin = shutil.which("flatpak")
+            if flatpak_bin:
+                _run_cmd([flatpak_bin, "kill", identifier], timeout=15)
+            try:
+                proc.wait(timeout=5)
+            except subprocess.TimeoutExpired:
+                proc.kill()
+                proc.wait(timeout=5)
+
+
+def run_flatpak_build_run_case(source, results, target_dir, work_dir, generated=None):
+    checks_lines = []
+    extra_files = {}
+    builder_stdout = ""
+    builder_stderr = ""
+    run_stdout = ""
+    run_stderr = ""
+    app_lifecycle_text = ""
+    app_diag_text = ""
+    status = "FAIL"
+    detail = ""
+    work_path = Path(work_dir).resolve()
+    build_dir = work_path / "flatpak-build"
+    repo_dir = work_path / "flatpak-repo"
+    proc = None
+    product = (generated or {}).get("product") or read_product_toml(Path(source) / "app/yard/product.toml")
+    identifier = product["identifier"]
+    file_name = product_file_name(product["name"])
+    case_dir = Path(results) / "flatpak-build-run"
+    case_dir.mkdir(parents=True, exist_ok=True)
+
+    try:
+        flatpak_bin = shutil.which("flatpak")
+        builder_bin = shutil.which("flatpak-builder")
+        if not flatpak_bin or not builder_bin:
+            raise AssertionError("Required tools `flatpak` and `flatpak-builder` must be installed on PATH")
+
+        # Ensure any previous run's installed app or data is removed before starting.
+        cleanup_flatpak_app(identifier)
+
+        if generated and Path(generated["manifest_path"]).is_file():
+            manifest_path = Path(generated["manifest_path"])
+            checks_lines.append(f"Reusing validated Flatpak manifest {manifest_path.name} and cargo-sources.json.")
+        else:
+            commit = verify_git_clean_at_pin(source)
+            config, _cfg_text, _icon_copy, _meta = prepare_config(
+                source,
+                work_path / "cfg-build",
+                _flatpak_extra_toml(include_network=False),
+                metainfo_rel=PLANTED_META_REL,
+                metainfo_xml=render_metainfo_template(identifier),
+            )
+            out_dir = work_path / "out-build"
+            gen_run = run_xtask_bundle_flatpak(source, out_dir, target_dir, config=config, manifest_only=False)
+            if gen_run["returncode"] != 0:
+                raise AssertionError(
+                    f"Generating Flatpak manifest failed (exit {gen_run['returncode']}): "
+                    f"{gen_run['stderr'][-400:]}"
+                )
+            manifest_path = out_dir / f"{identifier}.json"
+            checks_lines.append(f"Generated Flatpak manifest {manifest_path.name} at {commit[:12]}.")
+
+        state_dir = flatpak_state_dir(work_path)
+        shutil.rmtree(build_dir, ignore_errors=True)
+        shutil.rmtree(repo_dir, ignore_errors=True)
+
+        build_cmd = [
+            builder_bin,
+            "--user",
+            "--install-deps-from=flathub",
+            "--disable-rofiles-fuse",
+            "--force-clean",
+            f"--state-dir={state_dir}",
+            f"--repo={repo_dir}",
+            str(build_dir),
+            str(manifest_path),
+        ]
+        started = time.monotonic()
+        b_code, builder_stdout, builder_stderr = _run_cmd(build_cmd, cwd=manifest_path.parent)
+        elapsed = time.monotonic() - started
+        extra_files["flatpak-builder.log"] = (
+            f"$ {' '.join(build_cmd)}\n"
+            f"exit={b_code} elapsed={elapsed:.1f}s\n\n"
+            f"--- stdout ---\n{builder_stdout}\n"
+            f"--- stderr ---\n{builder_stderr}\n"
+        )
+        if b_code != 0:
+            tail = (builder_stderr or builder_stdout)[-800:]
+            raise AssertionError(
+                f"flatpak-builder failed (exit {b_code} after {elapsed:.1f}s): {tail}"
+            )
+        checks_lines.append(
+            f"flatpak-builder completed offline module build in {elapsed:.1f}s (state-dir={state_dir})."
+        )
+
+        # Install the exported repository for the current user.
+        r_code, _r_out, r_err = _run_cmd(
+            [flatpak_bin, "remote-add", "--user", "--no-gpg-verify", "--if-not-exists",
+             FLATPAK_REMOTE_NAME, str(repo_dir)],
+            timeout=30,
+        )
+        if r_code != 0:
+            raise AssertionError(f"flatpak remote-add failed (exit {r_code}): {r_err.strip()}")
+        i_code, i_out, i_err = _run_cmd(
+            [flatpak_bin, "install", "--user", "-y", "--noninteractive", "--reinstall",
+             FLATPAK_REMOTE_NAME, identifier],
+            timeout=120,
+        )
+        if i_code != 0:
+            raise AssertionError(
+                f"flatpak install --user failed (exit {i_code}): {i_err.strip() or i_out.strip()}"
+            )
+        checks_lines.append(f"Installed {identifier} for --user from local OSTree repo.")
+
+        # Inspect installed permissions and assert exact match with the manifest.
+        p_code, perm_out, p_err = _run_cmd(
+            [flatpak_bin, "info", "--user", "--show-permissions", identifier],
+            timeout=30,
+        )
+        if p_code != 0:
+            raise AssertionError(f"flatpak info --show-permissions failed (exit {p_code}): {p_err.strip()}")
+        extra_files["flatpak-info-permissions.txt"] = perm_out
+        checks_lines.append(verify_flatpak_permissions(perm_out, expect_network=False))
+
+        # Run the installed Flatpak app headless under the runner's X11/Wayland session.
+        expected_logs_dir = flatpak_app_logs_dir(identifier, file_name)
+        lifecycle_file = expected_logs_dir / "lifecycle.jsonl"
+        diag_log_file = expected_logs_dir / f"{product['name']}.log"
+
+        run_env = dict(os.environ)
+        run_env.pop("YARD_HOME", None)
+        run_cmd = [
+            flatpak_bin, "run", "--user",
+            f"--env=YARD_LIFECYCLE={FLATPAK_APP_LIFECYCLE}",
+            identifier,
+        ]
+        run_stdout_path = case_dir / "flatpak-run-stdout.log"
+        run_stderr_path = case_dir / "flatpak-run-stderr.log"
+        with run_stdout_path.open("w", encoding="utf-8") as out_f, \
+                run_stderr_path.open("w", encoding="utf-8") as err_f:
+            proc = subprocess.Popen(run_cmd, env=run_env, stdout=out_f, stderr=err_f)
+            deadline = time.monotonic() + 45.0
+            win_id = None
+            win_props = ""
+            saw_trace = False
+            while time.monotonic() < deadline:
+                if proc.poll() is not None:
+                    break
+                if lifecycle_file.is_file():
+                    text = lifecycle_file.read_text(encoding="utf-8", errors="replace")
+                    if '"window-open"' in text and '"app-running"' in text:
+                        saw_trace = True
+                if win_id is None:
+                    win_id, win_props = find_flatpak_x11_window(identifier, product["name"])
+                if saw_trace and win_id is not None:
+                    time.sleep(1.0)
+                    break
+                time.sleep(0.25)
+
+            if win_id is not None and shutil.which("import"):
+                _run_cmd(["import", "-window", "root", str(case_dir / "window.png")], timeout=10)
+                _run_cmd(["import", "-window", win_id, str(case_dir / "app-window.png")], timeout=10)
+
+            if win_id is not None and proc.poll() is None and shutil.which("xdotool"):
+                _run_cmd(["xdotool", "windowclose", win_id], timeout=6)
+                try:
+                    proc.wait(timeout=10)
+                except subprocess.TimeoutExpired:
+                    pass
+            _stop_flatpak_process(proc, identifier)
+            proc = None
+
+        run_stdout = run_stdout_path.read_text(encoding="utf-8", errors="replace") if run_stdout_path.is_file() else ""
+        run_stderr = run_stderr_path.read_text(encoding="utf-8", errors="replace") if run_stderr_path.is_file() else ""
+
+        if win_id is None:
+            raise AssertionError(
+                f"Did not observe a visible X11 window for Flatpak app {identifier} within 45s. "
+                f"stderr tail: {run_stderr[-400:]}"
+            )
+        checks_lines.append(f"Observed visible Flatpak X11 window id={win_id} ({win_props}).")
+
+        if not lifecycle_file.is_file():
+            raise AssertionError(f"Flatpak app did not write lifecycle trace at {lifecycle_file}")
+        app_lifecycle_text = lifecycle_file.read_text(encoding="utf-8", errors="replace")
+        app_diag_text = (
+            diag_log_file.read_text(encoding="utf-8", errors="replace")
+            if diag_log_file.is_file()
+            else ""
+        )
+        extra_files["home/logs/lifecycle.jsonl"] = app_lifecycle_text
+        if app_diag_text:
+            extra_files[f"home/logs/{product['name']}.log"] = app_diag_text
+
+        checks_lines.append(
+            verify_flatpak_run_trace(
+                app_lifecycle_text,
+                app_diag_text,
+                product=product,
+                expected_logs_dir=expected_logs_dir,
+                update_url=FLATPAK_UPDATE_URL,
+            )
+        )
+        status = "PASS"
+        detail = (
+            f"Built {identifier} offline with flatpak-builder ({elapsed:.1f}s), installed for --user, "
+            "verified flatpak info --show-permissions matches the manifest, observed a real visible "
+            f"X11 window and lifecycle trace under ~/.var/app/{identifier}/data/{file_name}/logs/, "
+            "confirmed updater skipped on /.flatpak-info with no update check, and cleaned up."
+        )
+    except Exception as error:
+        detail = str(error)
+        checks_lines.append(f"FAIL: {detail}")
+        status = "FAIL"
+    finally:
+        _stop_flatpak_process(proc, identifier)
+        try:
+            checks_lines.extend(cleanup_flatpak_app(identifier))
+        except Exception as cleanup_error:
+            checks_lines.append(f"CLEANUP FAIL: {cleanup_error}")
+            if status == "PASS":
+                status = "FAIL"
+                detail = f"Cleanup failed: {cleanup_error}"
+        shutil.rmtree(build_dir, ignore_errors=True)
+        shutil.rmtree(repo_dir, ignore_errors=True)
+
+    write_case(
+        results,
+        "flatpak-build-run",
+        status,
+        detail,
+        checks_lines,
+        stdout=run_stdout or builder_stdout,
+        stderr=run_stderr or builder_stderr,
+        lifecycle=app_lifecycle_text,
+        xtask_log="",
+        extra_files=extra_files,
+    )
+
+
 def main(source, results):
     if not is_linux_host():
         print("linux-flatpak: no cases for this host OS; skipping.", flush=True)
@@ -1332,6 +2678,15 @@ def main(source, results):
     run_refused_case(source, results, target_dir)
     run_bundle_case(source, results, arch, target_dir)
     run_absent_case(source, results, arch, target_dir)
+
+    work_dir = flatpak_work_base(results) / "yard-flatpak-work"
+    shutil.rmtree(work_dir, ignore_errors=True)
+    work_dir.mkdir(parents=True, exist_ok=True)
+    try:
+        generated = run_flatpak_manifest_case(source, results, target_dir, work_dir)
+        run_flatpak_build_run_case(source, results, target_dir, work_dir, generated=generated)
+    finally:
+        shutil.rmtree(work_dir, ignore_errors=True)
 
 
 if __name__ == "__main__":
