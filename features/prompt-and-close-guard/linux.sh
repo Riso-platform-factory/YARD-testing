@@ -8,6 +8,11 @@ prompt_archive() {
     cp -a "$case_home/." "$case_dir/home/"
     rm -rf -- "$case_home"
 }
+prompt_draft_ocr() {
+    local image=$1
+    shift
+    "$python" "$feature_root/$slug/draft_ocr.py" "$yard_window" "$case_dir/$image.png" "$@"
+}
 prompt_case() {
     local helper="$feature_root/$slug/checks.py"
     # Short home avoids Unix socket pathname limits. Only archive real output.
@@ -26,7 +31,7 @@ prompt_case() {
         timeout 5s xdotool type --clearmodifiers -- 'runner draft 81'
         # YARD#25: Linux text inputs expose no AT-SPI text interface; verify the draft via OCR.
         printf 'YARD#25 prevents AT-SPI text verification on Linux; reading draft via OCR instead.\n' | tee "$case_dir/known-yard-25.txt"
-        card draft-typed 'runner draft 81' --phrase
+        prompt_draft_ocr draft-typed 'runner draft 81' --phrase
         timeout 5s xdotool key --clearmodifiers alt+F4
         a11y name 'Keep Draft' --pid "$app_pid"
         a11y name Discard --pid "$app_pid"
@@ -37,7 +42,7 @@ prompt_case() {
         kill -0 "$app_pid"
         xdotool getwindowname "$yard_window" >/dev/null
         # YARD#25 prevents AT-SPI text verification on Linux; re-verify the kept draft via OCR.
-        card draft-kept 'runner draft 81' --phrase
+        prompt_draft_ocr draft-kept 'runner draft 81' --phrase
         timeout 5s xdotool key --clearmodifiers alt+F4
         a11y name 'Keep Draft' --pid "$app_pid"
         click Discard
