@@ -85,7 +85,7 @@ def rows(report, feature, os_name):
                 "Bundled `.deb` packages (`0.1.0` and `0.1.1`) via `cargo-deb --no-build`, "
                 "inspected with `dpkg-deb -I/-c/-x` (files under `/usr/bin` and `/usr/share` "
                 "including desktop entry, icons, MIME, metainfo, and `/usr/share/doc/<name>/copyright`, "
-                "no `install.sh`, version, maintainer, description, and GPUI-linked `Depends`), "
+                "no `install.sh`, version, maintainer, description, and binary-linked `Depends`), "
                 "and verified install, headless `xvfb-run` execution, upgrade, and `apt-get remove` "
                 "in a disposable `debian:stable-slim` container."
             )
@@ -101,7 +101,7 @@ def rows(report, feature, os_name):
                 "Bundled `.rpm` packages (`0.1.0` and `0.1.1`) via `cargo-generate-rpm`, "
                 "inspected with `rpm -qip/-qlp/-qRp` (files under `/usr/bin` and `/usr/share` "
                 "including desktop entry, icons, MIME, metainfo, and `/usr/share/licenses/<name>/LICENSE`, "
-                "no `install.sh`, version, licence, description, and GPUI-linked `Requires`), "
+                "no `install.sh`, version, licence, description, and binary-linked `Requires`), "
                 "and verified install, headless `xvfb-run` execution, upgrade, and `dnf remove` "
                 "in a disposable `fedora:latest` container."
             )

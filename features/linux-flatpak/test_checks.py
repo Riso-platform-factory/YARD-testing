@@ -1533,43 +1533,185 @@ class LinuxFlatpakTests(unittest.TestCase):
                         planted_content_markers=checks._package_planted_content(),
                     )
 
-    def test_analyze_and_verify_package_dependencies(self):
-        deb_deps = (
-            "libc6 (>= 2.38), libfontconfig1 (>= 2.12.6), libfreetype6 (>= 2.2.1), "
-            "libgcc-s1 (>= 4.2), libxcb1, libxkbcommon-x11-0 (>= 0.5.0), libxkbcommon0 (>= 0.5.0)"
+    def test_inspect_binary_needed_libraries(self):
+        bin_path = self.root / "yard"
+        bin_path.write_bytes(b"\x7fELF")
+        readelf_out = "\n".join([
+            "Dynamic section at offset 0x100 contains 30 entries:",
+            "  Tag        Type                         Name/Value",
+            " 0x0000000000000001 (NEEDED)             Shared library: [libxkbcommon-x11.so.0]",
+            " 0x0000000000000001 (NEEDED)             Shared library: [libxkbcommon.so.0]",
+            " 0x0000000000000001 (NEEDED)             Shared library: [libxcb.so.1]",
+            " 0x0000000000000001 (NEEDED)             Shared library: [libgcc_s.so.1]",
+            " 0x0000000000000001 (NEEDED)             Shared library: [libm.so.6]",
+            " 0x0000000000000001 (NEEDED)             Shared library: [libc.so.6]",
+            " 0x0000000000000001 (NEEDED)             Shared library: [ld-linux-x86-64.so.2]",
+            " 0x0000000000000001 (NEEDED)             Shared library: [libc.so.6]",
+        ]) + "\n"
+        info = checks.inspect_binary_needed_libraries(
+            bin_path,
+            runner=lambda cmd, **_kw: (0, readelf_out, ""),
+            which=lambda name: f"/usr/bin/{name}" if name == "readelf" else None,
         )
-        analysis = checks.verify_package_dependencies("deb", deb_deps)
+        self.assertEqual(info["tool"], "readelf -d")
+        self.assertTrue(info["direct"])
+        self.assertEqual(
+            info["needed"],
+            [
+                "libxkbcommon-x11.so.0",
+                "libxkbcommon.so.0",
+                "libxcb.so.1",
+                "libgcc_s.so.1",
+                "libm.so.6",
+                "libc.so.6",
+                "ld-linux-x86-64.so.2",
+            ],
+        )
+
+        # Fallback to objdump -p when readelf is absent.
+        objdump_out = "Dynamic Section:\n  NEEDED               libxcb.so.1\n  NEEDED               libc.so.6\n"
+        obj_info = checks.inspect_binary_needed_libraries(
+            bin_path,
+            runner=lambda cmd, **_kw: (0, objdump_out, ""),
+            which=lambda name: "/usr/bin/objdump" if name == "objdump" else None,
+        )
+        self.assertEqual(obj_info["tool"], "objdump -p")
+        self.assertTrue(obj_info["direct"])
+        self.assertEqual(obj_info["needed"], ["libxcb.so.1", "libc.so.6"])
+
+        # Fallback to ldd when neither readelf nor objdump is available.
+        ldd_out = "\n".join([
+            "\tlinux-vdso.so.1 (0x00007fff)",
+            "\tlibxcb.so.1 => /lib/x86_64-linux-gnu/libxcb.so.1 (0x00007f01)",
+            "\tlibc.so.6 => /lib/x86_64-linux-gnu/libc.so.6 (0x00007f02)",
+            "\t/lib64/ld-linux-x86-64.so.2 (0x00007f03)",
+        ]) + "\n"
+        ldd_info = checks.inspect_binary_needed_libraries(
+            bin_path,
+            runner=lambda cmd, **_kw: (0, ldd_out, ""),
+            which=lambda name: "/usr/bin/ldd" if name == "ldd" else None,
+        )
+        self.assertEqual(ldd_info["tool"], "ldd")
+        self.assertFalse(ldd_info["direct"])
+        self.assertEqual(ldd_info["needed"], ["libxcb.so.1", "libc.so.6", "ld-linux-x86-64.so.2"])
+
+        with self.assertRaisesRegex(AssertionError, "missing libraries"):
+            checks.inspect_binary_needed_libraries(
+                bin_path,
+                runner=lambda cmd, **_kw: (0, "\tlibxcb.so.1 => not found\n", ""),
+                which=lambda name: "/usr/bin/ldd" if name == "ldd" else None,
+            )
+
+        with self.assertRaisesRegex(AssertionError, "no DT_NEEDED"):
+            checks.inspect_binary_needed_libraries(
+                bin_path,
+                runner=lambda cmd, **_kw: (0, "Dynamic section is empty\n", ""),
+                which=lambda name: "/usr/bin/readelf" if name == "readelf" else None,
+            )
+
+        with self.assertRaisesRegex(AssertionError, "Required ELF inspection tool"):
+            checks.inspect_binary_needed_libraries(bin_path, which=lambda _name: None)
+
+    def test_analyze_and_verify_package_dependencies(self):
+        # Exact DT_NEEDED set from YARD's real Linux binary at the pin (pure-Rust cosmic-text/fontdb;
+        # no libfontconfig or libfreetype linked).
+        real_needed = [
+            "libxkbcommon-x11.so.0",
+            "libxkbcommon.so.0",
+            "libxcb.so.1",
+            "libgcc_s.so.1",
+            "libm.so.6",
+            "libc.so.6",
+            "ld-linux-x86-64.so.2",
+        ]
+        # Exact real .deb Depends from run 49292814086.
+        deb_deps = "libc6 (>= 2.39), libxcb1 (>= 1.12), libxkbcommon-x11-0 (>= 0.5.0), libxkbcommon0 (>= 0.5.0)"
+        analysis = checks.verify_package_dependencies("deb", deb_deps, binary_needed=real_needed)
         self.assertEqual(analysis["missing_linked"], [])
+        self.assertEqual(analysis["binary_needed"], real_needed)
         self.assertEqual(analysis["missing_dlopen"], ["libwayland-client", "libvulkan"])
         self.assertIsNotNone(analysis["yard_finding"])
         self.assertIn("YARD finding:", analysis["yard_finding"])
 
+        # Exact real .rpm Requires from run 49292814086.
         rpm_reqs = "\n".join([
+            "/bin/sh",
+            "ld-linux-x86-64.so.2()(64bit)",
+            "ld-linux-x86-64.so.2(GLIBC_2.3)(64bit)",
+            "libc.so.6()(64bit)",
             "libc.so.6(GLIBC_2.39)(64bit)",
-            "libfontconfig.so.1()(64bit)",
-            "libfreetype.so.6()(64bit)",
+            "libgcc_s.so.1()(64bit)",
+            "libm.so.6()(64bit)",
             "libxcb.so.1()(64bit)",
-            "libxkbcommon.so.0()(64bit)",
             "libxkbcommon-x11.so.0()(64bit)",
+            "libxkbcommon-x11.so.0(V_0.5.0)(64bit)",
+            "libxkbcommon.so.0()(64bit)",
+            "libxkbcommon.so.0(V_0.5.0)(64bit)",
+            "rtld(GNU_HASH)",
         ])
-        rpm_analysis = checks.verify_package_dependencies("rpm", rpm_reqs)
+        rpm_analysis = checks.verify_package_dependencies("rpm", rpm_reqs, binary_needed=real_needed)
         self.assertEqual(rpm_analysis["missing_linked"], [])
         self.assertEqual(rpm_analysis["missing_dlopen"], ["libwayland-client", "libvulkan"])
         self.assertIn(".rpm Requires", rpm_analysis["yard_finding"])
 
         # When both dlopen libs ARE declared, no finding is emitted.
         rpm_with_dlopen = rpm_reqs + "\nlibwayland-client.so.0()(64bit)\nlibvulkan.so.1()(64bit)\n"
-        full_analysis = checks.verify_package_dependencies("rpm", rpm_with_dlopen)
+        full_analysis = checks.verify_package_dependencies("rpm", rpm_with_dlopen, binary_needed=real_needed)
         self.assertEqual(full_analysis["missing_dlopen"], [])
         self.assertIsNone(full_analysis["yard_finding"])
 
-        # Missing a required GPUI-linked library MUST fail.
-        with self.assertRaisesRegex(AssertionError, "missing expected GPUI-linked libraries"):
-            checks.verify_package_dependencies("deb", "libc6 (>= 2.38), libxcb1")
+        # Missing a library that the binary actually links MUST fail (and libxkbcommon-x11-0 must not satisfy libxkbcommon.so.0).
+        with self.assertRaisesRegex(AssertionError, "missing libraries linked by the built binary"):
+            checks.verify_package_dependencies(
+                "deb",
+                "libc6 (>= 2.39), libxcb1 (>= 1.12), libxkbcommon-x11-0 (>= 0.5.0)",
+                binary_needed=real_needed,
+            )
+        with self.assertRaisesRegex(AssertionError, "libfontconfig.so.1"):
+            checks.verify_package_dependencies(
+                "deb",
+                deb_deps,
+                binary_needed=[*real_needed, "libfontconfig.so.1"],
+            )
+        with self.assertRaisesRegex(AssertionError, "libxcb.so.1"):
+            checks.verify_package_dependencies(
+                "rpm",
+                "\n".join(line for line in rpm_reqs.splitlines() if "libxcb" not in line),
+                binary_needed=real_needed,
+            )
+        with self.assertRaisesRegex(AssertionError, "is empty"):
+            checks.verify_package_dependencies("deb", "", binary_needed=real_needed)
+
+        # Non-direct ldd fallback tolerates transitive libraries (e.g. libXau.so.6) while still requiring libc.
+        ldd_analysis = checks.verify_package_dependencies(
+            "deb",
+            deb_deps,
+            binary_needed=[*real_needed, "libXau.so.6"],
+            inspection_tool="ldd",
+            direct=False,
+        )
+        self.assertIn("libXau.so.6", ldd_analysis["missing_linked"])
+        with self.assertRaisesRegex(AssertionError, "missing core C library"):
+            checks.verify_package_dependencies(
+                "deb",
+                "libxcb1 (>= 1.12)",
+                binary_needed=["libc.so.6", "libxcb.so.1"],
+                inspection_tool="ldd",
+                direct=False,
+            )
 
     def test_verify_deb_and_rpm_packages_happy_and_failure_modes(self):
         source = self.make_fake_source()
         product = checks.read_product_toml(source / "app/yard/product.toml")
+        readelf_out = "\n".join([
+            " 0x0000000000000001 (NEEDED)             Shared library: [libxkbcommon-x11.so.0]",
+            " 0x0000000000000001 (NEEDED)             Shared library: [libxkbcommon.so.0]",
+            " 0x0000000000000001 (NEEDED)             Shared library: [libxcb.so.1]",
+            " 0x0000000000000001 (NEEDED)             Shared library: [libgcc_s.so.1]",
+            " 0x0000000000000001 (NEEDED)             Shared library: [libm.so.6]",
+            " 0x0000000000000001 (NEEDED)             Shared library: [libc.so.6]",
+            " 0x0000000000000001 (NEEDED)             Shared library: [ld-linux-x86-64.so.2]",
+        ]) + "\n"
         deb_path = self.root / "yard_0.1.0_amd64.deb"
         deb_path.write_bytes(b"deb")
         deb_info = (
@@ -1579,7 +1721,7 @@ class LinuxFlatpakTests(unittest.TestCase):
             " Version: 0.1.0\n"
             " Architecture: amd64\n"
             f" Maintainer: {checks.PACKAGE_MAINTAINER}\n"
-            " Depends: libc6 (>= 2.38), libfontconfig1, libfreetype6, libxcb1, libxkbcommon0\n"
+            " Depends: libc6 (>= 2.39), libxcb1 (>= 1.12), libxkbcommon-x11-0 (>= 0.5.0), libxkbcommon0 (>= 0.5.0)\n"
             f" Description: {checks.PACKAGE_DESCRIPTION}\n"
         )
         deb_contents = "\n".join([
@@ -1602,6 +1744,8 @@ class LinuxFlatpakTests(unittest.TestCase):
             if "-x" in cmd:
                 self.make_extracted_package_tree(cmd[-1], fmt="deb")
                 return 0, "", ""
+            if "-d" in cmd:
+                return 0, readelf_out, ""
             return 1, "", "unexpected"
 
         ev, dep_analysis, artifacts = checks.verify_deb_package(
@@ -1612,11 +1756,24 @@ class LinuxFlatpakTests(unittest.TestCase):
             extract_dir=self.root / "deb-ext",
             runner=deb_runner,
             validator_runner=lambda _t, _a: (0, "OK\n", ""),
-            which=lambda _: "/usr/bin/dpkg-deb",
+            which=lambda name: f"/usr/bin/{name}",
         )
         self.assertTrue(any("YARD finding:" in line for line in ev))
         self.assertIn("dependency-analysis.json", artifacts)
+        self.assertIn("binary-needed.txt", artifacts)
         self.assertEqual(dep_analysis["missing_linked"], [])
+        self.assertEqual(dep_analysis["inspection_tool"], "readelf -d")
+
+        # Reject deb missing a binary-linked library.
+        bad_deb_info = deb_info.replace(", libxcb1 (>= 1.12)", "")
+        with self.assertRaisesRegex(AssertionError, "libxcb.so.1"):
+            checks.verify_deb_package(
+                deb_path,
+                product=product, arch="x86_64", icon_width=1024, extract_dir=self.root / "deb-ext-missing-dep",
+                runner=lambda cmd, **_kw: (0, bad_deb_info, "") if "-I" in cmd else deb_runner(cmd),
+                validator_runner=lambda _t, _a: (0, "OK\n", ""),
+                which=lambda name: f"/usr/bin/{name}",
+            )
 
         # Reject install.sh in deb contents.
         with self.assertRaisesRegex(AssertionError, "install.sh"):
@@ -1628,7 +1785,7 @@ class LinuxFlatpakTests(unittest.TestCase):
                     if "-c" in cmd else (0, "", "")
                 ),
                 validator_runner=lambda _t, _a: (0, "OK\n", ""),
-                which=lambda _: "/usr/bin/dpkg-deb",
+                which=lambda name: f"/usr/bin/{name}",
             )
 
         # RPM happy path.
@@ -1655,10 +1812,12 @@ class LinuxFlatpakTests(unittest.TestCase):
             *(f"/usr/share/doc/yard/{n}" for n in checks.NOTICES),
         ]) + "\n"
         rpm_requires = "\n".join([
+            "ld-linux-x86-64.so.2()(64bit)",
             "libc.so.6()(64bit)",
-            "libfontconfig.so.1()(64bit)",
-            "libfreetype.so.6()(64bit)",
+            "libgcc_s.so.1()(64bit)",
+            "libm.so.6()(64bit)",
             "libxcb.so.1()(64bit)",
+            "libxkbcommon-x11.so.0()(64bit)",
             "libxkbcommon.so.0()(64bit)",
         ]) + "\n"
 
@@ -1669,6 +1828,8 @@ class LinuxFlatpakTests(unittest.TestCase):
                 return 0, rpm_contents, ""
             if "-qRp" in cmd:
                 return 0, rpm_requires, ""
+            if "-d" in cmd:
+                return 0, readelf_out, ""
             return 1, "", "unexpected"
 
         r_ev, r_dep, r_art = checks.verify_rpm_package(
@@ -1680,11 +1841,24 @@ class LinuxFlatpakTests(unittest.TestCase):
             runner=rpm_runner,
             extractor=lambda _p, d: self.make_extracted_package_tree(d, fmt="rpm"),
             validator_runner=lambda _t, _a: (0, "OK\n", ""),
-            which=lambda _: "/usr/bin/rpm",
+            which=lambda name: f"/usr/bin/{name}",
         )
         self.assertTrue(any("YARD finding:" in line for line in r_ev))
         self.assertIn("requires.txt", r_art)
+        self.assertIn("binary-needed.txt", r_art)
         self.assertEqual(r_dep["missing_linked"], [])
+
+        # Reject rpm missing a binary-linked library.
+        bad_rpm_req = "\n".join(line for line in rpm_requires.splitlines() if "libxkbcommon.so.0" not in line) + "\n"
+        with self.assertRaisesRegex(AssertionError, "libxkbcommon.so.0"):
+            checks.verify_rpm_package(
+                rpm_path,
+                product=product, arch="x86_64", icon_width=1024, extract_dir=self.root / "rpm-ext-missing-dep",
+                runner=lambda cmd, **_kw: (0, bad_rpm_req, "") if "-qRp" in cmd else rpm_runner(cmd),
+                extractor=lambda _p, d: self.make_extracted_package_tree(d, fmt="rpm"),
+                validator_runner=lambda _t, _a: (0, "OK\n", ""),
+                which=lambda name: f"/usr/bin/{name}",
+            )
 
         # Reject GPL text in extracted RPM LICENSE.
         with self.assertRaisesRegex(AssertionError, "sentinel|GPL"):
@@ -1696,7 +1870,7 @@ class LinuxFlatpakTests(unittest.TestCase):
                     d, fmt="rpm", license_text="GNU GENERAL PUBLIC LICENSE\n",
                 ),
                 validator_runner=lambda _t, _a: (0, "OK\n", ""),
-                which=lambda _: "/usr/bin/rpm",
+                which=lambda name: f"/usr/bin/{name}",
             )
 
     def test_container_lifecycle_scripts_and_output_verification(self):

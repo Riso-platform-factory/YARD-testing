@@ -131,12 +131,29 @@ PACKAGE_UPGRADE_VERSION = "0.1.1"
 DEBIAN_CONTAINER_IMAGE = "debian:stable-slim"
 FEDORA_CONTAINER_IMAGE = "fedora:latest"
 
-GPUI_LINKED_LIBRARIES = (
-    ("libxkbcommon", ("libxkbcommon",)),
-    ("libxcb", ("libxcb",)),
-    ("fontconfig", ("fontconfig", "libfontconfig")),
-    ("freetype", ("freetype", "libfreetype")),
+READELF_NEEDED_RE = re.compile(r"\(NEEDED\)\s+[^\[]*\[([^\]]+)\]")
+OBJDUMP_NEEDED_RE = re.compile(r"^\s*NEEDED\s+(\S+)\s*$", re.MULTILINE)
+VDSO_SONAME_PREFIXES = ("linux-vdso.so", "linux-gate.so")
+GLIBC_SONAME_PREFIXES = (
+    "libc.so.",
+    "libm.so.",
+    "libdl.so.",
+    "libpthread.so.",
+    "librt.so.",
+    "libresolv.so.",
+    "libanl.so.",
+    "libutil.so.",
+    "libnsl.so.",
+    "ld-linux",
 )
+DEB_LIBC_PACKAGES = frozenset({"libc6", "libc6.1", "libc0.1", "libc0.3"})
+DEB_LIBGCC_PACKAGES = frozenset({"libgcc-s1", "libgcc1"})
+DEB_SONAME_SPECIAL_PACKAGES = {
+    "libz.so.1": ("zlib1g",),
+    "libbz2.so.1": ("libbz2-1.0",),
+    "libbz2.so.1.0": ("libbz2-1.0",),
+    "libstdc++.so.6": ("libstdc++6",),
+}
 DLOPEN_RUNTIME_LIBRARIES = (
     ("libwayland-client", ("libwayland-client", "wayland-client")),
     ("libvulkan", ("libvulkan", "vulkan-loader")),
@@ -3155,33 +3172,170 @@ def parse_rpm_requires(text):
     return [line.strip() for line in text.splitlines() if line.strip()]
 
 
-def analyze_package_dependencies(fmt, raw_text):
+def parse_readelf_needed(text):
+    seen = []
+    for match in READELF_NEEDED_RE.finditer(text):
+        soname = match.group(1).strip()
+        if soname and not soname.startswith(VDSO_SONAME_PREFIXES) and soname not in seen:
+            seen.append(soname)
+    return seen
+
+
+def parse_objdump_needed(text):
+    seen = []
+    for match in OBJDUMP_NEEDED_RE.finditer(text):
+        soname = match.group(1).strip()
+        if soname and not soname.startswith(VDSO_SONAME_PREFIXES) and soname not in seen:
+            seen.append(soname)
+    return seen
+
+
+def parse_ldd_libraries(text):
+    seen = []
+    for raw_line in text.splitlines():
+        line = raw_line.strip()
+        if not line or line.startswith("statically linked"):
+            continue
+        if " => " in line:
+            soname = line.split(" => ", 1)[0].strip()
+        else:
+            token = line.split()[0]
+            soname = Path(token).name if token.startswith("/") else token
+        if soname and not soname.startswith(VDSO_SONAME_PREFIXES) and soname not in seen:
+            seen.append(soname)
+    return seen
+
+
+def inspect_binary_needed_libraries(bin_path, *, runner=_run_cmd, which=shutil.which):
+    readelf = which("readelf")
+    if readelf:
+        code, stdout, stderr = runner([readelf, "-d", str(bin_path)], timeout=60)
+        if code != 0:
+            raise AssertionError(f"readelf -d failed (exit {code}): {stderr.strip()}")
+        needed = parse_readelf_needed(stdout)
+        if not needed:
+            raise AssertionError(f"readelf -d reported no DT_NEEDED libraries for {bin_path}")
+        return {"tool": "readelf -d", "direct": True, "needed": needed, "raw": stdout}
+
+    objdump = which("objdump")
+    if objdump:
+        code, stdout, stderr = runner([objdump, "-p", str(bin_path)], timeout=60)
+        if code != 0:
+            raise AssertionError(f"objdump -p failed (exit {code}): {stderr.strip()}")
+        needed = parse_objdump_needed(stdout)
+        if not needed:
+            raise AssertionError(f"objdump -p reported no NEEDED libraries for {bin_path}")
+        return {"tool": "objdump -p", "direct": True, "needed": needed, "raw": stdout}
+
+    ldd = which("ldd")
+    if ldd:
+        code, stdout, stderr = runner([ldd, str(bin_path)], timeout=60)
+        if code != 0:
+            raise AssertionError(f"ldd failed (exit {code}): {stderr.strip()}")
+        if "not found" in stdout:
+            raise AssertionError(f"ldd reported missing libraries on built binary {bin_path}:\n{stdout}")
+        needed = parse_ldd_libraries(stdout)
+        if not needed:
+            raise AssertionError(f"ldd reported no linked shared libraries for {bin_path}")
+        return {"tool": "ldd", "direct": False, "needed": needed, "raw": stdout}
+
+    raise AssertionError("Required ELF inspection tool (`readelf`, `objdump`, or `ldd`) is not installed on PATH")
+
+
+def _deb_entry_package_names(entry):
+    names = []
+    for alt in entry.split("|"):
+        token = alt.strip().split("(", 1)[0].strip().split(":", 1)[0].strip()
+        if token:
+            names.append(token.lower())
+    return names
+
+
+def _deb_candidate_package_names(soname):
+    lowered = soname.lower()
+    if lowered in DEB_SONAME_SPECIAL_PACKAGES:
+        return set(DEB_SONAME_SPECIAL_PACKAGES[lowered])
+    if ".so." not in lowered:
+        stem = lowered[:-3] if lowered.endswith(".so") else lowered
+        return {stem.replace("_", "-")}
+    stem, soversion = lowered.split(".so.", 1)
+    norm = stem.replace("_", "-")
+    compact = re.sub(r"-(?=\d)", "", norm)
+    ver_clean = soversion.replace("_", "-")
+    major = ver_clean.split(".", 1)[0]
+    candidates = set()
+    for base in (norm, compact):
+        if not base:
+            continue
+        for ver in (ver_clean, major):
+            if not ver:
+                continue
+            if base[-1].isdigit():
+                candidates.add(f"{base}-{ver}")
+            else:
+                candidates.add(f"{base}{ver}")
+                candidates.add(f"{base}-{ver}")
+    return candidates
+
+
+def _match_soname_in_deb(soname, entries):
+    lowered = soname.lower()
+    parsed = [(entry, _deb_entry_package_names(entry)) for entry in entries]
+
+    if lowered.startswith(GLIBC_SONAME_PREFIXES):
+        return [entry for entry, pkgs in parsed if any(pkg in DEB_LIBC_PACKAGES for pkg in pkgs)]
+
+    if lowered.startswith("libgcc_s.so."):
+        direct = [entry for entry, pkgs in parsed if any(pkg in DEB_LIBGCC_PACKAGES for pkg in pkgs)]
+        if direct:
+            return direct
+        # On Debian/Ubuntu, libc6 depends on libgcc-s1 and cargo-deb omits libgcc-s1 when libc6 is declared.
+        libc_hits = [entry for entry, pkgs in parsed if any(pkg in DEB_LIBC_PACKAGES for pkg in pkgs)]
+        return [f"{entry} (covers libgcc-s1)" for entry in libc_hits]
+
+    candidates = _deb_candidate_package_names(soname)
+    abi_suffixes = ("", "t64", "g", "a", "b", "v5")
+    accepted = {f"{cand}{sfx}" for cand in candidates for sfx in abi_suffixes}
+    return [entry for entry, pkgs in parsed if any(pkg in accepted for pkg in pkgs)]
+
+
+def _match_soname_in_rpm(soname, entries):
+    prefix = f"{soname}("
+    return [entry for entry in entries if entry == soname or entry.startswith(prefix)]
+
+
+def analyze_package_dependencies(fmt, raw_text, *, binary_needed, inspection_tool="readelf -d", direct=True):
     if fmt == "deb":
         entries = [item.strip() for item in raw_text.split(",") if item.strip()]
         field_name = "Depends"
+        matcher = _match_soname_in_deb
     elif fmt == "rpm":
         entries = parse_rpm_requires(raw_text)
         field_name = "Requires"
+        matcher = _match_soname_in_rpm
     else:
         raise ValueError(f"Unsupported package format {fmt!r}")
 
+    needed_list = list(binary_needed)
+    linked_matches = {}
+    missing_linked = []
+    for soname in needed_list:
+        hits = matcher(soname, entries)
+        linked_matches[soname] = hits
+        if not hits:
+            missing_linked.append(soname)
+
     lower_entries = [(entry, entry.lower()) for entry in entries]
-
-    def match_group(group):
-        matched = {}
-        missing = []
-        for canonical, patterns in group:
-            hits = [
-                entry for entry, lowered in lower_entries
-                if any(pat in lowered for pat in patterns)
-            ]
-            matched[canonical] = hits
-            if not hits:
-                missing.append(canonical)
-        return matched, missing
-
-    linked_matches, missing_linked = match_group(GPUI_LINKED_LIBRARIES)
-    dlopen_matches, missing_dlopen = match_group(DLOPEN_RUNTIME_LIBRARIES)
+    dlopen_matches = {}
+    missing_dlopen = []
+    for canonical, patterns in DLOPEN_RUNTIME_LIBRARIES:
+        hits = [
+            entry for entry, lowered in lower_entries
+            if any(pat in lowered for pat in patterns)
+        ]
+        dlopen_matches[canonical] = hits
+        if not hits:
+            missing_dlopen.append(canonical)
 
     if missing_dlopen:
         yard_finding = (
@@ -3195,6 +3349,9 @@ def analyze_package_dependencies(fmt, raw_text):
     return {
         "format": fmt,
         "field": field_name,
+        "inspection_tool": inspection_tool,
+        "direct_needed_only": direct,
+        "binary_needed": needed_list,
         "entries": entries,
         "linked_libraries": linked_matches,
         "missing_linked": missing_linked,
@@ -3204,15 +3361,28 @@ def analyze_package_dependencies(fmt, raw_text):
     }
 
 
-def verify_package_dependencies(fmt, raw_text):
-    analysis = analyze_package_dependencies(fmt, raw_text)
+def verify_package_dependencies(fmt, raw_text, *, binary_needed, inspection_tool="readelf -d", direct=True):
+    analysis = analyze_package_dependencies(
+        fmt, raw_text, binary_needed=binary_needed, inspection_tool=inspection_tool, direct=direct,
+    )
     if not analysis["entries"]:
         raise AssertionError(f".{fmt} {analysis['field']} is empty")
-    if analysis["missing_linked"]:
-        raise AssertionError(
-            f".{fmt} {analysis['field']} missing expected GPUI-linked libraries "
-            f"{analysis['missing_linked']!r}; declared: {analysis['entries']!r}"
-        )
+    if not analysis["binary_needed"]:
+        raise AssertionError(f"No linked shared libraries recorded from {inspection_tool}")
+    if direct:
+        if analysis["missing_linked"]:
+            raise AssertionError(
+                f".{fmt} {analysis['field']} missing libraries linked by the built binary "
+                f"({inspection_tool}): {analysis['missing_linked']!r}; "
+                f"binary needed: {analysis['binary_needed']!r}; declared: {analysis['entries']!r}"
+            )
+    else:
+        missing_core = [s for s in analysis["missing_linked"] if s.lower().startswith("libc.so.")]
+        if missing_core:
+            raise AssertionError(
+                f".{fmt} {analysis['field']} missing core C library linked by the built binary "
+                f"({inspection_tool}): {missing_core!r}; declared: {analysis['entries']!r}"
+            )
     return analysis
 
 
@@ -3336,7 +3506,6 @@ def verify_deb_package(
         )
 
     depends_raw = fields.get("Depends", "")
-    dep_analysis = verify_package_dependencies("deb", depends_raw)
 
     files = parse_dpkg_deb_contents(contents_out)
     if any("install.sh" in rel for rel in files):
@@ -3371,13 +3540,25 @@ def verify_deb_package(
         license_rel=f"usr/share/doc/{file_name}/copyright",
         validator_runner=validator_runner,
     )
+    binary_inspection = inspect_binary_needed_libraries(
+        extract_path / f"usr/bin/{file_name}", runner=runner, which=which,
+    )
+    dep_analysis = verify_package_dependencies(
+        "deb",
+        depends_raw,
+        binary_needed=binary_inspection["needed"],
+        inspection_tool=binary_inspection["tool"],
+        direct=binary_inspection["direct"],
+    )
 
     evidence = [
         f"dpkg-deb -I verified Package={file_name}, Version={version}, Architecture={expected_arch}, "
         "Maintainer, and Description.",
         f"dpkg-deb -c verified {len(expected_paths)} required files under /usr/bin and /usr/share (no install.sh).",
+        f"Inspected usr/bin/{file_name} with {binary_inspection['tool']}: "
+        f"{len(binary_inspection['needed'])} linked libraries ({', '.join(binary_inspection['needed'])}).",
         f"Recorded real .deb Depends ({len(dep_analysis['entries'])} entries): {depends_raw}",
-        f"Verified GPUI-linked libraries in .deb Depends: {dep_analysis['linked_libraries']}.",
+        f"Verified binary-linked libraries in .deb Depends: {dep_analysis['linked_libraries']}.",
         f"Checked dlopen-loaded libraries in .deb Depends: {dep_analysis['dlopen_libraries']}.",
     ]
     if dep_analysis["yard_finding"]:
@@ -3387,6 +3568,7 @@ def verify_deb_package(
     artifacts = {
         "dpkg-deb-info.txt": info_out,
         "dpkg-deb-contents.txt": contents_out,
+        "binary-needed.txt": binary_inspection["raw"],
         "depends.txt": depends_raw + "\n",
         "dependency-analysis.json": json.dumps(dep_analysis, indent=2) + "\n",
     }
@@ -3468,8 +3650,6 @@ def verify_rpm_package(
             f"Summary={fields.get('Summary')!r}, Description={fields.get('Description')!r}"
         )
 
-    dep_analysis = verify_package_dependencies("rpm", req_out)
-
     listed = parse_rpm_contents(contents_out)
     if any("install.sh" in item for item in listed):
         raise AssertionError(f"rpm -qlp unexpectedly contains install.sh: {sorted(listed)!r}")
@@ -3496,13 +3676,25 @@ def verify_rpm_package(
         license_rel=f"usr/share/licenses/{file_name}/LICENSE",
         validator_runner=validator_runner,
     )
+    binary_inspection = inspect_binary_needed_libraries(
+        Path(extract_dir) / f"usr/bin/{file_name}", runner=runner, which=which,
+    )
+    dep_analysis = verify_package_dependencies(
+        "rpm",
+        req_out,
+        binary_needed=binary_inspection["needed"],
+        inspection_tool=binary_inspection["tool"],
+        direct=binary_inspection["direct"],
+    )
 
     evidence = [
         f"rpm -qip verified Name={file_name}, Version={version}, Architecture={expected_arch}, "
         f"License={PACKAGE_LICENSE!r}, and Summary/Description.",
         f"rpm -qlp verified {len(expected_paths)} required files under /usr/bin and /usr/share (no install.sh).",
+        f"Inspected usr/bin/{file_name} with {binary_inspection['tool']}: "
+        f"{len(binary_inspection['needed'])} linked libraries ({', '.join(binary_inspection['needed'])}).",
         f"Recorded real .rpm Requires ({len(dep_analysis['entries'])} entries): {', '.join(dep_analysis['entries'])}",
-        f"Verified GPUI-linked libraries in .rpm Requires: {dep_analysis['linked_libraries']}.",
+        f"Verified binary-linked libraries in .rpm Requires: {dep_analysis['linked_libraries']}.",
         f"Checked dlopen-loaded libraries in .rpm Requires: {dep_analysis['dlopen_libraries']}.",
     ]
     if dep_analysis["yard_finding"]:
@@ -3512,6 +3704,7 @@ def verify_rpm_package(
     artifacts = {
         "rpm-info.txt": info_out,
         "rpm-contents.txt": contents_out,
+        "binary-needed.txt": binary_inspection["raw"],
         "requires.txt": req_out,
         "dependency-analysis.json": json.dumps(dep_analysis, indent=2) + "\n",
     }
@@ -4043,7 +4236,7 @@ def run_linux_package_case(source, results, arch, target_dir, *, fmt):
         finding_suffix = f" {dep_analysis['yard_finding']}" if dep_analysis["yard_finding"] else ""
         detail = (
             f"Built .{fmt} v1 ({v1_version}, {run_v1['elapsed']:.1f}s) and v2 ({v2_version}, "
-            f"{run_v2['elapsed']:.1f}s), inspected metadata/files/GPUI-linked deps, and verified "
+            f"{run_v2['elapsed']:.1f}s), inspected metadata/files/binary-linked deps, and verified "
             f"install/run/upgrade/remove in {container_summary['image']} ({container_elapsed:.1f}s, "
             f"total {total_elapsed:.1f}s): {container_summary['run_note']}{finding_suffix}"
         )
