@@ -1,4 +1,4 @@
-"""Summarize windows-msix part A (preview/refusals) and part B (pack/sign) checks."""
+"""Summarize windows-msix part A (preview/refusals), part B (pack/sign), and part D (install/run/open/uninstall) checks."""
 
 
 def rows(report, feature, os_name):
@@ -56,5 +56,33 @@ def rows(report, feature, os_name):
                 "`Get-AuthenticodeSignature` (`Valid`), then flipped one byte in the packaged "
                 "executable: `signtool verify /pa` exited non-zero and `Get-AuthenticodeSignature` "
                 "reported it invalid; throwaway certificate removed from all stores."
+            )
+        elif row["case"] == "msix-install-run":
+            row["detail"] = (
+                "Trusted throwaway certificate and installed signed sideload MSIX via "
+                "`Add-AppxPackage`, verified `Get-AppxPackage` identity/version and installed "
+                "`AppxManifest.xml`, launched via `shell:AppsFolder\\<PackageFamilyName>!App` with "
+                "a real visible UIA window, verified `packaged=true` and `updates=off` (no "
+                "`update-check`, no AppUserModelID override, autostart unavailable) in redirected "
+                "`LocalCache` `lifecycle.jsonl`, 0 requests reached the local `https://` feed "
+                "server, `InstallLocation` remained unchanged, and settings/data appeared in "
+                "redirected `LocalCache`."
+            )
+        elif row["case"] == "msix-open-url-and-file":
+            row["detail"] = (
+                "Opened `yard://msix-test` and `.yardnote` files cold (app closed) and warm "
+                "(app running): cold URL and cold file each started the packaged app with a "
+                "visible window and logged `urls-handover`/`url-open{scheme=yard}` and "
+                "`files-ready`/`file-open`; warm URL and warm file reached the running instance "
+                "via `instance-request` (`urls=1, paths=0` and `urls=0, paths=1`), with host and "
+                "file paths redacted from logs."
+            )
+        elif row["case"] == "msix-uninstall":
+            row["detail"] = (
+                "Removed the package with `Remove-AppxPackage`, verified `Get-AppxPackage` no "
+                "longer lists it, verified `yard:` and `.yardnote`/`.ynote` hold no remaining "
+                "registration (`HKCR`, AppModel contracts, and `AppX*` ProgIDs), and removed the "
+                "throwaway certificate from `CurrentUser\\My`, `LocalMachine\\TrustedPeople`, and "
+                "`LocalMachine\\Root`."
             )
     return cases

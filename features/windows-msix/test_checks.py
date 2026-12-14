@@ -5,8 +5,10 @@ import hashlib
 import importlib.util
 import json
 from pathlib import Path
+import socket
 import struct
 import tempfile
+import tomllib
 from types import SimpleNamespace
 import unittest
 from unittest.mock import patch
@@ -602,7 +604,7 @@ class WindowsMsixTests(unittest.TestCase):
 
     def test_report_summarizes_pass_and_preserves_failures(self):
         feature = json.loads((FEATURE_DIR / "feature.json").read_text(encoding="utf-8"))
-        for os_name, expected_count in (("linux", 2), ("windows", 5)):
+        for os_name, expected_count in (("linux", 2), ("windows", 8)):
             fake = SimpleNamespace(
                 read_case=lambda name, os_n: {
                     "case": name,
@@ -620,12 +622,15 @@ class WindowsMsixTests(unittest.TestCase):
                 self.assertIn("Get-AuthenticodeSignature", rows[2]["detail"])
                 self.assertIn("NotSigned", rows[3]["detail"])
                 self.assertIn("signtool verify /pa", rows[4]["detail"])
+                self.assertIn("Add-AppxPackage", rows[5]["detail"])
+                self.assertIn("instance-request", rows[6]["detail"])
+                self.assertIn("Remove-AppxPackage", rows[7]["detail"])
 
     def test_feature_registration_and_no_issues(self):
         plan = features_mod.selected_features("windows-msix")
         self.assertEqual(len(plan), 1)
         feature = plan[0]
-        self.assertEqual(feature["commit"], "a456cde83fcc84d8bc1e879d9f56693b6b9b4e9f")
+        self.assertEqual(feature["commit"], "442b9145ce4f11e33c89932505d11f4915140493")
         self.assertIsNone(feature["tour"])
         self.assertEqual(feature["cases"]["linux"], list(checks.LINUX_CASES))
         self.assertEqual(feature["cases"]["windows"], list(checks.WINDOWS_CASES))
@@ -1152,6 +1157,446 @@ class WindowsMsixTests(unittest.TestCase):
         self.assertEqual(removed, [thumb])
         result_txt = (results / "msix-altered-refused" / "result.txt").read_text(encoding="utf-8")
         self.assertTrue(result_txt.startswith("FAIL\n"))
+
+    def make_packaged_startup_records(
+        self,
+        *,
+        packaged=True,
+        updates="off",
+        extra_startup_fields=None,
+        origin="Platform",
+        include_update_check=False,
+        include_app_identity=False,
+        system_autostart=False,
+        include_unavailable_autostart=True,
+        include_window_open=True,
+        extra_records=(),
+    ):
+        startup_fields = {"packaged": packaged, "updates": updates}
+        if extra_startup_fields:
+            startup_fields.update(extra_startup_fields)
+        records = [
+            {"kind": "run-start", "t": 1, "name": "yard", "version": "0.1.0", "os": "windows"},
+            {"kind": "group-start", "t": 2, "id": 1, "parent": None, "name": "app-startup", "fields": {}},
+            {"kind": "group-start", "t": 3, "id": 2, "parent": 1, "name": "paths-resolve", "fields": {}},
+            {
+                "kind": "line", "t": 4, "group": 2, "level": "DEBUG",
+                "target": "yard_paths::directories", "message": "resolved",
+                "fields": {"origin": origin, "variable": "YARD_HOME"},
+            },
+            {"kind": "group-end", "t": 5, "id": 2, "outcome": "success"},
+            {"kind": "group-start", "t": 6, "id": 3, "parent": 1, "name": "app-init", "fields": {}},
+            {
+                "kind": "line", "t": 7, "group": 3, "level": "DEBUG",
+                "target": "yard_app::startup", "message": "",
+                "fields": startup_fields,
+            },
+        ]
+        if include_app_identity:
+            records.append({
+                "kind": "line", "t": 8, "group": 3, "level": "DEBUG",
+                "target": "yard_app::startup", "message": "app identity set",
+                "fields": {"identifier": "vn.risotech.yard", "name": "yard"},
+            })
+        if system_autostart:
+            records.append({
+                "kind": "line", "t": 9, "group": 3, "level": "DEBUG",
+                "target": "yard_app::startup", "message": "set the system autostart backend",
+                "fields": {},
+            })
+        if include_unavailable_autostart:
+            records.append({
+                "kind": "line", "t": 10, "group": 3, "level": "DEBUG",
+                "target": "yard_app::startup", "message": "set the unavailable autostart backend",
+                "fields": {},
+            })
+        records.append({"kind": "group-end", "t": 11, "id": 3, "outcome": "success"})
+        if include_window_open:
+            records.append({"kind": "group-start", "t": 12, "id": 4, "parent": 1, "name": "window-open", "fields": {}})
+            records.append({"kind": "group-end", "t": 13, "id": 4, "outcome": "success"})
+        if include_update_check:
+            records.append({"kind": "group-start", "t": 14, "id": 5, "parent": 1, "name": "update-check", "fields": {}})
+            records.append({"kind": "group-end", "t": 15, "id": 5, "outcome": "success"})
+        records.extend(extra_records)
+        records.append({"kind": "group-start", "t": 90, "id": 90, "parent": None, "name": "window-close", "fields": {}})
+        records.append({"kind": "group-end", "t": 91, "id": 90, "outcome": "success"})
+        records.append({"kind": "run-end", "t": 99})
+        return records
+
+    def test_build_pack_extra_toml_keeps_update_url_top_level(self):
+        source = self.make_fake_source()
+        feed_url = "https://127.0.0.1:45123/planted-msix-feed-92417/latest.json"
+        config_path, full_text, _ = checks.prepare_config(
+            source, self.root / "cfg-update", checks.build_pack_extra_toml(feed_url)
+        )
+        parsed = tomllib.loads(full_text)
+        self.assertEqual(parsed["update_url"], feed_url)
+        self.assertEqual(parsed["release"]["windows"]["msix"]["identity_name"], checks.TEST_IDENTITY)
+        self.assertEqual(len(parsed["file_types"]), 1)
+        self.assertEqual(config_path.name, "product.toml")
+
+    def test_local_feed_server_records_connections_and_stops_cleanly(self):
+        with checks.LocalFeedServer() as server:
+            self.assertTrue(server.url.startswith("https://127.0.0.1:"))
+            self.assertIn(checks.PLANTED_FEED_TOKEN, server.url)
+            self.assertEqual(server.snapshot(), [])
+            with socket.create_connection(("127.0.0.1", server.port), timeout=2.0) as sock:
+                sock.sendall(b"GET / HTTP/1.1\r\n\r\n")
+            for _ in range(20):
+                if server.snapshot():
+                    break
+                checks.time.sleep(0.05)
+            self.assertEqual(len(server.snapshot()), 1)
+
+    def test_verify_installed_package_checks_identity_version_arch_and_fields(self):
+        good = {
+            "Name": checks.TEST_IDENTITY,
+            "Version": checks.TEST_VERSION,
+            "Architecture": "X64",
+            "Publisher": checks.TEST_PUBLISHER,
+            "PackageFullName": f"{checks.TEST_IDENTITY}_{checks.TEST_VERSION}_x64__abc123",
+            "PackageFamilyName": f"{checks.TEST_IDENTITY}_abc123",
+            "InstallLocation": r"C:\Program Files\WindowsApps\Contoso.YardMsixPreview_1.2.3.0_x64__abc123",
+            "Status": "Ok",
+        }
+        info = checks.verify_installed_package([good])
+        self.assertEqual(info["package_family_name"], f"{checks.TEST_IDENTITY}_abc123")
+
+        for label, pkgs in (
+            ("empty", []),
+            ("two", [good, good]),
+            ("wrong-name", [{**good, "Name": "Other.App"}]),
+            ("wrong-version", [{**good, "Version": "0.1.0.0"}]),
+            ("wrong-arch", [{**good, "Architecture": "Arm64"}]),
+            ("wrong-pub", [{**good, "Publisher": "CN=Other"}]),
+            ("missing-pfn", [{**good, "PackageFamilyName": ""}]),
+            ("missing-install", [{**good, "InstallLocation": ""}]),
+        ):
+            with self.subTest(label=label):
+                with self.assertRaises(AssertionError):
+                    checks.verify_installed_package(pkgs)
+
+    def test_snapshot_and_install_location_unchanged_detects_writes(self):
+        install = self.root / "install-dir"
+        (install / "Assets").mkdir(parents=True)
+        (install / "AppxManifest.xml").write_text("<Package/>", encoding="utf-8")
+        (install / "Assets/icon-50.png").write_bytes(b"png")
+        before = checks.snapshot_directory(install)
+        self.assertEqual(checks.verify_install_location_unchanged(before, checks.snapshot_directory(install)), len(before))
+
+        extra = install / "unexpected.dat"
+        extra.write_text("wrote inside install dir", encoding="utf-8")
+        with self.assertRaises(AssertionError):
+            checks.verify_install_location_unchanged(before, checks.snapshot_directory(install))
+        extra.unlink()
+
+        (install / "AppxManifest.xml").write_text("<Package modified='1'/>", encoding="utf-8")
+        with self.assertRaises(AssertionError):
+            checks.verify_install_location_unchanged(before, checks.snapshot_directory(install))
+
+    def test_verify_redirected_package_data_requires_logs_and_data_outside_install_dir(self):
+        install = self.root / "WindowsApps/Pkg"
+        install.mkdir(parents=True)
+        cache = self.root / "LocalAppData/Packages/PkgFam/LocalCache"
+        logs = cache / "Local/yard/logs"
+        logs.mkdir(parents=True)
+        (logs / "lifecycle.jsonl").write_text('{"kind":"run-start"}\n', encoding="utf-8")
+        (logs / "yard.log").write_text("INFO starting\n", encoding="utf-8")
+        roaming = cache / "Roaming/yard"
+        roaming.mkdir(parents=True)
+        (roaming / "settings.schema.json").write_text("{}\n", encoding="utf-8")
+
+        found = checks.verify_redirected_package_data(cache, install)
+        self.assertIn("Roaming/yard/settings.schema.json", found["data_files"])
+
+        # Missing settings/data files fails even when logs exist.
+        (roaming / "settings.schema.json").unlink()
+        with self.assertRaises(AssertionError):
+            checks.verify_redirected_package_data(cache, install)
+        (cache / "Local/yard/session.json").write_text("{}\n", encoding="utf-8")
+        found2 = checks.verify_redirected_package_data(cache, install)
+        self.assertIn("Local/yard/session.json", found2["data_files"])
+
+        # Missing lifecycle.jsonl fails.
+        (logs / "lifecycle.jsonl").unlink()
+        with self.assertRaises(AssertionError):
+            checks.verify_redirected_package_data(cache, install)
+
+        # Redirected cache inside install directory fails.
+        with self.assertRaises(AssertionError):
+            checks.verify_redirected_package_data(install / "LocalCache", install)
+
+    def test_verify_packaged_startup_trace_checks_fields_errors_and_leaks(self):
+        clean_log = "2026-12-14T00:00:00Z INFO  [yard_log::diagnostic_log] yard 0.1.0 (vn.risotech.yard) starting\n"
+        good_trace = jsonl(self.make_packaged_startup_records())
+        checks.verify_packaged_startup_trace(
+            good_trace, clean_log, forbidden_markers=(checks.PLANTED_FEED_TOKEN,)
+        )
+
+        # Known YARD#2 close-time error after window-close is tolerated.
+        close_err_records = self.make_packaged_startup_records()
+        close_err_records.insert(-1, {
+            "kind": "line", "t": 92, "group": 90, "level": "ERROR",
+            "target": "gpui::window",
+            "message": "handling active status change for window WindowId(1v1): window not found",
+            "fields": {},
+        })
+        close_err_log = (
+            clean_log
+            + "2026-12-14T00:00:09Z ERROR [gpui/src/window.rs:123] "
+            + "handling active status change for window WindowId(1v1): window not found\n"
+        )
+        checks.verify_packaged_startup_trace(jsonl(close_err_records), close_err_log)
+
+        bad_cases = (
+            ("unpackaged", {"packaged": False}, clean_log),
+            ("updates-feed", {"updates": "feed"}, clean_log),
+            ("extra-field", {"extra_startup_fields": {"url": "https://x"}}, clean_log),
+            ("update-check", {"include_update_check": True}, clean_log),
+            ("app-identity", {"include_app_identity": True}, clean_log),
+            ("system-autostart", {"system_autostart": True}, clean_log),
+            ("no-unavail-autostart", {"include_unavailable_autostart": False}, clean_log),
+            ("no-window-open", {"include_window_open": False}, clean_log),
+            ("home-origin", {"origin": "Home"}, clean_log),
+            (
+                "pre-close-yard2-error",
+                {
+                    "extra_records": [{
+                        "kind": "line", "t": 20, "group": 1, "level": "ERROR",
+                        "target": "gpui::window",
+                        "message": "handling active status change for window WindowId(1v1): window not found",
+                        "fields": {},
+                    }]
+                },
+                clean_log,
+            ),
+            (
+                "unexpected-log-error",
+                {},
+                clean_log + "2026-12-14T00:00:02Z ERROR [yard_app] unexpected boom\n",
+            ),
+            (
+                "leaked-feed-token",
+                {},
+                clean_log + f"2026-12-14T00:00:02Z INFO [yard_app] {checks.PLANTED_FEED_TOKEN}\n",
+            ),
+        )
+        for label, kwargs, log_text in bad_cases:
+            with self.subTest(label=label):
+                trace = jsonl(self.make_packaged_startup_records(**kwargs))
+                with self.assertRaises(AssertionError):
+                    checks.verify_packaged_startup_trace(
+                        trace, log_text, forbidden_markers=(checks.PLANTED_FEED_TOKEN,)
+                    )
+
+    def test_verify_open_url_and_file_traces_checks_cold_and_warm_and_redaction(self):
+        clean_log = "2026-12-14T00:00:00Z INFO  [yard_log::diagnostic_log] yard 0.1.0 (vn.risotech.yard) starting\n"
+
+        def build_session1(*, cold_scheme="yard", cold_host=None, warm_url=True, warm_file=True):
+            extra = [
+                {"kind": "group-start", "t": 20, "id": 20, "parent": 1, "name": "urls-handover", "fields": {}},
+                {"kind": "line", "t": 21, "group": 20, "level": "DEBUG", "target": "yard_shell", "message": "handed over", "fields": {"count": 1}},
+                {"kind": "group-start", "t": 22, "id": 21, "parent": 20, "name": "urls-open", "fields": {"count": 1}},
+                {
+                    "kind": "group-start", "t": 23, "id": 22, "parent": 21, "name": "url-open",
+                    "fields": {"scheme": cold_scheme, **({"host": cold_host} if cold_host else {})},
+                },
+                {"kind": "line", "t": 24, "group": 22, "level": "INFO", "target": "yard_shell", "message": "refused", "fields": {"reason": "no such extension"}},
+                {"kind": "group-end", "t": 25, "id": 22, "outcome": "success"},
+                {"kind": "group-end", "t": 26, "id": 21, "outcome": "success"},
+                {"kind": "group-end", "t": 27, "id": 20, "outcome": "success"},
+            ]
+            if warm_url:
+                extra.extend([
+                    {"kind": "group-start", "t": 30, "id": 30, "parent": 1, "name": "instance-request", "fields": {}},
+                    {"kind": "line", "t": 31, "group": 30, "level": "DEBUG", "target": "yard_shell::instance", "message": "received", "fields": {"urls": 1, "paths": 0}},
+                    {"kind": "group-start", "t": 32, "id": 31, "parent": 30, "name": "urls-open", "fields": {"count": 1}},
+                    {"kind": "group-start", "t": 33, "id": 32, "parent": 31, "name": "url-open", "fields": {"scheme": "yard"}},
+                    {"kind": "line", "t": 34, "group": 32, "level": "INFO", "target": "yard_shell", "message": "refused", "fields": {"reason": "no such extension"}},
+                    {"kind": "group-end", "t": 35, "id": 32, "outcome": "success"},
+                    {"kind": "group-end", "t": 36, "id": 31, "outcome": "success"},
+                    {"kind": "group-end", "t": 37, "id": 30, "outcome": "success"},
+                ])
+            if warm_file:
+                extra.extend([
+                    {"kind": "group-start", "t": 40, "id": 40, "parent": 1, "name": "instance-request", "fields": {}},
+                    {"kind": "line", "t": 41, "group": 40, "level": "DEBUG", "target": "yard_shell::instance", "message": "received", "fields": {"urls": 0, "paths": 1}},
+                    {"kind": "group-start", "t": 42, "id": 41, "parent": 40, "name": "files-open", "fields": {"count": 1}},
+                    {"kind": "group-start", "t": 43, "id": 42, "parent": 41, "name": "file-open", "fields": {}},
+                    {"kind": "line", "t": 44, "group": 42, "level": "INFO", "target": "yard_shell", "message": "refused", "fields": {"reason": "no handler"}},
+                    {"kind": "group-end", "t": 45, "id": 42, "outcome": "success"},
+                    {"kind": "group-end", "t": 46, "id": 41, "outcome": "success"},
+                    {"kind": "group-end", "t": 47, "id": 40, "outcome": "success"},
+                ])
+            return jsonl(self.make_packaged_startup_records(extra_records=extra))
+
+        def build_session2(*, include_files_ready=True, include_instance_req=False):
+            extra = []
+            if include_files_ready:
+                extra.extend([
+                    {"kind": "group-start", "t": 20, "id": 50, "parent": 1, "name": "files-ready", "fields": {"count": 1}},
+                    {"kind": "line", "t": 21, "group": 50, "level": "DEBUG", "target": "yard_shell", "message": "handing over", "fields": {}},
+                    {"kind": "group-start", "t": 22, "id": 51, "parent": 50, "name": "file-open", "fields": {}},
+                    {"kind": "line", "t": 23, "group": 51, "level": "INFO", "target": "yard_shell", "message": "refused", "fields": {"reason": "no handler"}},
+                    {"kind": "group-end", "t": 24, "id": 51, "outcome": "success"},
+                    {"kind": "group-end", "t": 25, "id": 50, "outcome": "success"},
+                ])
+            if include_instance_req:
+                extra.append({"kind": "group-start", "t": 26, "id": 52, "parent": 1, "name": "instance-request", "fields": {}})
+            return jsonl(self.make_packaged_startup_records(extra_records=extra))
+
+        ok = checks.verify_open_url_and_file_traces(
+            build_session1(), clean_log, build_session2(), clean_log
+        )
+        self.assertIn("Cold URL", ok)
+        self.assertIn("warm file", ok)
+
+        for label, s1, l1, s2, l2 in (
+            ("wrong-scheme", build_session1(cold_scheme="other"), clean_log, build_session2(), clean_log),
+            ("leaked-url-host", build_session1(cold_host=checks.TEST_URL_OPEN_HOST), clean_log, build_session2(), clean_log),
+            ("missing-warm-url", build_session1(warm_url=False), clean_log, build_session2(), clean_log),
+            ("missing-warm-file", build_session1(warm_file=False), clean_log, build_session2(), clean_log),
+            ("missing-cold-file", build_session1(), clean_log, build_session2(include_files_ready=False), clean_log),
+            ("unexpected-req-session2", build_session1(), clean_log, build_session2(include_instance_req=True), clean_log),
+            ("leaked-warm-filename", build_session1(), clean_log + checks.WARM_FILE_NAME + "\n", build_session2(), clean_log),
+            ("leaked-cold-filename", build_session1(), clean_log, build_session2(), clean_log + checks.COLD_FILE_NAME + "\n"),
+        ):
+            with self.subTest(label=label):
+                with self.assertRaises(AssertionError):
+                    checks.verify_open_url_and_file_traces(s1, l1, s2, l2)
+
+    def test_verify_installed_and_uninstalled_registrations(self):
+        installed = {
+            "packages": [f"{checks.TEST_IDENTITY}_1.2.3.0_x64__abc"],
+            "protocol_contract_exists": True,
+            "file_contract_exists": True,
+            "repo_package_key_exists": True,
+            "scheme": {"key_exists": True, "registered_to_package": True, "matched_progids": ["AppX123"]},
+            "extensions": {
+                ".yardnote": {"key_exists": True, "registered_to_package": True, "matched_progids": ["AppX456"]},
+                ".ynote": {"key_exists": True, "registered_to_package": True, "matched_progids": ["AppX456"]},
+            },
+            "appx_progids_for_package": ["AppX123", "AppX456"],
+        }
+        checks.verify_installed_registrations(installed)
+
+        uninstalled = {
+            "packages": [],
+            "protocol_contract_exists": False,
+            "file_contract_exists": False,
+            "repo_package_key_exists": False,
+            "scheme": {"key_exists": False, "registered_to_package": False, "matched_progids": []},
+            "extensions": {
+                ".yardnote": {"key_exists": False, "registered_to_package": False, "matched_progids": []},
+                ".ynote": {"key_exists": False, "registered_to_package": False, "matched_progids": []},
+            },
+            "appx_progids_for_package": [],
+        }
+        checks.verify_uninstalled_state(uninstalled)
+
+        for label, bad in (
+            ("still-installed", {**uninstalled, "packages": ["pkg"]}),
+            ("protocol-contract", {**uninstalled, "protocol_contract_exists": True}),
+            ("file-contract", {**uninstalled, "file_contract_exists": True}),
+            ("repo-key", {**uninstalled, "repo_package_key_exists": True}),
+            ("hkcr-scheme", {**uninstalled, "scheme": {"key_exists": True, "registered_to_package": True, "matched_progids": ["AppX1"]}}),
+            (
+                "hkcr-ext",
+                {
+                    **uninstalled,
+                    "extensions": {
+                        **uninstalled["extensions"],
+                        ".yardnote": {"key_exists": True, "registered_to_package": True, "matched_progids": ["AppX2"]},
+                    },
+                },
+            ),
+            ("stale-progid", {**uninstalled, "appx_progids_for_package": ["AppX999"]}),
+        ):
+            with self.subTest(label=label):
+                with self.assertRaises(AssertionError):
+                    checks.verify_uninstalled_state(bad)
+
+    def test_find_real_packaged_window_filters_process_bounds_and_visibility(self):
+        probe = {
+            "processes": [
+                {"pid": 100, "in_install_dir": True},
+                {"pid": 200, "in_install_dir": True},
+            ],
+            "windows": [
+                {
+                    "handle": 1, "pid": 100, "class_name": "Zed::Window", "title": "yard",
+                    "uia_name": "yard", "uia_width": 0, "uia_height": 0, "uia_offscreen": False,
+                },
+                {
+                    "handle": 2, "pid": 100, "class_name": "Zed::Window", "title": "yard",
+                    "uia_name": "yard", "uia_width": 800, "uia_height": 600, "uia_offscreen": True,
+                },
+                {
+                    "handle": 3, "pid": 200, "class_name": "Zed::Window", "title": "yard",
+                    "uia_name": "yard", "uia_width": 1024, "uia_height": 768, "uia_offscreen": False,
+                },
+            ],
+        }
+        win = checks.find_real_packaged_window(probe)
+        self.assertIsNotNone(win)
+        self.assertEqual(win["pid"], 200)
+        self.assertIsNone(checks.find_real_packaged_window(probe, exclude_pids=(200,)))
+
+    def test_main_always_uninstalls_restores_env_and_removes_cert_on_failure(self):
+        source = self.make_fake_source()
+        results = self.root / "results-main-finally"
+        thumb = "AABBCCDDEEFF00112233445566778899AABBCCDD"
+        installed = {
+            "name": checks.TEST_IDENTITY,
+            "version": checks.TEST_VERSION,
+            "architecture": "X64",
+            "package_full_name": f"{checks.TEST_IDENTITY}_1.2.3.0_x64__abc",
+            "package_family_name": f"{checks.TEST_IDENTITY}_abc",
+            "install_location": str(self.root / "fake-install"),
+        }
+        events = []
+
+        def fake_install_run(res, *, sideload_artifact, feed_server, env_state):
+            env_state["saved_lifecycle"] = "prev"
+            env_state["saved_home"] = None
+            env_state["env_modified"] = True
+            return installed
+
+        def fake_open_boom(*args, **kwargs):
+            raise RuntimeError("simulated mid-run crash")
+
+        with (
+            patch.object(checks, "host_system", return_value="windows"),
+            patch.object(checks, "build_xtask", return_value=(0, "")),
+            patch.object(checks, "run_preview_case"),
+            patch.object(checks, "run_refused_case"),
+            patch.object(
+                checks,
+                "run_pack_sideload_case",
+                return_value={
+                    "signed_msix": self.root / "signed.msix",
+                    "cer_path": self.root / "cert.cer",
+                    "thumbprint": thumb,
+                    "executable": "yard.exe",
+                },
+            ),
+            patch.object(checks, "run_pack_store_case"),
+            patch.object(checks, "run_altered_refused_case"),
+            patch.object(checks, "run_install_run_case", side_effect=fake_install_run),
+            patch.object(checks, "run_open_url_and_file_case", side_effect=fake_open_boom),
+            patch.object(checks, "close_packaged_processes", side_effect=lambda loc: events.append(("close", loc))),
+            patch.object(checks, "set_user_env", side_effect=lambda k, v: events.append(("env", k, v))),
+            patch.object(checks, "remove_appx_packages", side_effect=lambda ident: events.append(("remove_pkg", ident))),
+            patch.object(checks, "remove_cert_from_all_stores", side_effect=lambda t: events.append(("remove_cert", t))),
+        ):
+            with self.assertRaisesRegex(RuntimeError, "simulated mid-run crash"):
+                checks.main(source, results)
+
+        self.assertIn(("close", installed["install_location"]), events)
+        self.assertIn(("env", "YARD_LIFECYCLE", "prev"), events)
+        self.assertIn(("env", "YARD_HOME", None), events)
+        self.assertIn(("remove_pkg", checks.TEST_IDENTITY), events)
+        self.assertIn(("remove_cert", thumb), events)
 
 
 if __name__ == "__main__":

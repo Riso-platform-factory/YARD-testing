@@ -1,4 +1,4 @@
-"""Verify `windows-msix` part A (preview/refusals) and part B (pack/sign) checks."""
+"""Verify `windows-msix` part A (preview/refusals), part B (pack/sign), and part D (install/run/open/uninstall) checks."""
 
 import base64
 from dataclasses import dataclass
@@ -9,16 +9,20 @@ from pathlib import Path
 import re
 import secrets
 import shutil
+import socket
 import struct
 import subprocess
 import sys
 import tempfile
+import threading
+import time
 import xml.etree.ElementTree as ET
 import zipfile
 import zlib
 
 
 XTASK_LIFECYCLE = "info,xtask=debug,yard_build_config=debug"
+PACKAGED_APP_LIFECYCLE = "info,yard_app=debug,yard_shell=debug,yard_paths=debug"
 
 NS_FOUNDATION = "http://schemas.microsoft.com/appx/manifest/foundation/windows10"
 NS_UAP = "http://schemas.microsoft.com/appx/manifest/uap/windows10"
@@ -38,6 +42,9 @@ WINDOWS_CASES = (
     "msix-pack-sideload",
     "msix-pack-store",
     "msix-altered-refused",
+    "msix-install-run",
+    "msix-open-url-and-file",
+    "msix-uninstall",
 )
 SIGNING_ENV_VARS = ("WINDOWS_CERTIFICATE", "WINDOWS_CERTIFICATE_PASSWORD")
 ALL_STEP_LINES = frozenset((
@@ -69,8 +76,35 @@ TEST_VERSION = "1.2.3.0"
 TEST_FILE_TYPE_NAME = "Yard Preview Note"
 TEST_FILE_TYPE_EXTS = ("yardnote", "ynote")
 TEST_FILE_TYPE_MIME = "application/x-yardnote"
+TEST_URL_SCHEME = "yard"
+TEST_URL_OPEN_HOST = "msix-test"
+TEST_URL_OPEN_TARGET = f"{TEST_URL_SCHEME}://{TEST_URL_OPEN_HOST}"
+PLANTED_FEED_TOKEN = "planted-msix-feed-92417"
+COLD_FILE_NAME = "msix-cold-open-61832.yardnote"
+WARM_FILE_NAME = "msix-warm-open-73941.yardnote"
+UPDATE_CHECK_OBSERVE_SECONDS = 7.0
+WINDOW_WAIT_TIMEOUT_SECONDS = 30.0
+TRACE_WAIT_TIMEOUT_SECONDS = 25.0
+PROCESS_EXIT_TIMEOUT_SECONDS = 15.0
 PREVIEW_COMMENT = "windows-msix-preview-comment-64219"
 ZERO_MAJOR_COMMENT = "windows-msix-zero-major-comment-75310"
+
+# Known GPUI close-time errors tracked in scripts/diagnostics.json (YARD#2, YARD#3).
+KNOWN_CLOSE_TRACE_ERRORS = (
+    ("gpui::window", re.compile(r"handling active status change for window .+: window not found")),
+    ("gpui::window", re.compile(r"handling hover status change for window .+: window not found")),
+    ("gpui::window", re.compile(r"dispatching input for window .+: window not found")),
+    ("gpui_windows::platform", re.compile(r"Invalid window handle\. \(0x80070578\)")),
+    ("gpui::app", re.compile(r"timed out waiting on app_will_quit")),
+)
+KNOWN_CLOSE_LOG_ERRORS = (
+    (re.compile(r"gpui/src/window\.rs:"), re.compile(r"handling active status change for window .+: window not found")),
+    (re.compile(r"gpui/src/window\.rs:"), re.compile(r"handling hover status change for window .+: window not found")),
+    (re.compile(r"gpui/src/window\.rs:2249$"), re.compile(r"dispatching input for window .+: window not found")),
+    (re.compile(r"gpui_windows/src/platform\.rs:480$"), re.compile(r"Invalid window handle\. \(0x80070578\)")),
+    (re.compile(r"^gpui::app$"), re.compile(r"timed out waiting on app_will_quit")),
+)
+DIAGNOSTIC_LOG_LINE_RE = re.compile(r"^\S+\s+(TRACE|DEBUG|INFO|WARN|ERROR)\s+\[([^\]]+)\]\s*(.*)$")
 
 PREVIEW_EXTRA_TOML = (
     f"# {PREVIEW_COMMENT}\n"
@@ -273,6 +307,13 @@ def norm_path(value):
     return os.path.normcase(os.path.abspath(text))
 
 
+def build_pack_extra_toml(update_url=None):
+    """Build extra product.toml content with optional top-level `update_url` before any table."""
+    if not update_url:
+        return PREVIEW_EXTRA_TOML
+    return f'update_url = "{update_url}"\n\n{PREVIEW_EXTRA_TOML}'
+
+
 def prepare_config(source, temp_dir, extra_toml=""):
     yard_dir = Path(source) / "app/yard"
     base_text = (yard_dir / "product.toml").read_text(encoding="utf-8")
@@ -432,7 +473,7 @@ def verify_manifest(
     manifest_path = Path(manifest_path)
     if not manifest_path.is_file():
         raise AssertionError(f"Missing AppxManifest.xml at {manifest_path}")
-    xml_text = manifest_path.read_text(encoding="utf-8")
+    xml_text = manifest_path.read_text(encoding="utf-8-sig")
     if not xml_text.lstrip().lower().startswith('<?xml version="1.0" encoding="utf-8"?>'):
         raise AssertionError("AppxManifest.xml does not start with a UTF-8 XML declaration")
     try:
@@ -1936,7 +1977,16 @@ def run_refused_case(source, results, system, target_dir):
     )
 
 
-def run_pack_sideload_case(source, results, target_dir, *, shared_tmp, config, icon_copy):
+def run_pack_sideload_case(
+    source,
+    results,
+    target_dir,
+    *,
+    shared_tmp,
+    config,
+    icon_copy,
+    extra_planted=(),
+):
     checks_lines = []
     extra_files = {}
     run = {"stdout": "", "stderr": "", "lifecycle": "", "xtask_log": ""}
@@ -2000,6 +2050,7 @@ def run_pack_sideload_case(source, results, target_dir, *, shared_tmp, config, i
             signature_info=signature_info,
             expected_thumbprint=thumbprint,
             labeled_secrets=labeled_secrets,
+            planted_markers=(*PLANTED_SECRET_MARKERS, *extra_planted),
         )
         extra_files["AppxManifest.xml"] = xml_text
         checks_lines.append(summary)
@@ -2060,7 +2111,16 @@ def run_pack_sideload_case(source, results, target_dir, *, shared_tmp, config, i
     }
 
 
-def run_pack_store_case(source, results, target_dir, *, shared_tmp, config, icon_copy):
+def run_pack_store_case(
+    source,
+    results,
+    target_dir,
+    *,
+    shared_tmp,
+    config,
+    icon_copy,
+    extra_planted=(),
+):
     checks_lines = []
     extra_files = {}
     run = {"stdout": "", "stderr": "", "lifecycle": "", "xtask_log": ""}
@@ -2093,6 +2153,7 @@ def run_pack_store_case(source, results, target_dir, *, shared_tmp, config, icon
             out_dir=out_dir,
             temp_root=shared_tmp,
             signature_info=signature_info,
+            planted_markers=(*PLANTED_SECRET_MARKERS, *extra_planted),
         )
         extra_files["AppxManifest.xml"] = xml_text
         checks_lines.append(summary)
@@ -2210,6 +2271,1565 @@ def run_altered_refused_case(results, *, shared_tmp, sideload_artifact):
     )
 
 
+class LocalFeedServer:
+    """Loopback TCP listener backing an https:// update_url to detect any updater request."""
+
+    def __init__(self, *, host="127.0.0.1", token=PLANTED_FEED_TOKEN):
+        self.host = host
+        self.token = token
+        self._sock = None
+        self._thread = None
+        self._stop = threading.Event()
+        self._lock = threading.Lock()
+        self._connections = []
+        self.port = None
+
+    @property
+    def url(self):
+        if self.port is None:
+            raise RuntimeError("LocalFeedServer has not been started")
+        return f"https://{self.host}:{self.port}/{self.token}/latest.json"
+
+    def start(self):
+        sock = socket.socket(socket.AF_INET, socket.SOCK_STREAM)
+        sock.setsockopt(socket.SOL_SOCKET, socket.SO_REUSEADDR, 1)
+        sock.bind((self.host, 0))
+        sock.listen(8)
+        sock.settimeout(0.2)
+        self._sock = sock
+        self.port = sock.getsockname()[1]
+        self._stop.clear()
+        self._thread = threading.Thread(
+            target=self._serve, name="msix-feed-server", daemon=True
+        )
+        self._thread.start()
+        return self
+
+    def _serve(self):
+        while not self._stop.is_set():
+            try:
+                conn, addr = self._sock.accept()
+            except socket.timeout:
+                continue
+            except OSError:
+                break
+            try:
+                conn.settimeout(0.5)
+                try:
+                    peek = conn.recv(64)
+                except OSError:
+                    peek = b""
+                with self._lock:
+                    self._connections.append((addr[0], addr[1], len(peek)))
+            finally:
+                try:
+                    conn.close()
+                except OSError:
+                    pass
+
+    def snapshot(self):
+        with self._lock:
+            return list(self._connections)
+
+    def stop(self):
+        self._stop.set()
+        if self._sock is not None:
+            try:
+                self._sock.close()
+            except OSError:
+                pass
+            self._sock = None
+        if self._thread is not None:
+            self._thread.join(timeout=2.0)
+            self._thread = None
+
+    def __enter__(self):
+        return self.start()
+
+    def __exit__(self, exc_type, exc, tb):
+        self.stop()
+        return False
+
+
+GET_USER_ENV_SCRIPT = r"""
+$ErrorActionPreference = 'Stop'
+$val = [Environment]::GetEnvironmentVariable($env:MSIX_TEST_ENV_NAME, 'User')
+$obj = [pscustomobject]@{
+    present = ($null -ne $val)
+    value = if ($null -ne $val) { [string]$val } else { '' }
+}
+ConvertTo-Json -InputObject $obj -Compress
+"""
+
+SET_USER_ENV_SCRIPT = r"""
+$ErrorActionPreference = 'Stop'
+if ($env:MSIX_TEST_ENV_REMOVE -eq '1') {
+    [Environment]::SetEnvironmentVariable($env:MSIX_TEST_ENV_NAME, $null, 'User')
+} else {
+    [Environment]::SetEnvironmentVariable($env:MSIX_TEST_ENV_NAME, $env:MSIX_TEST_ENV_VALUE, 'User')
+}
+"""
+
+ADD_APPX_PACKAGE_SCRIPT = r"""
+$ErrorActionPreference = 'Stop'
+Add-AppxPackage -Path $env:MSIX_TEST_PACKAGE
+"""
+
+GET_APPX_PACKAGE_SCRIPT = r"""
+$ErrorActionPreference = 'Stop'
+$pkgs = @(Get-AppxPackage -Name $env:MSIX_TEST_IDENTITY)
+$rows = @(foreach ($pkg in $pkgs) {
+    [pscustomobject]@{
+        Name = [string]$pkg.Name
+        Version = [string]$pkg.Version
+        Architecture = [string]$pkg.Architecture
+        PackageFullName = [string]$pkg.PackageFullName
+        PackageFamilyName = [string]$pkg.PackageFamilyName
+        InstallLocation = [string]$pkg.InstallLocation
+        Publisher = [string]$pkg.Publisher
+        Status = [string]$pkg.Status
+    }
+})
+ConvertTo-Json -InputObject $rows -Compress -Depth 4
+"""
+
+REMOVE_APPX_PACKAGE_SCRIPT = r"""
+$ErrorActionPreference = 'Stop'
+$pkgs = @(Get-AppxPackage -Name $env:MSIX_TEST_IDENTITY)
+foreach ($pkg in $pkgs) {
+    Remove-AppxPackage -Package $pkg.PackageFullName
+}
+"""
+
+LAUNCH_BY_PACKAGE_ID_SCRIPT = r"""
+$ErrorActionPreference = 'Stop'
+$target = 'shell:AppsFolder\' + $env:MSIX_TEST_PFN + '!App'
+Start-Process -FilePath 'explorer.exe' -ArgumentList $target
+"""
+
+OPEN_SHELL_TARGET_SCRIPT = r"""
+$ErrorActionPreference = 'Stop'
+Start-Process -FilePath $env:MSIX_TEST_TARGET
+"""
+
+INSPECT_PACKAGED_WINDOWS_SCRIPT = r"""
+$ErrorActionPreference = 'Stop'
+Add-Type -AssemblyName UIAutomationClient, UIAutomationTypes
+Add-Type -TypeDefinition @'
+using System;
+using System.Collections.Generic;
+using System.Runtime.InteropServices;
+using System.Text;
+
+public static class MsixWindowProbe {
+    delegate bool EnumWindowsProc(IntPtr hWnd, IntPtr lParam);
+    [DllImport("user32.dll")] static extern bool EnumWindows(EnumWindowsProc proc, IntPtr lParam);
+    [DllImport("user32.dll")] static extern uint GetWindowThreadProcessId(IntPtr hWnd, out uint pid);
+    [DllImport("user32.dll")] static extern bool IsWindowVisible(IntPtr hWnd);
+    [DllImport("user32.dll", CharSet = CharSet.Unicode)]
+    static extern int GetClassName(IntPtr hWnd, StringBuilder sb, int cap);
+    [DllImport("user32.dll", CharSet = CharSet.Unicode)]
+    static extern int GetWindowText(IntPtr hWnd, StringBuilder sb, int cap);
+
+    public sealed class WindowInfo {
+        public long Handle;
+        public int ProcessId;
+        public string ClassName;
+        public string Title;
+    }
+
+    public static WindowInfo[] VisibleWindowsForPids(int[] pids) {
+        var set = new HashSet<int>(pids);
+        var found = new List<WindowInfo>();
+        EnumWindows(delegate(IntPtr hWnd, IntPtr lParam) {
+            uint owner;
+            GetWindowThreadProcessId(hWnd, out owner);
+            if (!set.Contains((int)owner) || !IsWindowVisible(hWnd)) return true;
+            var cls = new StringBuilder(256);
+            GetClassName(hWnd, cls, cls.Capacity);
+            var title = new StringBuilder(512);
+            GetWindowText(hWnd, title, title.Capacity);
+            found.Add(new WindowInfo {
+                Handle = hWnd.ToInt64(),
+                ProcessId = (int)owner,
+                ClassName = cls.ToString(),
+                Title = title.ToString()
+            });
+            return true;
+        }, IntPtr.Zero);
+        return found.ToArray();
+    }
+}
+'@
+$installPrefix = $env:MSIX_TEST_INSTALL_DIR.TrimEnd('\') + '\'
+$procRows = @()
+$pids = @()
+$cimProcs = @(Get-CimInstance Win32_Process -Filter "Name = 'yard.exe'" -ErrorAction SilentlyContinue)
+foreach ($p in $cimProcs) {
+    $exePath = [string]$p.ExecutablePath
+    if ($exePath -and $exePath.StartsWith($installPrefix, [StringComparison]::OrdinalIgnoreCase)) {
+        $pidVal = [int]$p.ProcessId
+        $pids += $pidVal
+        $procRows += [pscustomobject]@{
+            pid = $pidVal
+            in_install_dir = $true
+        }
+    }
+}
+$winRows = @()
+if ($pids.Count -gt 0) {
+    $visible = [MsixWindowProbe]::VisibleWindowsForPids([int[]]$pids)
+    foreach ($w in $visible) {
+        $uiaName = ''
+        $uiaType = ''
+        $uiaWidth = 0
+        $uiaHeight = 0
+        $uiaOffscreen = $true
+        try {
+            $el = [System.Windows.Automation.AutomationElement]::FromHandle([IntPtr]$w.Handle)
+            if ($null -ne $el) {
+                $cur = $el.Current
+                $uiaName = [string]$cur.Name
+                $uiaType = [string]$cur.ControlType.ProgrammaticName
+                $uiaOffscreen = [bool]$cur.IsOffscreen
+                $rect = $cur.BoundingRectangle
+                if (-not $rect.IsEmpty -and
+                    -not [double]::IsNaN($rect.Width) -and -not [double]::IsInfinity($rect.Width) -and
+                    -not [double]::IsNaN($rect.Height) -and -not [double]::IsInfinity($rect.Height)) {
+                    $uiaWidth = [int]$rect.Width
+                    $uiaHeight = [int]$rect.Height
+                }
+            }
+        } catch {
+            # Window may still be initializing its UIA provider.
+        }
+        $winRows += [pscustomobject]@{
+            handle = [long]$w.Handle
+            pid = [int]$w.ProcessId
+            class_name = [string]$w.ClassName
+            title = [string]$w.Title
+            uia_name = $uiaName
+            uia_control_type = $uiaType
+            uia_width = $uiaWidth
+            uia_height = $uiaHeight
+            uia_offscreen = $uiaOffscreen
+        }
+    }
+}
+ConvertTo-Json -InputObject ([pscustomobject]@{
+    processes = $procRows
+    windows = $winRows
+}) -Compress -Depth 5
+"""
+
+CLOSE_PACKAGED_PROCESSES_SCRIPT = r"""
+$ErrorActionPreference = 'Stop'
+$installPrefix = $env:MSIX_TEST_INSTALL_DIR.TrimEnd('\') + '\'
+$cimProcs = @(Get-CimInstance Win32_Process -Filter "Name = 'yard.exe'" -ErrorAction SilentlyContinue)
+$closed = @()
+foreach ($p in $cimProcs) {
+    $exePath = [string]$p.ExecutablePath
+    if (-not $exePath -or -not $exePath.StartsWith($installPrefix, [StringComparison]::OrdinalIgnoreCase)) {
+        continue
+    }
+    $pidVal = [int]$p.ProcessId
+    $forced = $false
+    $exited = $true
+    $proc = Get-Process -Id $pidVal -ErrorAction SilentlyContinue
+    if ($null -ne $proc) {
+        try {
+            if (-not $proc.HasExited) {
+                [void]$proc.CloseMainWindow()
+                if (-not $proc.WaitForExit(10000)) {
+                    $forced = $true
+                    $proc.Kill()
+                    $exited = [bool]$proc.WaitForExit(5000)
+                }
+            }
+        } finally {
+            $proc.Dispose()
+        }
+    }
+    $closed += [pscustomobject]@{
+        pid = $pidVal
+        forced = $forced
+        exited = $exited
+    }
+}
+ConvertTo-Json -InputObject $closed -Compress -Depth 4
+"""
+
+INSPECT_REGISTRATIONS_SCRIPT = r"""
+$ErrorActionPreference = 'Stop'
+$identity = $env:MSIX_TEST_IDENTITY
+$scheme = $env:MSIX_TEST_SCHEME
+$exts = @($env:MSIX_TEST_EXTENSIONS -split ',' | Where-Object { $_ })
+$fullName = [string]$env:MSIX_TEST_PACKAGE_FULL
+$familyName = [string]$env:MSIX_TEST_PACKAGE_FAMILY
+$tokens = @($fullName, $familyName, $identity | Where-Object { $_ })
+$psMeta = @('PSPath', 'PSParentPath', 'PSChildName', 'PSDrive', 'PSProvider')
+
+function Inspect-RegistryKey([string]$RootPath, [string[]]$MatchTokens) {
+    $result = [pscustomobject]@{
+        exists = $false
+        matches = $false
+        appx_progids = @()
+    }
+    if (-not (Test-Path -LiteralPath $RootPath)) { return $result }
+    $result.exists = $true
+    $progids = [System.Collections.Generic.HashSet[string]]::new([StringComparer]::OrdinalIgnoreCase)
+    $paths = @($RootPath)
+    $subkeys = @(Get-ChildItem -LiteralPath $RootPath -Recurse -ErrorAction SilentlyContinue)
+    foreach ($sub in $subkeys) { $paths += $sub.PSPath }
+    foreach ($k in $paths) {
+        foreach ($tok in $MatchTokens) {
+            if ($k.IndexOf($tok, [StringComparison]::OrdinalIgnoreCase) -ge 0) {
+                $result.matches = $true
+            }
+        }
+        $props = Get-ItemProperty -LiteralPath $k -ErrorAction SilentlyContinue
+        if ($null -eq $props) { continue }
+        foreach ($prop in $props.PSObject.Properties) {
+            if ($psMeta -contains $prop.Name) { continue }
+            $candidates = @([string]$prop.Name, [string]$prop.Value)
+            foreach ($text in $candidates) {
+                if (-not $text) { continue }
+                if ($text -match '^AppX[0-9a-zA-Z]+$') {
+                    [void]$progids.Add($text)
+                }
+                foreach ($tok in $MatchTokens) {
+                    if ($text.IndexOf($tok, [StringComparison]::OrdinalIgnoreCase) -ge 0) {
+                        $result.matches = $true
+                    }
+                }
+            }
+        }
+    }
+    $result.appx_progids = @($progids)
+    return $result
+}
+
+function Inspect-Association([string]$ClassKey, [string[]]$MatchTokens) {
+    $base = Inspect-RegistryKey ('Registry::HKEY_CLASSES_ROOT\' + $ClassKey) $MatchTokens
+    $registered = [bool]$base.matches
+    $matchedProgids = @()
+    foreach ($pidName in $base.appx_progids) {
+        $progInfo = Inspect-RegistryKey ('Registry::HKEY_CLASSES_ROOT\' + $pidName) $MatchTokens
+        if ($progInfo.matches) {
+            $registered = $true
+            $matchedProgids += $pidName
+        }
+    }
+    return [pscustomobject]@{
+        key_exists = [bool]$base.exists
+        registered_to_package = $registered
+        matched_progids = $matchedProgids
+    }
+}
+
+$pkgs = @(Get-AppxPackage -Name $identity | ForEach-Object { [string]$_.PackageFullName })
+$protocolContract = $false
+$fileContract = $false
+$repoPackage = $false
+if ($fullName) {
+    $protocolContract = Test-Path -LiteralPath ('HKCU:\Software\Classes\Extensions\ContractId\Windows.Protocol\PackageId\' + $fullName)
+    $fileContract = Test-Path -LiteralPath ('HKCU:\Software\Classes\Extensions\ContractId\Windows.File\PackageId\' + $fullName)
+    $repoPackage = Test-Path -LiteralPath ('HKCU:\Software\Classes\Local Settings\Software\Microsoft\Windows\CurrentVersion\AppModel\Repository\Packages\' + $fullName)
+}
+$schemeInfo = Inspect-Association $scheme $tokens
+$extMap = @{}
+foreach ($ext in $exts) {
+    $extMap[$ext] = Inspect-Association $ext $tokens
+}
+$staleProgids = @()
+$appxTokens = @($fullName, $familyName | Where-Object { $_ })
+if ($appxTokens.Count -gt 0 -and (Test-Path -LiteralPath 'HKCU:\Software\Classes')) {
+    $appxKeys = @(Get-ChildItem -LiteralPath 'HKCU:\Software\Classes' -ErrorAction SilentlyContinue | Where-Object { $_.PSChildName -like 'AppX*' })
+    foreach ($k in $appxKeys) {
+        $info = Inspect-RegistryKey $k.PSPath $appxTokens
+        if ($info.matches) {
+            $staleProgids += [string]$k.PSChildName
+        }
+    }
+}
+ConvertTo-Json -InputObject ([pscustomobject]@{
+    packages = $pkgs
+    protocol_contract_exists = [bool]$protocolContract
+    file_contract_exists = [bool]$fileContract
+    repo_package_key_exists = [bool]$repoPackage
+    scheme = $schemeInfo
+    extensions = $extMap
+    appx_progids_for_package = $staleProgids
+}) -Compress -Depth 6
+"""
+
+
+def _parse_json_output(text, label):
+    cleaned = (text or "").strip()
+    if not cleaned:
+        raise RuntimeError(f"{label} returned empty output")
+    try:
+        return json.loads(cleaned)
+    except json.JSONDecodeError as error:
+        raise RuntimeError(f"{label} returned invalid JSON: {error}") from error
+
+
+def _as_list(value):
+    if value is None:
+        return []
+    if isinstance(value, list):
+        return value
+    return [value]
+
+
+def get_user_env(name):
+    proc = run_powershell(GET_USER_ENV_SCRIPT, extra_env={"MSIX_TEST_ENV_NAME": name})
+    if proc.returncode != 0:
+        raise RuntimeError(f"Failed to read User environment variable {name} (exit {proc.returncode})")
+    data = _parse_json_output(proc.stdout, f"get_user_env({name})")
+    return data["value"] if data.get("present") else None
+
+
+def set_user_env(name, value):
+    extra_env = {
+        "MSIX_TEST_ENV_NAME": name,
+        "MSIX_TEST_ENV_REMOVE": "1" if value is None else "0",
+        "MSIX_TEST_ENV_VALUE": "" if value is None else str(value),
+    }
+    proc = run_powershell(SET_USER_ENV_SCRIPT, extra_env=extra_env)
+    if proc.returncode != 0:
+        raise RuntimeError(f"Failed to update User environment variable {name} (exit {proc.returncode})")
+
+
+def add_appx_package(msix_path):
+    proc = run_powershell(
+        ADD_APPX_PACKAGE_SCRIPT,
+        extra_env={"MSIX_TEST_PACKAGE": str(msix_path)},
+    )
+    if proc.returncode != 0:
+        detail = (proc.stderr or proc.stdout or "").strip()[-600:]
+        raise RuntimeError(f"Add-AppxPackage failed (exit {proc.returncode}): {detail}")
+
+
+def get_appx_packages(identity_name=TEST_IDENTITY):
+    proc = run_powershell(
+        GET_APPX_PACKAGE_SCRIPT,
+        extra_env={"MSIX_TEST_IDENTITY": identity_name},
+    )
+    if proc.returncode != 0:
+        detail = (proc.stderr or proc.stdout or "").strip()[-400:]
+        raise RuntimeError(f"Get-AppxPackage failed (exit {proc.returncode}): {detail}")
+    return _as_list(_parse_json_output(proc.stdout, "Get-AppxPackage"))
+
+
+def remove_appx_packages(identity_name=TEST_IDENTITY):
+    proc = run_powershell(
+        REMOVE_APPX_PACKAGE_SCRIPT,
+        extra_env={"MSIX_TEST_IDENTITY": identity_name},
+    )
+    if proc.returncode != 0:
+        detail = (proc.stderr or proc.stdout or "").strip()[-400:]
+        raise RuntimeError(f"Remove-AppxPackage failed (exit {proc.returncode}): {detail}")
+
+
+def launch_packaged_app(package_family_name):
+    proc = run_powershell(
+        LAUNCH_BY_PACKAGE_ID_SCRIPT,
+        extra_env={"MSIX_TEST_PFN": package_family_name},
+    )
+    if proc.returncode != 0:
+        detail = (proc.stderr or proc.stdout or "").strip()[-400:]
+        raise RuntimeError(
+            f"Launching shell:AppsFolder\\{package_family_name}!App failed (exit {proc.returncode}): {detail}"
+        )
+
+
+def open_shell_target(target):
+    proc = run_powershell(
+        OPEN_SHELL_TARGET_SCRIPT,
+        extra_env={"MSIX_TEST_TARGET": str(target)},
+    )
+    if proc.returncode != 0:
+        detail = (proc.stderr or proc.stdout or "").strip()[-400:]
+        raise RuntimeError(f"Shell open failed (exit {proc.returncode}): {detail}")
+
+
+def inspect_packaged_windows(install_location):
+    proc = run_powershell(
+        INSPECT_PACKAGED_WINDOWS_SCRIPT,
+        extra_env={"MSIX_TEST_INSTALL_DIR": str(install_location)},
+    )
+    if proc.returncode != 0:
+        detail = (proc.stderr or proc.stdout or "").strip()[-400:]
+        raise RuntimeError(f"Packaged window inspection failed (exit {proc.returncode}): {detail}")
+    data = _parse_json_output(proc.stdout, "inspect_packaged_windows")
+    return {
+        "processes": _as_list(data.get("processes")),
+        "windows": _as_list(data.get("windows")),
+    }
+
+
+def close_packaged_processes(install_location):
+    proc = run_powershell(
+        CLOSE_PACKAGED_PROCESSES_SCRIPT,
+        extra_env={"MSIX_TEST_INSTALL_DIR": str(install_location)},
+    )
+    if proc.returncode != 0:
+        detail = (proc.stderr or proc.stdout or "").strip()[-400:]
+        raise RuntimeError(f"Closing packaged process(es) failed (exit {proc.returncode}): {detail}")
+    return _as_list(_parse_json_output(proc.stdout, "close_packaged_processes"))
+
+
+def inspect_registrations(
+    identity_name=TEST_IDENTITY,
+    *,
+    scheme=TEST_URL_SCHEME,
+    extensions=tuple(f".{ext}" for ext in TEST_FILE_TYPE_EXTS),
+    package_full_name="",
+    package_family_name="",
+):
+    proc = run_powershell(
+        INSPECT_REGISTRATIONS_SCRIPT,
+        extra_env={
+            "MSIX_TEST_IDENTITY": identity_name,
+            "MSIX_TEST_SCHEME": scheme,
+            "MSIX_TEST_EXTENSIONS": ",".join(extensions),
+            "MSIX_TEST_PACKAGE_FULL": package_full_name or "",
+            "MSIX_TEST_PACKAGE_FAMILY": package_family_name or "",
+        },
+    )
+    if proc.returncode != 0:
+        detail = (proc.stderr or proc.stdout or "").strip()[-400:]
+        raise RuntimeError(f"Registration inspection failed (exit {proc.returncode}): {detail}")
+    data = _parse_json_output(proc.stdout, "inspect_registrations")
+    data["packages"] = _as_list(data.get("packages"))
+    data["appx_progids_for_package"] = _as_list(data.get("appx_progids_for_package"))
+    return data
+
+
+def verify_installed_package(
+    packages,
+    *,
+    expected_identity=TEST_IDENTITY,
+    expected_version=TEST_VERSION,
+    expected_publisher=TEST_PUBLISHER,
+):
+    if len(packages) != 1:
+        raise AssertionError(
+            f"Expected 1 installed AppxPackage for {expected_identity!r}, found {len(packages)}"
+        )
+    pkg = packages[0]
+    if pkg.get("Name") != expected_identity:
+        raise AssertionError(
+            f"Installed package Name = {pkg.get('Name')!r}; expected {expected_identity!r}"
+        )
+    if pkg.get("Version") != expected_version:
+        raise AssertionError(
+            f"Installed package Version = {pkg.get('Version')!r}; expected {expected_version!r}"
+        )
+    arch = str(pkg.get("Architecture", "")).lower()
+    if arch != "x64":
+        raise AssertionError(f"Installed package Architecture = {pkg.get('Architecture')!r}; expected 'X64'")
+    if pkg.get("Publisher") and pkg.get("Publisher") != expected_publisher:
+        raise AssertionError("Installed package Publisher does not match expected test publisher")
+    for field in ("PackageFullName", "PackageFamilyName", "InstallLocation"):
+        if not (pkg.get(field) or "").strip():
+            raise AssertionError(f"Installed package is missing {field}")
+    return {
+        "name": pkg["Name"],
+        "version": pkg["Version"],
+        "architecture": pkg["Architecture"],
+        "package_full_name": pkg["PackageFullName"],
+        "package_family_name": pkg["PackageFamilyName"],
+        "install_location": pkg["InstallLocation"],
+    }
+
+
+def snapshot_directory(root):
+    root = Path(root)
+    if not root.is_dir():
+        raise AssertionError(f"Expected directory to snapshot at {root}")
+    entries = {}
+    for path in sorted(root.rglob("*")):
+        rel = path.relative_to(root).as_posix()
+        stat = path.stat()
+        if path.is_dir():
+            entries[rel] = ("dir", 0, 0)
+        else:
+            entries[rel] = ("file", stat.st_size, stat.st_mtime_ns)
+    return entries
+
+
+def verify_install_location_unchanged(before, after):
+    if before == after:
+        return len(after)
+    added = sorted(set(after) - set(before))
+    removed = sorted(set(before) - set(after))
+    changed = sorted(
+        key for key in (set(before) & set(after)) if before[key] != after[key]
+    )
+    raise AssertionError(
+        "InstallLocation changed during packaged run: "
+        f"added={added[:5]!r}, removed={removed[:5]!r}, changed={changed[:5]!r}"
+    )
+
+
+def package_local_cache_dir(package_family_name, env=None):
+    environ = os.environ if env is None else env
+    local_app_data = (environ.get("LOCALAPPDATA") or "").strip()
+    if not local_app_data:
+        raise RuntimeError("LOCALAPPDATA environment variable is not set")
+    return Path(local_app_data) / "Packages" / package_family_name / "LocalCache"
+
+
+def verify_redirected_package_data(local_cache, install_location, *, app_name="yard"):
+    local_cache = Path(local_cache)
+    install_norm = norm_path(install_location)
+    cache_norm = norm_path(local_cache)
+    if cache_norm == install_norm or cache_norm.startswith(install_norm + os.sep):
+        raise AssertionError("Redirected package LocalCache is unexpectedly inside InstallLocation")
+    if not local_cache.is_dir():
+        raise AssertionError("Packaged app did not create its redirected LocalCache directory")
+
+    local_app = local_cache / "Local" / app_name
+    roaming_app = local_cache / "Roaming" / app_name
+    lifecycle_path = local_app / "logs" / "lifecycle.jsonl"
+    diagnostic_path = local_app / "logs" / f"{app_name}.log"
+    if not lifecycle_path.is_file() or lifecycle_path.stat().st_size == 0:
+        raise AssertionError("Missing non-empty lifecycle.jsonl in redirected LocalCache\\Local\\yard\\logs")
+    if not diagnostic_path.is_file() or diagnostic_path.stat().st_size == 0:
+        raise AssertionError("Missing non-empty yard.log in redirected LocalCache\\Local\\yard\\logs")
+
+    data_files = []
+    for sub in (local_app, roaming_app):
+        if not sub.is_dir():
+            continue
+        for entry in sorted(sub.rglob("*")):
+            if not entry.is_file():
+                continue
+            rel = entry.relative_to(local_cache).as_posix()
+            if rel.startswith(f"Local/{app_name}/logs/"):
+                continue
+            data_files.append(rel)
+    if not data_files:
+        raise AssertionError(
+            "Expected settings/data files in redirected package LocalCache (Local\\yard or Roaming\\yard), found none"
+        )
+    return {
+        "lifecycle_path": lifecycle_path,
+        "diagnostic_path": diagnostic_path,
+        "data_files": data_files,
+    }
+
+
+def _is_known_close_trace_error(target, message, *, after_close):
+    if not after_close:
+        return False
+    return any(
+        target == known_target and pattern.fullmatch(message)
+        for known_target, pattern in KNOWN_CLOSE_TRACE_ERRORS
+    )
+
+
+def _is_known_close_log_error(source_target, message, *, has_close_phase):
+    if not has_close_phase:
+        return False
+    return any(
+        source_pat.search(source_target) and msg_pat.fullmatch(message)
+        for source_pat, msg_pat in KNOWN_CLOSE_LOG_ERRORS
+    )
+
+
+def check_packaged_run_errors(records, yard_log_text, *, label="packaged run"):
+    saw_close = False
+    unexpected_trace = []
+    for record in records:
+        kind = record.get("kind")
+        if kind == "group-start" and record.get("name") in ("window-close", "app-shutdown"):
+            saw_close = True
+        elif kind == "line" and record.get("level") == "ERROR":
+            target = str(record.get("target", ""))
+            message = str(record.get("message", ""))
+            if not _is_known_close_trace_error(target, message, after_close=saw_close):
+                unexpected_trace.append(f"[{target}] {message}")
+    if unexpected_trace:
+        raise AssertionError(
+            f"[{label}] Unexpected ERROR line(s) in lifecycle.jsonl: {unexpected_trace[:3]}"
+        )
+
+    unexpected_log = []
+    for raw in yard_log_text.splitlines():
+        match = DIAGNOSTIC_LOG_LINE_RE.match(raw)
+        if not match or match.group(1) != "ERROR":
+            continue
+        source_target, message = match.group(2), match.group(3)
+        if not _is_known_close_log_error(source_target, message, has_close_phase=saw_close):
+            unexpected_log.append(f"[{source_target}] {message}")
+    if unexpected_log:
+        raise AssertionError(
+            f"[{label}] Unexpected ERROR line(s) in yard.log: {unexpected_log[:3]}"
+        )
+
+
+def verify_packaged_startup_trace(
+    lifecycle_text,
+    yard_log_text,
+    *,
+    forbidden_markers=(),
+    require_platform_paths=True,
+    label="msix-install-run",
+):
+    records = parse_lifecycle(lifecycle_text)
+    if not records:
+        raise AssertionError(f"[{label}] Expected non-empty lifecycle.jsonl from packaged app")
+
+    check_packaged_run_errors(records, yard_log_text, label=label)
+
+    app_init_groups = _find_groups(records, "app-init")
+    if len(app_init_groups) != 1:
+        raise AssertionError(
+            f"[{label}] Expected 1 app-init group, found {len(app_init_groups)}"
+        )
+    app_init_id = app_init_groups[0]["id"]
+    init_lines = _lines_for_group(records, app_init_id)
+
+    startup_lines = [
+        line
+        for line in init_lines
+        if str(line.get("target", "")).startswith("yard_app")
+        and isinstance(line.get("fields"), dict)
+        and "packaged" in line["fields"]
+        and "updates" in line["fields"]
+    ]
+    if len(startup_lines) != 1:
+        raise AssertionError(
+            f"[{label}] Expected 1 yard_app startup line with packaged & updates in app-init; found {len(startup_lines)}"
+        )
+    startup_fields = startup_lines[0]["fields"]
+    if startup_fields.get("packaged") is not True or startup_fields.get("updates") != "off":
+        raise AssertionError(
+            f"[{label}] Expected packaged=true and updates='off', got {startup_fields!r}"
+        )
+    extra_keys = set(startup_fields) - {"packaged", "updates"}
+    if extra_keys:
+        raise AssertionError(
+            f"[{label}] Unexpected extra fields on packaged startup line: {sorted(extra_keys)!r}"
+        )
+
+    if _find_groups(records, "update-check"):
+        raise AssertionError(f"[{label}] Unexpected update-check group in packaged app trace")
+
+    init_messages = [str(line.get("message", "")) for line in init_lines]
+    if "app identity set" in init_messages:
+        raise AssertionError(f"[{label}] Packaged app unexpectedly called set_app_identity")
+    if "set the system autostart backend" in init_messages:
+        raise AssertionError(f"[{label}] Packaged app unexpectedly set the system autostart backend")
+    if "set the unavailable autostart backend" not in init_messages:
+        raise AssertionError(f"[{label}] Expected unavailable autostart backend line in app-init")
+
+    if not _find_groups(records, "window-open"):
+        raise AssertionError(f"[{label}] Expected window-open group in packaged app trace")
+
+    if require_platform_paths:
+        paths_groups = _find_groups(records, "paths-resolve")
+        if not paths_groups:
+            raise AssertionError(f"[{label}] Expected paths-resolve group in packaged app trace")
+        resolved = [
+            line
+            for line in _lines_for_group(records, paths_groups[0]["id"])
+            if line.get("message") == "resolved"
+        ]
+        if not resolved or resolved[0].get("fields", {}).get("origin") != "Platform":
+            raise AssertionError(
+                f"[{label}] Expected paths-resolve origin='Platform' (redirected LocalAppData); saw {resolved!r}"
+            )
+
+    if forbidden_markers:
+        check_no_text_leaks(
+            {"lifecycle.jsonl": lifecycle_text, "yard.log": yard_log_text},
+            forbidden_markers,
+        )
+
+    return records
+
+
+def _groups_in_subtree(records, root_id, name=None):
+    parents = {
+        record["id"]: record.get("parent")
+        for record in records
+        if record.get("kind") == "group-start" and "id" in record
+    }
+    return [
+        record
+        for record in records
+        if record.get("kind") == "group-start"
+        and _in_subtree(parents, record.get("id"), root_id)
+        and (name is None or record.get("name") == name)
+    ]
+
+
+def verify_open_url_and_file_traces(
+    session1_trace,
+    session1_log,
+    session2_trace,
+    session2_log,
+    *,
+    expected_scheme=TEST_URL_SCHEME,
+    cold_url_host=TEST_URL_OPEN_HOST,
+    cold_file_name=COLD_FILE_NAME,
+    warm_file_name=WARM_FILE_NAME,
+    forbidden_markers=(),
+):
+    """Verify cold URL + warm URL + warm file (session 1) and cold file (session 2) traces."""
+    leak_markers = (
+        cold_url_host,
+        cold_file_name,
+        warm_file_name,
+        Path(cold_file_name).stem,
+        Path(warm_file_name).stem,
+        *forbidden_markers,
+    )
+    records1 = verify_packaged_startup_trace(
+        session1_trace,
+        session1_log,
+        forbidden_markers=leak_markers,
+        label="msix-open-url-and-file(session1)",
+    )
+    records2 = verify_packaged_startup_trace(
+        session2_trace,
+        session2_log,
+        forbidden_markers=leak_markers,
+        label="msix-open-url-and-file(session2)",
+    )
+
+    # Session 1: cold URL handled on startup via urls-handover, before any instance-request.
+    handovers = _find_groups(records1, "urls-handover")
+    if len(handovers) != 1:
+        raise AssertionError(
+            f"[session1] Expected 1 urls-handover group for cold URL open; found {len(handovers)}"
+        )
+    cold_url_groups = _groups_in_subtree(records1, handovers[0]["id"], "url-open")
+    if not any(g.get("fields", {}).get("scheme") == expected_scheme for g in cold_url_groups):
+        raise AssertionError(
+            f"[session1] Expected url-open{{scheme={expected_scheme!r}}} inside urls-handover; "
+            f"saw {cold_url_groups!r}"
+        )
+    if any("host" in g.get("fields", {}) for g in cold_url_groups):
+        raise AssertionError(
+            f"[session1] Cold url-open unexpectedly logged unknown host field: {cold_url_groups!r}"
+        )
+
+    # Session 1: warm URL and warm file delivered via instance-request to the running instance.
+    requests1 = _find_groups(records1, "instance-request")
+    if len(requests1) < 2:
+        raise AssertionError(
+            f"[session1] Expected at least 2 instance-request groups (warm URL + warm file); found {len(requests1)}"
+        )
+    warm_url_ok = False
+    warm_file_ok = False
+    for req in requests1:
+        req_lines = _lines_for_group(records1, req["id"])
+        received = [line for line in req_lines if line.get("message") == "received"]
+        if not received:
+            continue
+        fields = received[0].get("fields", {})
+        if fields.get("urls") == 1 and fields.get("paths") == 0:
+            sub_urls = _groups_in_subtree(records1, req["id"], "url-open")
+            if any(g.get("fields", {}).get("scheme") == expected_scheme for g in sub_urls):
+                warm_url_ok = True
+        elif fields.get("urls") == 0 and fields.get("paths") == 1:
+            sub_files = _groups_in_subtree(records1, req["id"], "file-open")
+            if sub_files:
+                warm_file_ok = True
+    if not warm_url_ok:
+        raise AssertionError(
+            f"[session1] Missing warm URL instance-request(urls=1, paths=0) -> url-open{{scheme={expected_scheme!r}}}"
+        )
+    if not warm_file_ok:
+        raise AssertionError(
+            "[session1] Missing warm file instance-request(urls=0, paths=1) -> file-open"
+        )
+
+    # Session 2: cold file open starts a fresh instance (no instance-request) and delivers via files-ready.
+    requests2 = _find_groups(records2, "instance-request")
+    if requests2:
+        raise AssertionError(
+            f"[session2] Expected 0 instance-request groups on cold file launch; found {len(requests2)}"
+        )
+    files_ready = _find_groups(records2, "files-ready")
+    if len(files_ready) != 1 or files_ready[0].get("fields", {}).get("count") != 1:
+        raise AssertionError(
+            f"[session2] Expected 1 files-ready{{count=1}} group for cold file open; saw {files_ready!r}"
+        )
+    cold_file_groups = _groups_in_subtree(records2, files_ready[0]["id"], "file-open")
+    if not cold_file_groups:
+        raise AssertionError("[session2] Expected file-open group inside files-ready subtree")
+    win_indices = [
+        idx
+        for idx, rec in enumerate(records2)
+        if rec.get("kind") == "group-start" and rec.get("name") == "window-open"
+    ]
+    ready_indices = [
+        idx
+        for idx, rec in enumerate(records2)
+        if rec.get("kind") == "group-start" and rec.get("name") == "files-ready"
+    ]
+    if not win_indices or win_indices[0] >= ready_indices[0]:
+        raise AssertionError("[session2] Expected window-open before files-ready on cold file open")
+
+    return (
+        f"Cold URL ({expected_scheme}:// -> urls-handover/url-open), warm URL "
+        "(instance-request urls=1 -> url-open), warm file (instance-request paths=1 -> file-open), "
+        "and cold file (files-ready -> file-open after window-open) verified with zero path/host leaks."
+    )
+
+
+def verify_installed_registrations(
+    reg_info,
+    *,
+    expected_identity=TEST_IDENTITY,
+    expected_scheme=TEST_URL_SCHEME,
+    expected_extensions=tuple(f".{ext}" for ext in TEST_FILE_TYPE_EXTS),
+):
+    if not reg_info.get("packages"):
+        raise AssertionError(
+            f"Get-AppxPackage did not list {expected_identity!r} during registration check"
+        )
+    scheme_info = reg_info.get("scheme") or {}
+    scheme_ok = bool(
+        scheme_info.get("registered_to_package") or reg_info.get("protocol_contract_exists")
+    )
+    if not scheme_ok:
+        raise AssertionError(
+            f"URL scheme {expected_scheme!r} was not registered to {expected_identity!r} after Add-AppxPackage"
+        )
+    ext_map = reg_info.get("extensions") or {}
+    missing_exts = [
+        ext
+        for ext in expected_extensions
+        if not (
+            (ext_map.get(ext) or {}).get("registered_to_package")
+            or reg_info.get("file_contract_exists")
+        )
+    ]
+    if missing_exts:
+        raise AssertionError(
+            f"File extension(s) {missing_exts!r} were not registered to {expected_identity!r} after Add-AppxPackage"
+        )
+    return (
+        f"Registered protocol {expected_scheme}: and extensions {list(expected_extensions)} "
+        f"(protocol_contract={bool(reg_info.get('protocol_contract_exists'))}, "
+        f"file_contract={bool(reg_info.get('file_contract_exists'))})."
+    )
+
+
+def verify_uninstalled_state(
+    reg_info,
+    *,
+    expected_identity=TEST_IDENTITY,
+    expected_scheme=TEST_URL_SCHEME,
+    expected_extensions=tuple(f".{ext}" for ext in TEST_FILE_TYPE_EXTS),
+):
+    if reg_info.get("packages"):
+        raise AssertionError(
+            f"Get-AppxPackage still lists {expected_identity!r} after Remove-AppxPackage: "
+            f"{reg_info.get('packages')!r}"
+        )
+    if reg_info.get("protocol_contract_exists"):
+        raise AssertionError(
+            f"Windows.Protocol contract key still exists after Remove-AppxPackage"
+        )
+    if reg_info.get("file_contract_exists"):
+        raise AssertionError(
+            f"Windows.File contract key still exists after Remove-AppxPackage"
+        )
+    if reg_info.get("repo_package_key_exists"):
+        raise AssertionError(
+            "AppModel Repository\\Packages key still exists after Remove-AppxPackage"
+        )
+    scheme_info = reg_info.get("scheme") or {}
+    if scheme_info.get("registered_to_package"):
+        raise AssertionError(
+            f"HKCR\\{expected_scheme} still points to removed package (progids={scheme_info.get('matched_progids')!r})"
+        )
+    ext_map = reg_info.get("extensions") or {}
+    for ext in expected_extensions:
+        ext_info = ext_map.get(ext) or {}
+        if ext_info.get("registered_to_package"):
+            raise AssertionError(
+                f"HKCR\\{ext} still points to removed package (progids={ext_info.get('matched_progids')!r})"
+            )
+    stale_progids = reg_info.get("appx_progids_for_package") or []
+    if stale_progids:
+        raise AssertionError(
+            f"Stale HKCU\\Software\\Classes\\AppX* ProgID(s) still reference removed package: {stale_progids!r}"
+        )
+    return (
+        f"Get-AppxPackage returned 0 packages; HKCR\\{expected_scheme}, "
+        f"{list(expected_extensions)}, AppModel contracts, and AppX ProgIDs hold no remaining registration."
+    )
+
+
+def find_real_packaged_window(probe_result, *, expected_name="yard", exclude_pids=()):
+    excluded = set(exclude_pids)
+    procs = {
+        int(p["pid"])
+        for p in (probe_result.get("processes") or [])
+        if p.get("in_install_dir") and int(p["pid"]) not in excluded
+    }
+    if not procs:
+        return None
+    for win in probe_result.get("windows") or []:
+        pid = int(win.get("pid", -1))
+        if pid not in procs:
+            continue
+        cls = str(win.get("class_name", ""))
+        title = str(win.get("title", ""))
+        uia_name = str(win.get("uia_name", ""))
+        width = int(win.get("uia_width", 0))
+        height = int(win.get("uia_height", 0))
+        offscreen = bool(win.get("uia_offscreen", False))
+        name_matches = (
+            cls == "Zed::Window"
+            or expected_name.lower() in title.lower()
+            or expected_name.lower() in uia_name.lower()
+        )
+        if name_matches and width > 0 and height > 0 and not offscreen:
+            return win
+    return None
+
+
+def wait_for_packaged_window(
+    install_location,
+    *,
+    timeout=WINDOW_WAIT_TIMEOUT_SECONDS,
+    expected_name="yard",
+    exclude_pids=(),
+    probe_fn=inspect_packaged_windows,
+):
+    deadline = time.monotonic() + timeout
+    last_probe = {"processes": [], "windows": []}
+    while time.monotonic() < deadline:
+        last_probe = probe_fn(install_location)
+        win = find_real_packaged_window(
+            last_probe, expected_name=expected_name, exclude_pids=exclude_pids
+        )
+        if win is not None:
+            return win
+        time.sleep(0.3)
+    raise AssertionError(
+        f"Timed out after {timeout:.0f}s waiting for a real packaged window; "
+        f"last probe saw {len(last_probe.get('processes') or [])} process(es) and "
+        f"{len(last_probe.get('windows') or [])} visible window(s)."
+    )
+
+
+def wait_for_no_packaged_processes(
+    install_location,
+    *,
+    timeout=PROCESS_EXIT_TIMEOUT_SECONDS,
+    probe_fn=inspect_packaged_windows,
+):
+    deadline = time.monotonic() + timeout
+    while time.monotonic() < deadline:
+        probe = probe_fn(install_location)
+        if not (probe.get("processes") or []):
+            return
+        time.sleep(0.25)
+    raise AssertionError(f"Packaged yard.exe process(es) still running after {timeout:.0f}s")
+
+
+def wait_for_trace_condition(
+    lifecycle_path,
+    predicate,
+    *,
+    timeout=TRACE_WAIT_TIMEOUT_SECONDS,
+    description="expected lifecycle event",
+):
+    lifecycle_path = Path(lifecycle_path)
+    deadline = time.monotonic() + timeout
+    last_records = []
+    while time.monotonic() < deadline:
+        if lifecycle_path.is_file():
+            text = lifecycle_path.read_text(encoding="utf-8", errors="replace")
+            records = []
+            for raw in text.splitlines():
+                if not raw.strip():
+                    continue
+                try:
+                    records.append(json.loads(raw))
+                except json.JSONDecodeError:
+                    continue
+            last_records = records
+            if predicate(records):
+                return records
+        time.sleep(0.25)
+    groups = [
+        r.get("name") for r in last_records if r.get("kind") == "group-start"
+    ][-10:]
+    raise AssertionError(
+        f"Timed out after {timeout:.0f}s waiting for {description}; "
+        f"lifecycle exists={lifecycle_path.is_file()}, recent groups={groups!r}"
+    )
+
+
+def _trace_has_group(records, name):
+    return any(r.get("kind") == "group-start" and r.get("name") == name for r in records)
+
+
+def _trace_has_instance_request(records, *, urls, paths):
+    for req in _find_groups(records, "instance-request"):
+        for line in _lines_for_group(records, req["id"]):
+            fields = line.get("fields", {})
+            if (
+                line.get("message") == "received"
+                and fields.get("urls") == urls
+                and fields.get("paths") == paths
+            ):
+                return True
+    return False
+
+
+def _strip_extended_prefix(path):
+    text = str(path)
+    if text.startswith("\\\\?\\"):
+        return text[4:]
+    return text
+
+
+def run_install_run_case(
+    results,
+    *,
+    sideload_artifact,
+    feed_server,
+    env_state,
+):
+    checks_lines = []
+    extra_files = {}
+    lifecycle_text = ""
+    yard_log_text = ""
+    signed_msix = sideload_artifact.get("signed_msix")
+    cer_path = sideload_artifact.get("cer_path")
+    thumbprint = sideload_artifact.get("thumbprint")
+    installed_info = None
+    status = "FAIL"
+    detail = ""
+
+    try:
+        if not (signed_msix and Path(signed_msix).is_file() and cer_path and Path(cer_path).is_file() and thumbprint):
+            raise AssertionError(
+                "Signed sideload MSIX package unavailable because msix-pack-sideload did not produce one."
+            )
+
+        trust_public_cert(cer_path, thumbprint)
+        checks_lines.append(
+            "Trusted throwaway public certificate in LocalMachine\\TrustedPeople and LocalMachine\\Root."
+        )
+
+        # Clean any stale leftover package of the same test identity before installing.
+        remove_appx_packages(TEST_IDENTITY)
+        add_appx_package(signed_msix)
+        checks_lines.append("Add-AppxPackage succeeded for the signed sideload MSIX.")
+
+        packages = get_appx_packages(TEST_IDENTITY)
+        installed_info = verify_installed_package(packages)
+        install_location = Path(installed_info["install_location"])
+        pfn = installed_info["package_family_name"]
+        checks_lines.append(
+            f"Get-AppxPackage listed {installed_info['name']} version {installed_info['version']} "
+            f"({installed_info['architecture']})."
+        )
+
+        installed_manifest_path = install_location / "AppxManifest.xml"
+        installed_xml = verify_manifest(installed_manifest_path, install_location)
+        extra_files["installed-AppxManifest.xml"] = installed_xml
+        checks_lines.append(
+            "Verified installed AppxManifest.xml (identity, publisher, version, x64, full trust, "
+            "URL scheme, file type association, and 50/150/44 px PNG logos)."
+        )
+
+        reg_after_install = inspect_registrations(
+            TEST_IDENTITY,
+            scheme=TEST_URL_SCHEME,
+            extensions=tuple(f".{ext}" for ext in TEST_FILE_TYPE_EXTS),
+            package_full_name=installed_info["package_full_name"],
+            package_family_name=pfn,
+        )
+        reg_summary = verify_installed_registrations(reg_after_install)
+        checks_lines.append(reg_summary)
+
+        before_install_snapshot = snapshot_directory(install_location)
+        checks_lines.append(
+            f"Captured pre-launch snapshot of InstallLocation ({len(before_install_snapshot)} entries)."
+        )
+
+        # Set User-level YARD_LIFECYCLE (and ensure User-level YARD_HOME is unset) so Explorer/AppModel
+        # activation passes the trace filter to the packaged app while keeping Windows-redirected LocalAppData.
+        env_state["saved_lifecycle"] = get_user_env("YARD_LIFECYCLE")
+        env_state["saved_home"] = get_user_env("YARD_HOME")
+        env_state["env_modified"] = True
+        set_user_env("YARD_LIFECYCLE", PACKAGED_APP_LIFECYCLE)
+        set_user_env("YARD_HOME", None)
+        time.sleep(1.0)
+        checks_lines.append(
+            f"Set User HKCU\\Environment YARD_LIFECYCLE={PACKAGED_APP_LIFECYCLE!r} and unset User YARD_HOME "
+            "(packaged app writes to redirected LocalAppData under Packages\\<PFN>\\LocalCache)."
+        )
+
+        local_cache = package_local_cache_dir(pfn)
+        lifecycle_path = local_cache / "Local" / "yard" / "logs" / "lifecycle.jsonl"
+        diagnostic_path = local_cache / "Local" / "yard" / "logs" / "yard.log"
+        if lifecycle_path.is_file():
+            lifecycle_path.unlink()
+        log_offset = diagnostic_path.stat().st_size if diagnostic_path.is_file() else 0
+
+        feed_before = len(feed_server.snapshot())
+        launch_started = time.monotonic()
+        launch_packaged_app(pfn)
+        checks_lines.append(f"Launched packaged app via shell:AppsFolder\\{pfn}!App.")
+
+        win = wait_for_packaged_window(install_location)
+        checks_lines.append(
+            f"Observed real packaged window (PID {win['pid']}, class={win['class_name']!r}, "
+            f"title={win['title']!r}, uia={win['uia_name']!r} {win['uia_width']}x{win['uia_height']})."
+        )
+
+        wait_for_trace_condition(
+            lifecycle_path,
+            lambda recs: _trace_has_group(recs, "window-open"),
+            description="window-open in redirected lifecycle.jsonl",
+        )
+
+        # Stay running past FIRST_UPDATE_CHECK (5s) to prove no updater reaches the configured https:// feed.
+        remaining = UPDATE_CHECK_OBSERVE_SECONDS - (time.monotonic() - launch_started)
+        if remaining > 0:
+            time.sleep(remaining)
+
+        closed = close_packaged_processes(install_location)
+        wait_for_no_packaged_processes(install_location)
+        checks_lines.append(f"Closed packaged app cleanly: {closed!r}.")
+
+        feed_hits = feed_server.snapshot()[feed_before:]
+        if feed_hits:
+            raise AssertionError(
+                f"Configured local https:// feed server received {len(feed_hits)} unexpected connection(s)"
+            )
+        checks_lines.append(
+            f"Local https:// feed server (127.0.0.1:{feed_server.port}) received 0 requests over "
+            f"{UPDATE_CHECK_OBSERVE_SECONDS:.1f}s."
+        )
+
+        after_install_snapshot = snapshot_directory(install_location)
+        entry_count = verify_install_location_unchanged(
+            before_install_snapshot, after_install_snapshot
+        )
+        checks_lines.append(
+            f"Verified InstallLocation completely unchanged after run ({entry_count} entries)."
+        )
+
+        redirected = verify_redirected_package_data(local_cache, install_location)
+        checks_lines.append(
+            "Verified logs and settings/data in redirected package LocalCache: "
+            f"{redirected['data_files']!r}."
+        )
+
+        lifecycle_text = lifecycle_path.read_text(encoding="utf-8", errors="replace")
+        yard_log_text = read_log_delta(diagnostic_path, log_offset)
+        extra_files["yard.log"] = yard_log_text
+
+        verify_packaged_startup_trace(
+            lifecycle_text,
+            yard_log_text,
+            forbidden_markers=(
+                PLANTED_FEED_TOKEN,
+                feed_server.url,
+                PLANTED_PUB_TOKEN,
+                PLANTED_ORG_TOKEN,
+                thumbprint,
+                thumbprint.lower(),
+            ),
+            require_platform_paths=True,
+            label="msix-install-run",
+        )
+        checks_lines.append(
+            "Verified lifecycle.jsonl startup line (packaged=true, updates=off, no update-check, "
+            "no AppUserModelID override, autostart unavailable, Platform paths, zero errors/leaks)."
+        )
+
+        detail = (
+            "Installed signed MSIX with Add-AppxPackage, verified Get-AppxPackage and installed "
+            "AppxManifest.xml, launched via shell:AppsFolder\\<PFN>!App with a real UIA window, "
+            "confirmed packaged=true and updates=off in redirected LocalCache lifecycle.jsonl, "
+            "0 requests to local https:// feed server, InstallLocation unchanged, and data/settings "
+            "written in redirected LocalCache."
+        )
+        status = "PASS"
+    except Exception as error:
+        detail = str(error)
+        checks_lines.append(f"FAIL: {detail}")
+        status = "FAIL"
+        if installed_info is not None:
+            try:
+                close_packaged_processes(installed_info["install_location"])
+            except Exception:
+                pass
+
+    redact = [thumbprint, thumbprint.lower()] if thumbprint else ()
+    write_case(
+        results,
+        "msix-install-run",
+        status,
+        detail,
+        checks_lines,
+        lifecycle=lifecycle_text,
+        extra_files=extra_files,
+        redact_values=redact,
+    )
+    return installed_info if status == "PASS" else None
+
+
+def run_open_url_and_file_case(
+    results,
+    *,
+    shared_tmp,
+    installed_info,
+    feed_server,
+    thumbprint,
+):
+    checks_lines = []
+    extra_files = {}
+    combined_lifecycle = ""
+    combined_log = ""
+    status = "FAIL"
+    detail = ""
+
+    try:
+        if not installed_info:
+            raise AssertionError(
+                "Installed MSIX package unavailable because msix-install-run did not succeed."
+            )
+        install_location = Path(installed_info["install_location"])
+        pfn = installed_info["package_family_name"]
+        local_cache = package_local_cache_dir(pfn)
+        lifecycle_path = local_cache / "Local" / "yard" / "logs" / "lifecycle.jsonl"
+        diagnostic_path = local_cache / "Local" / "yard" / "logs" / "yard.log"
+
+        close_packaged_processes(install_location)
+        wait_for_no_packaged_processes(install_location)
+
+        warm_file = Path(_strip_extended_prefix(shared_tmp / WARM_FILE_NAME))
+        cold_file = Path(_strip_extended_prefix(shared_tmp / COLD_FILE_NAME))
+        warm_file.write_text("msix warm open probe\n", encoding="utf-8")
+        cold_file.write_text("msix cold open probe\n", encoding="utf-8")
+
+        # Session 1: cold URL -> warm URL -> warm file in one running packaged instance.
+        if lifecycle_path.is_file():
+            lifecycle_path.unlink()
+        log_offset1 = diagnostic_path.stat().st_size if diagnostic_path.is_file() else 0
+
+        open_shell_target(TEST_URL_OPEN_TARGET)
+        checks_lines.append(f"Opened {TEST_URL_OPEN_TARGET} with app closed (cold launch).")
+
+        win1 = wait_for_packaged_window(install_location)
+        pid_a = int(win1["pid"])
+        checks_lines.append(
+            f"Cold URL started packaged app PID {pid_a} with visible window "
+            f"({win1['class_name']}, {win1['uia_width']}x{win1['uia_height']})."
+        )
+        wait_for_trace_condition(
+            lifecycle_path,
+            lambda recs: _trace_has_group(recs, "window-open") and _trace_has_group(recs, "urls-handover"),
+            description="cold URL urls-handover + window-open",
+        )
+
+        # Warm URL to running instance PID A.
+        open_shell_target(TEST_URL_OPEN_TARGET)
+        checks_lines.append(f"Opened {TEST_URL_OPEN_TARGET} while PID {pid_a} was running (warm URL).")
+        wait_for_trace_condition(
+            lifecycle_path,
+            lambda recs: _trace_has_instance_request(recs, urls=1, paths=0),
+            description="warm URL instance-request(urls=1, paths=0)",
+        )
+        probe_after_warm_url = inspect_packaged_windows(install_location)
+        running_pids = [int(p["pid"]) for p in probe_after_warm_url["processes"]]
+        if pid_a not in running_pids:
+            raise AssertionError(f"Original packaged PID {pid_a} exited during warm URL open (saw {running_pids!r})")
+        checks_lines.append(f"Warm URL reached running PID {pid_a} (active packaged PIDs: {running_pids!r}).")
+
+        # Warm file to running instance PID A.
+        open_shell_target(str(warm_file))
+        checks_lines.append("Opened .yardnote file while app was running (warm file).")
+        wait_for_trace_condition(
+            lifecycle_path,
+            lambda recs: _trace_has_instance_request(recs, urls=0, paths=1),
+            description="warm file instance-request(urls=0, paths=1)",
+        )
+        probe_after_warm_file = inspect_packaged_windows(install_location)
+        running_pids = [int(p["pid"]) for p in probe_after_warm_file["processes"]]
+        if pid_a not in running_pids:
+            raise AssertionError(f"Original packaged PID {pid_a} exited during warm file open (saw {running_pids!r})")
+        checks_lines.append(f"Warm file reached running PID {pid_a} (active packaged PIDs: {running_pids!r}).")
+
+        close_packaged_processes(install_location)
+        wait_for_no_packaged_processes(install_location)
+        time.sleep(0.5)
+
+        session1_trace = lifecycle_path.read_text(encoding="utf-8", errors="replace")
+        session1_log = read_log_delta(diagnostic_path, log_offset1)
+        extra_files["session1-lifecycle.jsonl"] = session1_trace
+
+        # Session 2: cold file open in a fresh packaged instance.
+        if lifecycle_path.is_file():
+            lifecycle_path.unlink()
+        log_offset2 = diagnostic_path.stat().st_size if diagnostic_path.is_file() else 0
+
+        open_shell_target(str(cold_file))
+        checks_lines.append("Opened .yardnote file with app closed (cold file launch).")
+
+        win2 = wait_for_packaged_window(install_location, exclude_pids=(pid_a,))
+        pid_b = int(win2["pid"])
+        checks_lines.append(
+            f"Cold file started fresh packaged app PID {pid_b} with visible window "
+            f"({win2['class_name']}, {win2['uia_width']}x{win2['uia_height']})."
+        )
+        wait_for_trace_condition(
+            lifecycle_path,
+            lambda recs: _trace_has_group(recs, "window-open") and _trace_has_group(recs, "files-ready"),
+            description="cold file files-ready + window-open",
+        )
+
+        close_packaged_processes(install_location)
+        wait_for_no_packaged_processes(install_location)
+
+        session2_trace = lifecycle_path.read_text(encoding="utf-8", errors="replace")
+        session2_log = read_log_delta(diagnostic_path, log_offset2)
+        extra_files["session2-lifecycle.jsonl"] = session2_trace
+
+        combined_lifecycle = session1_trace.rstrip("\n") + "\n" + session2_trace
+        combined_log = (
+            "=== session 1 (cold URL + warm URL + warm file) ===\n"
+            + session1_log
+            + "\n=== session 2 (cold file) ===\n"
+            + session2_log
+        )
+        extra_files["yard.log"] = combined_log
+
+        summary = verify_open_url_and_file_traces(
+            session1_trace,
+            session1_log,
+            session2_trace,
+            session2_log,
+            expected_scheme=TEST_URL_SCHEME,
+            cold_url_host=TEST_URL_OPEN_HOST,
+            cold_file_name=COLD_FILE_NAME,
+            warm_file_name=WARM_FILE_NAME,
+            forbidden_markers=(
+                str(warm_file),
+                str(cold_file),
+                PLANTED_FEED_TOKEN,
+                feed_server.url,
+                PLANTED_PUB_TOKEN,
+                PLANTED_ORG_TOKEN,
+                thumbprint or "",
+                (thumbprint or "").lower(),
+            ),
+        )
+        checks_lines.append(summary)
+        detail = summary
+        status = "PASS"
+    except Exception as error:
+        detail = str(error)
+        checks_lines.append(f"FAIL: {detail}")
+        status = "FAIL"
+        if installed_info:
+            try:
+                close_packaged_processes(installed_info["install_location"])
+            except Exception:
+                pass
+
+    redact = [thumbprint, thumbprint.lower()] if thumbprint else ()
+    write_case(
+        results,
+        "msix-open-url-and-file",
+        status,
+        detail,
+        checks_lines,
+        lifecycle=combined_lifecycle,
+        extra_files=extra_files,
+        redact_values=redact,
+    )
+
+
+def _restore_user_env_state(env_state, checks_lines=None):
+    if not env_state.get("env_modified"):
+        return
+    set_user_env("YARD_LIFECYCLE", env_state.get("saved_lifecycle"))
+    set_user_env("YARD_HOME", env_state.get("saved_home"))
+    env_state["env_modified"] = False
+    if checks_lines is not None:
+        checks_lines.append("Restored User HKCU\\Environment YARD_LIFECYCLE and YARD_HOME.")
+
+
+def run_uninstall_case(results, *, installed_info, thumbprint, env_state):
+    checks_lines = []
+    status = "FAIL"
+    detail = ""
+    full_name = installed_info["package_full_name"] if installed_info else ""
+    family_name = installed_info["package_family_name"] if installed_info else ""
+
+    try:
+        if not installed_info:
+            raise AssertionError(
+                "Installed MSIX package unavailable because msix-install-run did not install one."
+            )
+        if not thumbprint:
+            raise AssertionError("Throwaway certificate thumbprint unavailable for uninstall check.")
+
+        close_packaged_processes(installed_info["install_location"])
+        wait_for_no_packaged_processes(installed_info["install_location"])
+
+        remove_appx_packages(TEST_IDENTITY)
+        checks_lines.append(f"Remove-AppxPackage removed {TEST_IDENTITY}.")
+
+        reg_after = inspect_registrations(
+            TEST_IDENTITY,
+            scheme=TEST_URL_SCHEME,
+            extensions=tuple(f".{ext}" for ext in TEST_FILE_TYPE_EXTS),
+            package_full_name=full_name,
+            package_family_name=family_name,
+        )
+        uninstall_summary = verify_uninstalled_state(reg_after)
+        checks_lines.append(uninstall_summary)
+
+        remove_cert_from_all_stores(thumbprint)
+        checks_lines.append(
+            "Removed throwaway certificate from CurrentUser\\My, "
+            "LocalMachine\\TrustedPeople, and LocalMachine\\Root (verified absent)."
+        )
+
+        _restore_user_env_state(env_state, checks_lines)
+
+        detail = (
+            f"{uninstall_summary} Throwaway certificate removed from CurrentUser\\My, "
+            "LocalMachine\\TrustedPeople, and LocalMachine\\Root."
+        )
+        status = "PASS"
+    except Exception as error:
+        detail = str(error)
+        checks_lines.append(f"FAIL: {detail}")
+        status = "FAIL"
+
+    redact = [thumbprint, thumbprint.lower()] if thumbprint else ()
+    write_case(
+        results,
+        "msix-uninstall",
+        status,
+        detail,
+        checks_lines,
+        redact_values=redact,
+    )
+
+
 def main(source, results):
     source = Path(source).resolve()
     results = Path(results).resolve()
@@ -2228,10 +3848,13 @@ def main(source, results):
     run_refused_case(source, results, system, target_dir)
 
     if system == "windows":
-        with tempfile.TemporaryDirectory(prefix="yard-msix-pack-") as tmp:
+        with tempfile.TemporaryDirectory(prefix="yard-msix-pack-") as tmp, LocalFeedServer() as feed_server:
             shared_tmp = Path(tmp).resolve()
+            extra_planted = (PLANTED_FEED_TOKEN, feed_server.url)
             config, _, icon_copy = prepare_config(
-                source, shared_tmp / "cfg", PREVIEW_EXTRA_TOML
+                source,
+                shared_tmp / "cfg",
+                build_pack_extra_toml(feed_server.url),
             )
             sideload_artifact = run_pack_sideload_case(
                 source,
@@ -2240,6 +3863,7 @@ def main(source, results):
                 shared_tmp=shared_tmp,
                 config=config,
                 icon_copy=icon_copy,
+                extra_planted=extra_planted,
             )
             run_pack_store_case(
                 source,
@@ -2248,12 +3872,56 @@ def main(source, results):
                 shared_tmp=shared_tmp,
                 config=config,
                 icon_copy=icon_copy,
+                extra_planted=extra_planted,
             )
             run_altered_refused_case(
                 results,
                 shared_tmp=shared_tmp,
                 sideload_artifact=sideload_artifact,
             )
+
+            env_state = {"env_modified": False, "saved_lifecycle": None, "saved_home": None}
+            installed_info = None
+            thumbprint = sideload_artifact.get("thumbprint")
+            try:
+                installed_info = run_install_run_case(
+                    results,
+                    sideload_artifact=sideload_artifact,
+                    feed_server=feed_server,
+                    env_state=env_state,
+                )
+                run_open_url_and_file_case(
+                    results,
+                    shared_tmp=shared_tmp,
+                    installed_info=installed_info,
+                    feed_server=feed_server,
+                    thumbprint=thumbprint,
+                )
+                run_uninstall_case(
+                    results,
+                    installed_info=installed_info,
+                    thumbprint=thumbprint,
+                    env_state=env_state,
+                )
+            finally:
+                if installed_info is not None:
+                    try:
+                        close_packaged_processes(installed_info["install_location"])
+                    except Exception:
+                        pass
+                try:
+                    _restore_user_env_state(env_state)
+                except Exception:
+                    pass
+                try:
+                    remove_appx_packages(TEST_IDENTITY)
+                except Exception:
+                    pass
+                if thumbprint:
+                    try:
+                        remove_cert_from_all_stores(thumbprint)
+                    except Exception:
+                        pass
 
 
 if __name__ == "__main__":

@@ -1,5 +1,5 @@
 {
-  "commit": "a456cde83fcc84d8bc1e879d9f56693b6b9b4e9f",
+  "commit": "442b9145ce4f11e33c89932505d11f4915140493",
   "tour": null,
   "build_log": "windows-msix",
   "label": "windows-msix",
@@ -17,7 +17,10 @@
       "msix-refused",
       "msix-pack-sideload",
       "msix-pack-store",
-      "msix-altered-refused"
+      "msix-altered-refused",
+      "msix-install-run",
+      "msix-open-url-and-file",
+      "msix-uninstall"
     ]
   },
   "no_app_cases": [
@@ -25,7 +28,10 @@
     "msix-refused",
     "msix-pack-sideload",
     "msix-pack-store",
-    "msix-altered-refused"
+    "msix-altered-refused",
+    "msix-install-run",
+    "msix-open-url-and-file",
+    "msix-uninstall"
   ],
   "diagnostic_log": "xtask.log"
 }

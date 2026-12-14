@@ -1,6 +1,6 @@
 # window-options runner coverage
 
-YARD `a456cde83fcc84d8bc1e879d9f56693b6b9b4e9f`; `WINDOW_OPTIONS_TOUR`; target `window_options_tour`.
+YARD `442b9145ce4f11e33c89932505d11f4915140493`; `WINDOW_OPTIONS_TOUR`; target `window_options_tour`.
 
 Each named smoke case checks the rendered title by OCR and its init lifecycle group; captures a screenshot; checks operation fields for private data; the frame checks diagnostic ERRORs. No application evidence is staged.
 
