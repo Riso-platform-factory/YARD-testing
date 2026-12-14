@@ -1,5 +1,6 @@
-"""Verify linux-flatpak parts A–C (metadata, AppStream, Flatpak with cargo vendor, .deb and .rpm packages) on Linux."""
+"""Verify linux-flatpak parts A–D (metadata, AppStream, Flatpak, portals, fixture, .deb and .rpm packages) on Linux."""
 
+import ctypes
 from dataclasses import dataclass
 import hashlib
 import json
@@ -25,6 +26,7 @@ LINUX_CASES = (
     "linux-metadata-absent",
     "flatpak-manifest",
     "flatpak-build-run",
+    "flatpak-portals",
     "linux-package-deb",
     "linux-package-rpm",
 )
@@ -35,7 +37,7 @@ NO_APP_CASES = (
     "flatpak-manifest",
 )
 XTASK_LIFECYCLE = "info,xtask=debug,yard_build_config=debug"
-FLATPAK_APP_LIFECYCLE = "info,yard_shell=debug,yard_ui=debug,yard_update=debug,yard_app=debug"
+FLATPAK_APP_LIFECYCLE = "info,yard_shell=debug,yard_ui=debug,yard_update=debug,yard_app=debug,command_palette=debug"
 LINUX_STEPS = ("stages", "build", "icon", "bundle", "archive")
 FLATPAK_STEPS = ("metadata", "sources", "manifest", "publish")
 FLATPAK_MANIFEST_ONLY_STEPS = ("metadata", "manifest", "publish")
@@ -130,6 +132,48 @@ PACKAGE_FILE_TYPE_MIME = "application/x-yard-runner-note"
 PACKAGE_UPGRADE_VERSION = "0.1.1"
 DEBIAN_CONTAINER_IMAGE = "debian:stable-slim"
 FEDORA_CONTAINER_IMAGE = "fedora:latest"
+
+FIXTURE_REL_DIR = "examples/linux_packaging_fixture"
+FIXTURE_REL_CONFIG = f"{FIXTURE_REL_DIR}/product.toml"
+FIXTURE_REL_METAINFO = f"{FIXTURE_REL_DIR}/metainfo.xml"
+FIXTURE_COMMENT = "A platform for desktop applications"
+FIXTURE_CATEGORIES = ("Utility", "Development")
+FIXTURE_CATEGORIES_VALUE = "Utility;Development;"
+FIXTURE_FILE_TYPE_EXT = "yardnote"
+FIXTURE_FILE_TYPE_MIME = "application/x-yard-fixture-note"
+FIXTURE_LICENSE = "GPL-3.0-or-later"
+FIXTURE_LICENSE_SENTINEL = "GNU GENERAL PUBLIC LICENSE"
+FIXTURE_DESCRIPTION = "YARD is a platform for building desktop applications."
+FIXTURE_MAINTAINER_NAME = "Example Maintainer"
+FIXTURE_MAINTAINER_EMAIL = "maintainer@example.invalid"
+FIXTURE_MAINTAINER = f"{FIXTURE_MAINTAINER_NAME} <{FIXTURE_MAINTAINER_EMAIL}>"
+FIXTURE_META_SUMMARY = "A platform for building desktop applications"
+FIXTURE_META_DESC = (
+    "YARD is a platform for building desktop applications with Rust and GPUI. "
+    "It provides engines that applications use to build their own features."
+)
+FIXTURE_META_LICENSE = "CC0-1.0"
+FIXTURE_PROJECT_LICENSE = "GPL-3.0-or-later"
+FIXTURE_META_URL = "https://github.com/Riso-platform-factory/YARD"
+FIXTURE_RELEASE_DATE = "2026-12-14"
+FIXTURE_METAINFO_EXPECTATIONS = {
+    "expected_summary": FIXTURE_META_SUMMARY,
+    "expected_desc": FIXTURE_META_DESC,
+    "expected_metadata_license": FIXTURE_META_LICENSE,
+    "expected_project_license": FIXTURE_PROJECT_LICENSE,
+    "expected_url": FIXTURE_META_URL,
+    "expected_dev_id": None,
+    "expected_dev_name": None,
+    "expected_caption": None,
+    "expected_image": None,
+    "expected_date": FIXTURE_RELEASE_DATE,
+    "expected_release_desc": None,
+}
+
+HOST_PORTAL_SECRET_DIR = "yard-host-secret-8472"
+HOST_PORTAL_SECRET_FILE = "sample-8472.yardnote"
+METAINFO_LINE_RE = re.compile(r'^metainfo\s*=\s*"([^"]+)"\s*$', re.MULTILINE)
+LICENSE_FILE_LINE_RE = re.compile(r'^license_file\s*=\s*"([^"]+)"\s*$', re.MULTILINE)
 
 READELF_NEEDED_RE = re.compile(r"\(NEEDED\)\s+[^\[]*\[([^\]]+)\]")
 OBJDUMP_NEEDED_RE = re.compile(r"^\s*NEEDED\s+(\S+)\s*$", re.MULTILINE)
@@ -448,6 +492,77 @@ def prepare_config(
     return config_path, full_text, icon_copy.resolve(), metainfo_path
 
 
+def fixture_paths(source):
+    src = Path(source)
+    config_rel = Path(FIXTURE_REL_CONFIG)
+    config_abs = (src / config_rel).resolve()
+    if not config_abs.is_file():
+        raise FileNotFoundError(f"Missing Linux packaging fixture config {config_abs}")
+    product = read_product_toml(config_abs)
+    icon_abs = (config_abs.parent / product["icon"]).resolve()
+    linux_cfg = (product.get("release") or {}).get("linux") or {}
+    metainfo_abs = (config_abs.parent / linux_cfg["metainfo"]).resolve()
+    license_abs = (config_abs.parent / linux_cfg["license_file"]).resolve()
+    return {
+        "product": product,
+        "config_rel": FIXTURE_REL_CONFIG,
+        "config_abs": config_abs,
+        "icon_abs": icon_abs,
+        "metainfo_abs": metainfo_abs,
+        "license_abs": license_abs,
+    }
+
+
+def fixture_planted_content():
+    return (
+        FIXTURE_COMMENT,
+        FIXTURE_DESCRIPTION,
+        FIXTURE_MAINTAINER,
+        FIXTURE_MAINTAINER_NAME,
+        FIXTURE_MAINTAINER_EMAIL,
+        FIXTURE_META_SUMMARY,
+        "<component",
+        "<summary",
+        "<description",
+        "<launchable",
+        "<content_rating",
+    )
+
+
+def prepare_fixture_copy(
+    source,
+    temp_dir,
+    *,
+    version_override=None,
+    include_network=False,
+):
+    info = fixture_paths(source)
+    raw = info["config_abs"].read_text(encoding="utf-8")
+    dest = Path(temp_dir)
+    dest.mkdir(parents=True, exist_ok=True)
+    icon_copy = dest / "fixture-icon.png"
+    meta_copy = dest / "fixture-metainfo.xml"
+    lic_copy = dest / "fixture-LICENSE"
+    shutil.copy2(info["icon_abs"], icon_copy)
+    shutil.copy2(info["metainfo_abs"], meta_copy)
+    shutil.copy2(info["license_abs"], lic_copy)
+
+    rewritten = ICON_LINE_RE.sub('icon = "fixture-icon.png"', raw, count=1)
+    rewritten = METAINFO_LINE_RE.sub('metainfo = "fixture-metainfo.xml"', rewritten, count=1)
+    rewritten = LICENSE_FILE_LINE_RE.sub('license_file = "fixture-LICENSE"', rewritten, count=1)
+    if version_override is not None:
+        if not VERSION_LINE_RE.search(rewritten):
+            raise ValueError("Fixture product.toml has no `version = ...` entry")
+        rewritten = VERSION_LINE_RE.sub(
+            f"version = {toml_basic_string(version_override)}", rewritten, count=1
+        )
+    if include_network:
+        rewritten = rewritten.rstrip("\n") + "\nnetwork = true\n"
+    config_path = (dest / "product.toml").resolve()
+    config_path.write_text(rewritten, encoding="utf-8")
+    return config_path, read_product_toml(config_path), icon_copy.resolve(), meta_copy.resolve(), lic_copy.resolve()
+
+
 def parse_desktop_entry(text):
     if not text.endswith("\n"):
         raise AssertionError(f"Desktop entry must end with a newline:\n{text}")
@@ -557,38 +672,44 @@ def verify_metainfo_xml(
 
     descs = _direct_children(root, "description")
     desc_ps = _direct_children(descs[0], "p") if len(descs) == 1 else []
-    if len(desc_ps) != 1 or (desc_ps[0].text or "") != expected_desc:
-        raise AssertionError("Template <description><p> was not preserved")
+    actual_desc = " ".join((desc_ps[0].text or "").split()) if len(desc_ps) == 1 else ""
+    want_desc = " ".join(expected_desc.split()) if expected_desc is not None else ""
+    if len(desc_ps) != 1 or actual_desc != want_desc:
+        raise AssertionError(
+            f"Template <description><p> was not preserved: actual={actual_desc!r}, expected={want_desc!r}"
+        )
 
     urls = [c for c in _direct_children(root, "url") if c.attrib.get("type") == "homepage"]
     if len(urls) != 1 or (urls[0].text or "") != expected_url:
         raise AssertionError(f"Template homepage <url> was not preserved: {[u.text for u in urls]}")
 
-    devs = _direct_children(root, "developer")
-    dev_names = _direct_children(devs[0], "name") if len(devs) == 1 else []
-    if (
-        len(devs) != 1
-        or devs[0].attrib.get("id") != expected_dev_id
-        or len(dev_names) != 1
-        or (dev_names[0].text or "") != expected_dev_name
-    ):
-        raise AssertionError("Template <developer><name> was not preserved untouched")
+    if expected_dev_id is not None or expected_dev_name is not None:
+        devs = _direct_children(root, "developer")
+        dev_names = _direct_children(devs[0], "name") if len(devs) == 1 else []
+        if (
+            len(devs) != 1
+            or devs[0].attrib.get("id") != expected_dev_id
+            or len(dev_names) != 1
+            or (dev_names[0].text or "") != expected_dev_name
+        ):
+            raise AssertionError("Template <developer><name> was not preserved untouched")
 
-    screenshots = _direct_children(root, "screenshots")
-    shots = _direct_children(screenshots[0], "screenshot") if len(screenshots) == 1 else []
-    captions = _direct_children(shots[0], "caption") if len(shots) == 1 else []
-    images = _direct_children(shots[0], "image") if len(shots) == 1 else []
-    if (
-        len(shots) != 1
-        or shots[0].attrib.get("type") != "default"
-        or len(captions) != 1
-        or (captions[0].text or "") != expected_caption
-        or len(images) != 1
-        or (images[0].text or "") != expected_image
-        or images[0].attrib.get("width") != "1280"
-        or images[0].attrib.get("height") != "720"
-    ):
-        raise AssertionError("Template <screenshots> block was not preserved")
+    if expected_caption is not None or expected_image is not None:
+        screenshots = _direct_children(root, "screenshots")
+        shots = _direct_children(screenshots[0], "screenshot") if len(screenshots) == 1 else []
+        captions = _direct_children(shots[0], "caption") if len(shots) == 1 else []
+        images = _direct_children(shots[0], "image") if len(shots) == 1 else []
+        if (
+            len(shots) != 1
+            or shots[0].attrib.get("type") != "default"
+            or len(captions) != 1
+            or (captions[0].text or "") != expected_caption
+            or len(images) != 1
+            or (images[0].text or "") != expected_image
+            or images[0].attrib.get("width") != "1280"
+            or images[0].attrib.get("height") != "720"
+        ):
+            raise AssertionError("Template <screenshots> block was not preserved")
 
     ratings = _direct_children(root, "content_rating")
     if len(ratings) != 1 or ratings[0].attrib.get("type") != "oars-1.1":
@@ -806,6 +927,10 @@ def verify_bundle_run(
     allowed_config_paths,
     disallowed_markers,
     planted_content_markers,
+    expected_comment=EXPECTED_ESCAPED_COMMENT,
+    expected_categories=FULL_CATEGORIES,
+    expected_file_types=(),
+    metainfo_expectations=None,
     validator_runner=run_validator,
 ):
     stdout = result["stdout"]
@@ -833,8 +958,11 @@ def verify_bundle_run(
     bundle_group_id = bundle_groups[0]["id"]
     bundle_lines = _lines_for_group(records, bundle_group_id)
 
-    expected_categories = len(FULL_CATEGORIES) if expect_metadata else 0
-    expected_comment = bool(expect_metadata)
+    expected_categories_count = len(expected_categories) if expect_metadata else 0
+    expected_categories_value = (
+        ";".join(expected_categories) + ";" if expect_metadata and expected_categories else ""
+    )
+    expected_comment_flag = bool(expect_metadata)
     expected_metainfo = bool(expect_metadata)
 
     meta_lines = [
@@ -847,8 +975,8 @@ def verify_bundle_run(
         )
     meta_fields = meta_lines[0].get("fields") or {}
     want_meta = {
-        "categories": expected_categories,
-        "comment": expected_comment,
+        "categories": expected_categories_count,
+        "comment": expected_comment_flag,
         "metainfo": expected_metainfo,
     }
     if {k: meta_fields.get(k) for k in want_meta} != want_meta:
@@ -929,6 +1057,7 @@ def verify_bundle_run(
 
     desktop_rel = f"share/applications/{identifier}.desktop"
     metainfo_rel = f"share/metainfo/{identifier}.metainfo.xml"
+    mime_rel = f"share/mime/packages/{identifier}.xml"
     expected_files = {
         f"bin/{name}",
         "install.sh",
@@ -938,6 +1067,8 @@ def verify_bundle_run(
     }
     if icon_width >= 1024:
         expected_files.add(f"share/icons/hicolor/1024x1024/apps/{identifier}.png")
+    if expected_file_types:
+        expected_files.add(mime_rel)
     if expect_metadata:
         expected_files.add(metainfo_rel)
 
@@ -978,6 +1109,7 @@ def verify_bundle_run(
     desktop_bytes = desktop_path.read_bytes()
     desktop_fields = parse_desktop_entry(desktop_bytes.decode("utf-8"))
 
+    mime_types = [f"x-scheme-handler/{url_scheme}", *(mime for _ext, mime in expected_file_types)]
     expected_desktop = {
         "Version": "1.0",
         "Type": "Application",
@@ -987,16 +1119,22 @@ def verify_bundle_run(
         "Icon": identifier,
         "StartupNotify": "true",
         "StartupWMClass": identifier,
-        "MimeType": f"x-scheme-handler/{url_scheme};",
+        "MimeType": ";".join(mime_types) + ";",
     }
     if expect_metadata:
-        expected_desktop["Comment"] = EXPECTED_ESCAPED_COMMENT
-        expected_desktop["Categories"] = EXPECTED_CATEGORIES_VALUE
+        expected_desktop["Comment"] = expected_comment
+        expected_desktop["Categories"] = expected_categories_value
 
     if desktop_fields != expected_desktop:
         raise AssertionError(
             f"Desktop entry fields mismatch:\nactual:   {desktop_fields!r}\nexpected: {expected_desktop!r}"
         )
+
+    if expected_file_types:
+        mime_text = (unpack_app / mime_rel).read_text(encoding="utf-8")
+        for ext, mime in expected_file_types:
+            if mime not in mime_text or f"*.{ext}" not in mime_text:
+                raise AssertionError(f"Unpacked tarball MIME XML missing {mime} / *.{ext}")
 
     install_bytes = (unpack_app / "install.sh").read_bytes()
     install_text = install_bytes.decode("utf-8")
@@ -1004,8 +1142,8 @@ def verify_bundle_run(
         raise AssertionError("install.sh missing StartupWMClass line")
     if expect_metadata:
         for expected_line in (
-            f"    printf '%s\\n' 'Comment={EXPECTED_ESCAPED_COMMENT}'",
-            f"    printf '%s\\n' 'Categories={EXPECTED_CATEGORIES_VALUE}'",
+            f"    printf '%s\\n' 'Comment={expected_comment}'",
+            f"    printf '%s\\n' 'Categories={expected_categories_value}'",
         ):
             if expected_line not in install_text.splitlines():
                 raise AssertionError(f"install.sh missing line {expected_line!r}")
@@ -1034,6 +1172,7 @@ def verify_bundle_run(
             expected_id=identifier,
             expected_name=name,
             expected_version=version,
+            **(metainfo_expectations or {}),
         )
         evidence.append(verify_appstreamcli_validate(metainfo_path, runner=validator_runner))
     else:
@@ -1393,11 +1532,45 @@ def run_bundle_case(source, results, arch, target_dir):
 
             checks_lines.append(verify_determinism(runs_bytes[0], runs_bytes[1]))
 
+            # Also bundle the repository's linux_packaging_fixture directly as a tarball.
+            fixture = fixture_paths(source)
+            fixture_out = tmp_path / "planted_out_fixture_tarball"
+            fixture_unpack = tmp_path / "unpack_fixture_tarball"
+            fix_run = run_xtask_bundle_linux(
+                source, fixture_out, target_dir, config=fixture["config_rel"]
+            )
+            stdout_parts.append(f"=== fixture-tarball ===\n{fix_run['stdout']}")
+            stderr_parts.append(f"=== fixture-tarball ===\n{fix_run['stderr']}")
+            if fix_run["lifecycle"]:
+                lifecycle_parts.append(fix_run["lifecycle"].rstrip("\n"))
+            if fix_run["xtask_log"]:
+                xtask_log_parts.append(fix_run["xtask_log"].rstrip("\n"))
+            fix_evidence, _f_desk, f_meta, _f_inst = verify_bundle_run(
+                fix_run,
+                arch=arch,
+                product=fixture["product"],
+                config=fixture["config_abs"],
+                out_dir=fixture_out,
+                unpack_dir=fixture_unpack,
+                icon_width=png_width(fixture["icon_abs"]),
+                expect_metadata=True,
+                allowed_config_paths=(fixture["config_rel"], str(fixture["config_abs"])),
+                disallowed_markers=(str(tmp_path), fixture_out.name, "icon.png", "metainfo.xml"),
+                planted_content_markers=fixture_planted_content(),
+                expected_comment=FIXTURE_COMMENT,
+                expected_categories=FIXTURE_CATEGORIES,
+                expected_file_types=((FIXTURE_FILE_TYPE_EXT, FIXTURE_FILE_TYPE_MIME),),
+                metainfo_expectations=FIXTURE_METAINFO_EXPECTATIONS,
+            )
+            checks_lines.extend(f"[fixture] {line}" for line in fix_evidence)
+            if f_meta is not None:
+                extra_files[f"fixture-{identifier}.metainfo.xml"] = f_meta
+
         detail = (
-            "Bundled Linux tarball with escaped Comment, Utility;Office; Categories, StartupWMClass, "
-            "and rendered AppStream metainfo; desktop-file-validate and appstreamcli validate --no-net "
-            "passed; metadata trace had counts with no extra paths or planted comment; two runs were "
-            "byte-identical."
+            "Bundled Linux tarballs from both the escaping/determinism config and "
+            "examples/linux_packaging_fixture/product.toml (with .yardnote MIME data, "
+            "Comment, Categories, StartupWMClass, and AppStream metainfo); "
+            "desktop-file-validate and appstreamcli validate --no-net passed with clean traces."
         )
         status = "PASS"
     except Exception as error:
@@ -1925,6 +2098,10 @@ def verify_flatpak_generation(
     planted_content_markers,
     manifest_only=False,
     expect_network=False,
+    expected_comment=EXPECTED_ESCAPED_COMMENT,
+    expected_categories=FULL_CATEGORIES,
+    expected_file_types=(),
+    metainfo_expectations=None,
     validator_runner=run_validator,
 ):
     stdout = result["stdout"]
@@ -2049,6 +2226,7 @@ def verify_flatpak_generation(
 
     share_dir = out_path / "share"
     desktop_path = share_dir / f"applications/{identifier}.desktop"
+    mime_path = share_dir / f"mime/packages/{identifier}.xml"
     metainfo_staged = share_dir / f"metainfo/{identifier}.metainfo.xml"
     expected_share = {
         f"applications/{identifier}.desktop",
@@ -2056,6 +2234,8 @@ def verify_flatpak_generation(
     }
     if icon_width >= 1024:
         expected_share.add(f"icons/hicolor/1024x1024/apps/{identifier}.png")
+    if expected_file_types:
+        expected_share.add(f"mime/packages/{identifier}.xml")
     if metainfo_path is not None:
         expected_share.add(f"metainfo/{identifier}.metainfo.xml")
     actual_share = {
@@ -2069,6 +2249,8 @@ def verify_flatpak_generation(
         )
 
     desktop_fields = parse_desktop_entry(desktop_path.read_text(encoding="utf-8"))
+    mime_types = [f"x-scheme-handler/{url_scheme}", *(mime for _ext, mime in expected_file_types)]
+    expected_categories_value = ";".join(expected_categories) + ";" if expected_categories else ""
     expected_desktop = {
         "Version": "1.0",
         "Type": "Application",
@@ -2078,15 +2260,21 @@ def verify_flatpak_generation(
         "Icon": identifier,
         "StartupNotify": "true",
         "StartupWMClass": identifier,
-        "MimeType": f"x-scheme-handler/{url_scheme};",
-        "Comment": EXPECTED_ESCAPED_COMMENT,
-        "Categories": EXPECTED_CATEGORIES_VALUE,
+        "MimeType": ";".join(mime_types) + ";",
+        "Comment": expected_comment,
+        "Categories": expected_categories_value,
     }
     if desktop_fields != expected_desktop:
         raise AssertionError(
             f"Staged Flatpak desktop entry mismatch:\nactual:   {desktop_fields!r}\n"
             f"expected: {expected_desktop!r}"
         )
+
+    if expected_file_types:
+        mime_text = mime_path.read_text(encoding="utf-8")
+        for ext, mime in expected_file_types:
+            if mime not in mime_text or f"*.{ext}" not in mime_text:
+                raise AssertionError(f"Staged Flatpak MIME XML missing {mime} / *.{ext}")
 
     vendor_note = (
         f"vendor.tar={vendor_file_count} files ({vendor_size / (1024 * 1024):.1f} MiB, sha256={vendor_sha[:12]}...), "
@@ -2108,6 +2296,7 @@ def verify_flatpak_generation(
             expected_id=identifier,
             expected_name=name,
             expected_version=version,
+            **(metainfo_expectations or {}),
         )
         evidence.append(verify_appstreamcli_validate(metainfo_staged, runner=validator_runner))
 
@@ -2406,10 +2595,15 @@ def verify_flatpak_run_trace(
             f"Unexpected ERROR line(s) in Flatpak diagnostic log: {unexpected_diag_errors[:3]!r}"
         )
 
+    update_summary = (
+        "update-check skipped on /.flatpak-info (no HTTP requests, no marker path leak)"
+        if update_url
+        else "no update-check or HTTP requests"
+    )
     return (
         f"Verified Flatpak lifecycle trace at {expected_logs_dir}: run-start={product['name']} "
-        f"{product['version']}, window-open={len(window_opens)}, update-check skipped on "
-        "/.flatpak-info (no HTTP requests, no marker path leak), zero unexpected ERROR lines."
+        f"{product['version']}, window-open={len(window_opens)}, {update_summary}, "
+        "zero unexpected ERROR lines."
     )
 
 
@@ -2520,54 +2714,84 @@ def run_flatpak_manifest_case(source, results, target_dir, work_dir):
         commit = verify_git_clean_at_pin(source)
         checks_lines.append(f"Verified clean YARD checkout at pinned commit {commit}.")
 
-        product = read_product_toml(Path(source) / "app/yard/product.toml")
+        fixture = fixture_paths(source)
+        product = fixture["product"]
         identifier = product["identifier"]
+        icon_width = png_width(fixture["icon_abs"])
         work_path = Path(work_dir).resolve()
+        fixture_file_types = ((FIXTURE_FILE_TYPE_EXT, FIXTURE_FILE_TYPE_MIME),)
+        allowed_fixture_cfg = (fixture["config_rel"], str(fixture["config_abs"]))
 
-        config, _cfg_text, icon_copy, metainfo_path = prepare_config(
-            source,
-            work_path / "cfg",
-            _flatpak_extra_toml(include_network=False),
-            metainfo_rel=PLANTED_META_REL,
-            metainfo_xml=render_metainfo_template(identifier),
+        # 1. Fixture README manifest-only preview.
+        preview_out = work_path / "out-preview"
+        preview_run = run_xtask_bundle_flatpak(
+            source, preview_out, target_dir, config=fixture["config_rel"], manifest_only=True
         )
-        icon_width = png_width(icon_copy)
+        stdout_parts.append(f"=== flatpak-fixture-manifest-only ===\n{preview_run['stdout']}")
+        stderr_parts.append(f"=== flatpak-fixture-manifest-only ===\n{preview_run['stderr']}")
+        if preview_run["lifecycle"]:
+            lifecycle_parts.append(preview_run["lifecycle"].rstrip("\n"))
+        if preview_run["xtask_log"]:
+            xtask_log_parts.append(preview_run["xtask_log"].rstrip("\n"))
+        preview_evidence, _prev_manifest, _prev_text, _prev_meta = verify_flatpak_generation(
+            preview_run,
+            product=product,
+            source=source,
+            commit=commit,
+            config=fixture["config_abs"],
+            icon_path=fixture["icon_abs"],
+            metainfo_path=fixture["metainfo_abs"],
+            icon_width=icon_width,
+            out_dir=preview_out,
+            allowed_config_paths=allowed_fixture_cfg,
+            disallowed_markers=(str(work_path), preview_out.name, "icon.png", "metainfo.xml"),
+            planted_content_markers=fixture_planted_content(),
+            manifest_only=True,
+            expect_network=False,
+            expected_comment=FIXTURE_COMMENT,
+            expected_categories=FIXTURE_CATEGORIES,
+            expected_file_types=fixture_file_types,
+            metainfo_expectations=FIXTURE_METAINFO_EXPECTATIONS,
+        )
+        checks_lines.extend(f"[fixture-preview] {line}" for line in preview_evidence)
+
+        # 2. Full fixture Flatpak generation with cargo vendor.
         out_dir = work_path / "out"
         gen_started = time.monotonic()
-        run = run_xtask_bundle_flatpak(source, out_dir, target_dir, config=config, manifest_only=False)
+        run = run_xtask_bundle_flatpak(
+            source, out_dir, target_dir, config=fixture["config_rel"], manifest_only=False
+        )
         gen_elapsed = time.monotonic() - gen_started
-        stdout_parts.append(f"=== flatpak-full ===\n{run['stdout']}")
-        stderr_parts.append(f"=== flatpak-full ===\n{run['stderr']}")
+        stdout_parts.append(f"=== flatpak-fixture-full ===\n{run['stdout']}")
+        stderr_parts.append(f"=== flatpak-fixture-full ===\n{run['stderr']}")
         if run["lifecycle"]:
             lifecycle_parts.append(run["lifecycle"].rstrip("\n"))
         if run["xtask_log"]:
             xtask_log_parts.append(run["xtask_log"].rstrip("\n"))
 
-        disallowed = (
-            str(work_path),
-            out_dir.name,
-            icon_copy.name,
-            PLANTED_META_DIR,
-            PLANTED_META_FILE,
-        )
+        disallowed = (str(work_path), out_dir.name, "icon.png", "metainfo.xml")
         evidence, manifest_path, manifest_text, metainfo_bytes = verify_flatpak_generation(
             run,
             product=product,
             source=source,
             commit=commit,
-            config=config,
-            icon_path=icon_copy,
-            metainfo_path=metainfo_path,
+            config=fixture["config_abs"],
+            icon_path=fixture["icon_abs"],
+            metainfo_path=fixture["metainfo_abs"],
             icon_width=icon_width,
             out_dir=out_dir,
-            allowed_config_paths=(str(config), str(config.resolve())),
+            allowed_config_paths=allowed_fixture_cfg,
             disallowed_markers=disallowed,
-            planted_content_markers=_flatpak_planted_content(),
+            planted_content_markers=fixture_planted_content(),
             manifest_only=False,
             expect_network=False,
+            expected_comment=FIXTURE_COMMENT,
+            expected_categories=FIXTURE_CATEGORIES,
+            expected_file_types=fixture_file_types,
+            metainfo_expectations=FIXTURE_METAINFO_EXPECTATIONS,
         )
-        checks_lines.append(f"[default] Generated manifest, vendor.tar, and cargo-config.toml in {gen_elapsed:.1f}s.")
-        checks_lines.extend(f"[default] {line}" for line in evidence)
+        checks_lines.append(f"[fixture] Generated manifest, vendor.tar, and cargo-config.toml in {gen_elapsed:.1f}s.")
+        checks_lines.extend(f"[fixture] {line}" for line in evidence)
         extra_files[f"{identifier}.json"] = manifest_text
         cargo_cfg_path = out_dir / FLATPAK_VENDOR_CONFIG
         if cargo_cfg_path.is_file():
@@ -2582,13 +2806,9 @@ def run_flatpak_manifest_case(source, results, target_dir, work_dir):
             "commit": commit,
         }
 
-        # Confirm network = true adds only --share=network without slowing the generator.
-        cfg_net, _net_text, icon_net, meta_net = prepare_config(
-            source,
-            work_path / "cfg-network",
-            _flatpak_extra_toml(include_network=True),
-            metainfo_rel=PLANTED_META_REL,
-            metainfo_xml=render_metainfo_template(identifier),
+        # 3. Confirm network = true adds only --share=network on a temporary copy of the fixture.
+        cfg_net, net_product, icon_net, meta_net, _lic_net = prepare_fixture_copy(
+            source, work_path / "cfg-network", include_network=True,
         )
         out_net = work_path / "out-network"
         net_run = run_xtask_bundle_flatpak(
@@ -2602,7 +2822,7 @@ def run_flatpak_manifest_case(source, results, target_dir, work_dir):
             xtask_log_parts.append(net_run["xtask_log"].rstrip("\n"))
         net_evidence, _net_manifest, _net_manifest_text, _net_meta = verify_flatpak_generation(
             net_run,
-            product=product,
+            product=net_product,
             source=source,
             commit=commit,
             config=cfg_net,
@@ -2611,10 +2831,14 @@ def run_flatpak_manifest_case(source, results, target_dir, work_dir):
             icon_width=png_width(icon_net),
             out_dir=out_net,
             allowed_config_paths=(str(cfg_net), str(cfg_net.resolve())),
-            disallowed_markers=(str(work_path), out_net.name, icon_net.name, PLANTED_META_DIR, PLANTED_META_FILE),
-            planted_content_markers=_flatpak_planted_content(),
+            disallowed_markers=(str(work_path), out_net.name, icon_net.name, meta_net.name),
+            planted_content_markers=fixture_planted_content(),
             manifest_only=True,
             expect_network=True,
+            expected_comment=FIXTURE_COMMENT,
+            expected_categories=FIXTURE_CATEGORIES,
+            expected_file_types=fixture_file_types,
+            metainfo_expectations=FIXTURE_METAINFO_EXPECTATIONS,
         )
         checks_lines.extend(f"[network=true] {line}" for line in net_evidence)
 
@@ -2623,9 +2847,10 @@ def run_flatpak_manifest_case(source, results, target_dir, work_dir):
         extra_files["flatpak-builder-lint.json"] = json.dumps(lint_report, indent=2) + "\n"
 
         detail = (
-            f"Generated Flatpak manifest, vendor.tar (SHA-256 verified), and cargo-config.toml at clean "
-            f"commit {commit[:12]} in {gen_elapsed:.1f}s; verified manifest fields, exact finish-args "
-            "(network gated on network = true), archive/file sources, PRODUCT_CONFIG, desktop-file-validate, "
+            f"Verified examples/linux_packaging_fixture/product.toml manifest-only preview and full "
+            f"Flatpak bundle (vendor.tar SHA-256 + cargo-config.toml) at clean commit {commit[:12]} in "
+            f"{gen_elapsed:.1f}s; verified runtime 26.08, Rust extension, exact minimal finish-args "
+            "(network gated on network = true), .yardnote MIME data, desktop-file-validate, "
             "appstreamcli validate --no-net, and flatpak-builder-lint manifest."
         )
         status = "PASS"
@@ -2667,7 +2892,7 @@ def _stop_flatpak_process(proc, identifier):
                 proc.wait(timeout=5)
 
 
-def run_flatpak_build_run_case(source, results, target_dir, work_dir, generated=None):
+def run_flatpak_build_run_case(source, results, target_dir, work_dir, generated=None, *, cleanup_after=True):
     checks_lines = []
     extra_files = {}
     builder_stdout = ""
@@ -2678,21 +2903,39 @@ def run_flatpak_build_run_case(source, results, target_dir, work_dir, generated=
     app_diag_text = ""
     status = "FAIL"
     detail = ""
+    installed = False
+    elapsed = 0.0
     work_path = Path(work_dir).resolve()
     build_dir = work_path / "flatpak-build"
     repo_dir = work_path / "flatpak-repo"
     proc = None
-    product = (generated or {}).get("product") or read_product_toml(Path(source) / "app/yard/product.toml")
+    if generated and generated.get("product"):
+        product = generated["product"]
+    else:
+        fixture_cfg = Path(source) / FIXTURE_REL_CONFIG
+        product = (
+            read_product_toml(fixture_cfg)
+            if fixture_cfg.is_file()
+            else read_product_toml(Path(source) / "app/yard/product.toml")
+        )
     identifier = product["identifier"]
     file_name = product_file_name(product["name"])
+    update_url = product.get("update_url") or None
     case_dir = Path(results) / "flatpak-build-run"
     case_dir.mkdir(parents=True, exist_ok=True)
 
     try:
         flatpak_bin = shutil.which("flatpak")
         builder_bin = shutil.which("flatpak-builder")
+        eu_strip_bin = shutil.which("eu-strip")
         if not flatpak_bin or not builder_bin:
             raise AssertionError("Required tools `flatpak` and `flatpak-builder` must be installed on PATH")
+        if not eu_strip_bin:
+            raise AssertionError(
+                "Required host tool `eu-strip` (from `elfutils`) is not installed on PATH; "
+                "flatpak-builder invokes eu-strip on the host during module post-processing"
+            )
+        checks_lines.append(f"Verified host tools: flatpak, flatpak-builder, eu-strip ({eu_strip_bin}).")
 
         # Ensure any previous run's installed app or data is removed before starting.
         cleanup_flatpak_app(identifier)
@@ -2704,22 +2947,22 @@ def run_flatpak_build_run_case(source, results, target_dir, work_dir, generated=
             )
         else:
             commit = verify_git_clean_at_pin(source)
-            config, _cfg_text, _icon_copy, _meta = prepare_config(
-                source,
-                work_path / "cfg-build",
-                _flatpak_extra_toml(include_network=False),
-                metainfo_rel=PLANTED_META_REL,
-                metainfo_xml=render_metainfo_template(identifier),
-            )
+            fixture = fixture_paths(source)
+            product = fixture["product"]
+            identifier = product["identifier"]
+            file_name = product_file_name(product["name"])
+            update_url = product.get("update_url") or None
             out_dir = work_path / "out-build"
-            gen_run = run_xtask_bundle_flatpak(source, out_dir, target_dir, config=config, manifest_only=False)
+            gen_run = run_xtask_bundle_flatpak(
+                source, out_dir, target_dir, config=fixture["config_rel"], manifest_only=False
+            )
             if gen_run["returncode"] != 0:
                 raise AssertionError(
                     f"Generating Flatpak manifest failed (exit {gen_run['returncode']}): "
                     f"{gen_run['stderr'][-400:]}"
                 )
             manifest_path = out_dir / f"{identifier}.json"
-            checks_lines.append(f"Generated Flatpak manifest {manifest_path.name} at {commit[:12]}.")
+            checks_lines.append(f"Generated fixture Flatpak manifest {manifest_path.name} at {commit[:12]}.")
 
         state_dir = flatpak_state_dir(work_path)
         shutil.rmtree(build_dir, ignore_errors=True)
@@ -2751,7 +2994,8 @@ def run_flatpak_build_run_case(source, results, target_dir, work_dir, generated=
                 f"flatpak-builder failed (exit {b_code} after {elapsed:.1f}s): {tail}"
             )
         checks_lines.append(
-            f"flatpak-builder completed offline module build in {elapsed:.1f}s (state-dir={state_dir})."
+            f"flatpak-builder completed offline module build and host eu-strip post-processing in {elapsed:.1f}s "
+            f"(state-dir={state_dir})."
         )
 
         # Install the exported repository for the current user.
@@ -2771,6 +3015,7 @@ def run_flatpak_build_run_case(source, results, target_dir, work_dir, generated=
             raise AssertionError(
                 f"flatpak install --user failed (exit {i_code}): {i_err.strip() or i_out.strip()}"
             )
+        installed = True
         checks_lines.append(f"Installed {identifier} for --user from local OSTree repo.")
 
         # Inspect installed permissions and assert exact match with the manifest.
@@ -2859,15 +3104,15 @@ def run_flatpak_build_run_case(source, results, target_dir, work_dir, generated=
                 app_diag_text,
                 product=product,
                 expected_logs_dir=expected_logs_dir,
-                update_url=FLATPAK_UPDATE_URL,
+                update_url=update_url,
             )
         )
         status = "PASS"
         detail = (
-            f"Built {identifier} offline with flatpak-builder ({elapsed:.1f}s), installed for --user, "
+            f"Built fixture {identifier} offline with flatpak-builder ({elapsed:.1f}s), installed for --user, "
             "verified flatpak info --show-permissions matches the manifest, observed a real visible "
-            f"X11 window and lifecycle trace under ~/.var/app/{identifier}/data/{file_name}/logs/, "
-            "confirmed updater skipped on /.flatpak-info with no update check, and cleaned up."
+            f"X11 window and lifecycle trace under ~/.var/app/{identifier}/data/{file_name}/logs/ "
+            "with no update check or HTTP requests."
         )
     except Exception as error:
         detail = str(error)
@@ -2875,13 +3120,15 @@ def run_flatpak_build_run_case(source, results, target_dir, work_dir, generated=
         status = "FAIL"
     finally:
         _stop_flatpak_process(proc, identifier)
-        try:
-            checks_lines.extend(cleanup_flatpak_app(identifier))
-        except Exception as cleanup_error:
-            checks_lines.append(f"CLEANUP FAIL: {cleanup_error}")
-            if status == "PASS":
-                status = "FAIL"
-                detail = f"Cleanup failed: {cleanup_error}"
+        if cleanup_after:
+            try:
+                checks_lines.extend(cleanup_flatpak_app(identifier))
+            except Exception as cleanup_error:
+                checks_lines.append(f"CLEANUP FAIL: {cleanup_error}")
+                if status == "PASS":
+                    status = "FAIL"
+                    detail = f"Cleanup failed: {cleanup_error}"
+            installed = False
         shutil.rmtree(build_dir, ignore_errors=True)
         shutil.rmtree(repo_dir, ignore_errors=True)
 
@@ -2894,6 +3141,688 @@ def run_flatpak_build_run_case(source, results, target_dir, work_dir, generated=
         stdout=run_stdout or builder_stdout,
         stderr=run_stderr or builder_stderr,
         lifecycle=app_lifecycle_text,
+        xtask_log="",
+        extra_files=extra_files,
+    )
+    return {
+        "installed": installed,
+        "product": product,
+        "identifier": identifier,
+        "file_name": file_name,
+        "elapsed": elapsed,
+    }
+
+
+def parse_exported_desktop_entry(text):
+    fields = {}
+    in_entry = False
+    for raw_line in text.splitlines():
+        line = raw_line.strip()
+        if not line or line.startswith("#"):
+            continue
+        if line.startswith("[") and line.endswith("]"):
+            in_entry = line == "[Desktop Entry]"
+            continue
+        if not in_entry:
+            continue
+        if "=" not in line:
+            raise AssertionError(f"Expected Key=Value in exported desktop entry, got {raw_line!r}")
+        key, value = line.split("=", 1)
+        if key in fields:
+            raise AssertionError(f"Duplicate key {key!r} in exported desktop entry")
+        fields[key] = value
+    if not fields:
+        raise AssertionError("Exported desktop entry missing [Desktop Entry] section")
+    return fields
+
+
+def verify_exported_flatpak_desktop_and_mime(
+    exports_share,
+    *,
+    identifier,
+    url_scheme,
+    mime_type=FIXTURE_FILE_TYPE_MIME,
+    file_ext=FIXTURE_FILE_TYPE_EXT,
+):
+    share = Path(exports_share)
+    desktop_path = share / f"applications/{identifier}.desktop"
+    if not desktop_path.is_file():
+        raise AssertionError(f"Missing Flatpak-exported desktop entry {desktop_path}")
+    desktop_text = desktop_path.read_text(encoding="utf-8", errors="replace")
+    fields = parse_exported_desktop_entry(desktop_text)
+    mimes = _split_semicolon_set(fields.get("MimeType", ""))
+    expected_scheme = f"x-scheme-handler/{url_scheme}"
+    if mime_type not in mimes:
+        raise AssertionError(
+            f"Exported desktop entry MimeType missing {mime_type!r}: actual={fields.get('MimeType')!r}"
+        )
+    if expected_scheme not in mimes:
+        raise AssertionError(
+            f"Exported desktop entry MimeType missing {expected_scheme!r}: actual={fields.get('MimeType')!r}"
+        )
+    exec_line = fields.get("Exec", "")
+    if "--file-forwarding" not in exec_line or identifier not in exec_line:
+        raise AssertionError(
+            f"Exported desktop entry Exec expected --file-forwarding and {identifier!r}, got {exec_line!r}"
+        )
+
+    mime_path = share / f"mime/packages/{identifier}.xml"
+    if not mime_path.is_file():
+        raise AssertionError(f"Missing Flatpak-exported MIME XML {mime_path}")
+    mime_text = mime_path.read_text(encoding="utf-8", errors="replace")
+    if mime_type not in mime_text or f"*.{file_ext}" not in mime_text:
+        raise AssertionError(
+            f"Exported MIME XML {mime_path} missing {mime_type!r} or '*.{file_ext}'"
+        )
+    return (
+        f"Exported desktop entry ({desktop_path.name}) lists MimeType={fields.get('MimeType')!r} "
+        f"with --file-forwarding; exported MIME XML registers {mime_type} (*.{file_ext}).",
+        desktop_text,
+        mime_text,
+    )
+
+
+def parse_dbus_portal_calls(traffic, interface):
+    pattern = (
+        rf"^method call .*?interface={re.escape(interface)}; member=(\w+)\n"
+        r"((?:^[ \t]+.*\n)*)"
+    )
+    return re.findall(pattern, traffic, re.MULTILINE)
+
+
+def _check_flatpak_portal_trace_common(records, diag_log_text):
+    update_groups = _find_groups(records, "update-check")
+    if update_groups:
+        raise AssertionError(f"Flatpak app unexpectedly ran update-check: {update_groups!r}")
+    http_groups = _find_groups(records, "http-request")
+    if http_groups:
+        raise AssertionError(f"Flatpak app unexpectedly made HTTP request(s): {http_groups!r}")
+
+    unexpected_trace_errors = [
+        r for r in records
+        if r.get("kind") == "line"
+        and r.get("level") == "ERROR"
+        and not _is_known_linux_env_error(str(r.get("target", "")), str(r.get("message", "")))
+    ]
+    if unexpected_trace_errors:
+        raise AssertionError(
+            f"Unexpected ERROR line(s) in Flatpak portal trace: {unexpected_trace_errors[:3]!r}"
+        )
+
+    unexpected_diag_errors = []
+    for raw_line in diag_log_text.splitlines():
+        match = DIAGNOSTIC_ERROR_LINE_RE.match(raw_line)
+        if not match:
+            continue
+        target, message = match.group(1), match.group(2)
+        if not _is_known_linux_env_error(target, message):
+            unexpected_diag_errors.append(raw_line)
+    if unexpected_diag_errors:
+        raise AssertionError(
+            f"Unexpected ERROR line(s) in Flatpak diagnostic log: {unexpected_diag_errors[:3]!r}"
+        )
+
+
+def verify_flatpak_file_association_evidence(
+    lifecycle_text,
+    diag_log_text,
+    dbus_text,
+    *,
+    host_forbidden_markers,
+    require_documents_portal=True,
+):
+    records = parse_lifecycle(lifecycle_text)
+    if not records:
+        raise AssertionError("Flatpak file-association lifecycle.jsonl is empty")
+    _check_flatpak_portal_trace_common(records, diag_log_text)
+
+    check_no_text_leaks(
+        {"lifecycle.jsonl": lifecycle_text, "diagnostic log": diag_log_text},
+        host_forbidden_markers,
+    )
+
+    instance_groups = _find_groups(records, "instance-request")
+    received_path = False
+    for grp in instance_groups:
+        for line in _lines_for_group(records, grp["id"]):
+            fields = line.get("fields") or {}
+            if (
+                line.get("message") == "received"
+                and fields.get("paths") == 1
+                and fields.get("urls") == 0
+            ):
+                received_path = True
+                break
+
+    files_open_groups = [
+        grp for grp in _find_groups(records, "files-open")
+        if (grp.get("fields") or {}).get("count") == 1
+    ]
+    files_ready_groups = [
+        grp for grp in _find_groups(records, "files-ready")
+        if (grp.get("fields") or {}).get("count") == 1
+    ]
+    if not received_path and not files_ready_groups:
+        raise AssertionError(
+            "Flatpak trace missing forwarded instance-request (paths=1, urls=0) or startup files-ready (count=1)"
+        )
+    if not files_open_groups and not files_ready_groups:
+        raise AssertionError("Flatpak trace missing files-open (count=1) / files-ready (count=1) group")
+
+    file_open_groups = _find_groups(records, "file-open")
+    saw_file_open_event = False
+    for grp in file_open_groups:
+        for line in _lines_for_group(records, grp["id"]):
+            msg = line.get("message", "")
+            reason = (line.get("fields") or {}).get("reason", "")
+            if msg == "routed" or (msg == "refused" and reason == "no handler"):
+                saw_file_open_event = True
+                break
+    if not saw_file_open_event:
+        raise AssertionError(
+            "Flatpak trace missing file-open event (`routed` or `refused` with `reason=no handler`)"
+        )
+
+    doc_calls = parse_dbus_portal_calls(dbus_text, "org.freedesktop.portal.Documents")
+    add_calls = [
+        member for member, _body in doc_calls
+        if member in ("Add", "AddFull", "AddNamed", "AddNamedFull")
+    ]
+    if require_documents_portal and not add_calls:
+        raise AssertionError(
+            f"Session D-Bus trace did not observe org.freedesktop.portal.Documents Add* call; saw {doc_calls!r}"
+        )
+
+    delivery = "instance-request (paths=1, urls=0) -> files-open" if received_path else "files-ready -> file-open"
+    return (
+        f"File association delivered via document portal ({delivery}; "
+        f"Documents calls={add_calls or ['none']}, host path absent from YARD logs, "
+        "zero update checks / HTTP requests / unexpected errors)."
+    )
+
+
+def verify_flatpak_open_uri_evidence(
+    lifecycle_text,
+    diag_log_text,
+    dbus_text,
+    *,
+    data_dir_inode=None,
+):
+    records = parse_lifecycle(lifecycle_text)
+    if not records:
+        raise AssertionError("Flatpak OpenURI lifecycle.jsonl is empty")
+    _check_flatpak_portal_trace_common(records, diag_log_text)
+
+    toast_actions = [
+        grp for grp in _find_groups(records, "toast-action")
+        if (grp.get("fields") or {}).get("kind") == "warning"
+    ]
+    if not toast_actions:
+        raise AssertionError("Flatpak OpenURI trace missing warning toast-action group")
+
+    ext_open_groups = [
+        grp for grp in _find_groups(records, "external-open")
+        if (grp.get("fields") or {}).get("kind") == "reveal"
+    ]
+    handed_off = False
+    for grp in ext_open_groups:
+        if any(
+            line.get("level") == "DEBUG" and line.get("message") == "handed off"
+            for line in _lines_for_group(records, grp["id"])
+        ):
+            handed_off = True
+            break
+    if not handed_off:
+        raise AssertionError(
+            f"Flatpak OpenURI trace missing external-open (kind=reveal) DEBUG 'handed off': {ext_open_groups!r}"
+        )
+
+    open_uri_calls = parse_dbus_portal_calls(dbus_text, "org.freedesktop.portal.OpenURI")
+    open_dir_calls = [
+        (member, body) for member, body in open_uri_calls
+        if member in ("OpenDirectory", "OpenURI", "OpenFile")
+    ]
+    if not open_dir_calls:
+        raise AssertionError(
+            f"Session D-Bus trace did not observe org.freedesktop.portal.OpenURI call; saw {open_uri_calls!r}"
+        )
+
+    matched_member, matched_body = open_dir_calls[0]
+    inode_note = ""
+    if data_dir_inode is not None:
+        signed_inode = ctypes.c_int(data_dir_inode).value
+        if re.search(r"^\s+inode:\s+\d+", matched_body, re.MULTILINE):
+            if not re.search(rf"^\s+inode:\s+{signed_inode}\b", matched_body, re.MULTILINE):
+                raise AssertionError(
+                    f"org.freedesktop.portal.OpenURI.{matched_member} descriptor inode did not match "
+                    f"data_dir inode {signed_inode}:\n{matched_body}"
+                )
+            inode_note = f" (fd inode={signed_inode})"
+
+    return (
+        f"App action reached org.freedesktop.portal.OpenURI.{matched_member}{inode_note} on session D-Bus "
+        "(external-open kind=reveal handed off, not a host command; zero update checks / unexpected errors)."
+    )
+
+
+def _start_dbus_monitor(log_path, match_rules):
+    dbus_monitor = shutil.which("dbus-monitor")
+    if not dbus_monitor:
+        raise AssertionError("Required tool `dbus-monitor` is not installed on PATH")
+    log_file = Path(log_path)
+    err_file = log_file.with_suffix(".err")
+    out_h = log_file.open("w", encoding="utf-8")
+    err_h = err_file.open("w", encoding="utf-8")
+    proc = subprocess.Popen(
+        [dbus_monitor, "--session", *match_rules],
+        stdout=out_h,
+        stderr=err_h,
+    )
+    deadline = time.monotonic() + 5.0
+    while time.monotonic() < deadline:
+        if proc.poll() is not None:
+            break
+        if log_file.is_file() and "member=NameAcquired" in log_file.read_text(encoding="utf-8", errors="replace"):
+            break
+        time.sleep(0.1)
+    return proc, out_h, err_h
+
+
+def _stop_dbus_monitor(proc, out_h, err_h):
+    if proc is not None and proc.poll() is None:
+        proc.terminate()
+        try:
+            proc.wait(timeout=5)
+        except subprocess.TimeoutExpired:
+            proc.kill()
+            proc.wait(timeout=5)
+    for handle in (out_h, err_h):
+        if handle is not None:
+            try:
+                handle.close()
+            except OSError:
+                pass
+
+
+def _wait_for_trace_token(lifecycle_file, token, timeout=15.0, *, proc=None):
+    deadline = time.monotonic() + timeout
+    while time.monotonic() < deadline:
+        if proc is not None and proc.poll() is not None:
+            break
+        if lifecycle_file.is_file():
+            text = lifecycle_file.read_text(encoding="utf-8", errors="replace")
+            if token in text:
+                return True, text
+        time.sleep(0.2)
+    text = lifecycle_file.read_text(encoding="utf-8", errors="replace") if lifecycle_file.is_file() else ""
+    return token in text, text
+
+
+def run_flatpak_portals_case(source, results, work_dir, build_info=None):
+    checks_lines = []
+    extra_files = {}
+    status = "FAIL"
+    detail = ""
+    case_started = time.monotonic()
+    case_dir = Path(results) / "flatpak-portals"
+    case_dir.mkdir(parents=True, exist_ok=True)
+    proc = None
+    monitor_state = (None, None, None)
+
+    fixture_cfg = Path(source) / FIXTURE_REL_CONFIG
+    product = (
+        (build_info or {}).get("product")
+        or (read_product_toml(fixture_cfg) if fixture_cfg.is_file() else read_product_toml(Path(source) / "app/yard/product.toml"))
+    )
+    identifier = product["identifier"]
+    file_name = product_file_name(product["name"])
+    url_scheme = product["url_scheme"]
+
+    try:
+        if not build_info or not build_info.get("installed"):
+            raise AssertionError(
+                f"Skipped: flatpak-build-run did not install {identifier} for --user."
+            )
+
+        flatpak_bin = shutil.which("flatpak")
+        xdotool_bin = shutil.which("xdotool")
+        if not flatpak_bin or not xdotool_bin:
+            raise AssertionError("Required tools `flatpak` and `xdotool` must be installed on PATH")
+
+        # 1. Confirm installed permissions still match the minimal manifest.
+        p_code, perm_out, p_err = _run_cmd(
+            [flatpak_bin, "info", "--user", "--show-permissions", identifier], timeout=30,
+        )
+        if p_code != 0:
+            raise AssertionError(f"flatpak info --show-permissions failed (exit {p_code}): {p_err.strip()}")
+        extra_files["flatpak-info-permissions.txt"] = perm_out
+        checks_lines.append(verify_flatpak_permissions(perm_out, expect_network=False))
+
+        # 2. Check session portal interfaces available on the runner.
+        gdbus_bin = shutil.which("gdbus")
+        portal_ifaces_text = ""
+        if gdbus_bin:
+            g_code, g_out, g_err = _run_cmd(
+                [gdbus_bin, "introspect", "--session", "--dest", "org.freedesktop.portal.Desktop",
+                 "--object-path", "/org/freedesktop/portal/desktop"],
+                timeout=15,
+            )
+            if g_code != 0:
+                raise AssertionError(f"gdbus introspect org.freedesktop.portal.Desktop failed: {g_err.strip()}")
+            portal_ifaces_text = g_out
+            extra_files["portal-interfaces.txt"] = portal_ifaces_text
+            for iface in ("org.freedesktop.portal.FileChooser", "org.freedesktop.portal.OpenURI"):
+                if f"interface {iface}" not in portal_ifaces_text:
+                    raise AssertionError(f"Runner session portal missing {iface}")
+            checks_lines.append(
+                "Session portal org.freedesktop.portal.Desktop provides FileChooser and OpenURI."
+            )
+
+        # 3. Verify exported desktop entry and MIME package, plus gio MIME resolution.
+        exports_share = Path.home() / ".local/share/flatpak/exports/share"
+        export_note, exported_desktop, exported_mime = verify_exported_flatpak_desktop_and_mime(
+            exports_share,
+            identifier=identifier,
+            url_scheme=url_scheme,
+            mime_type=FIXTURE_FILE_TYPE_MIME,
+            file_ext=FIXTURE_FILE_TYPE_EXT,
+        )
+        checks_lines.append(export_note)
+        extra_files[f"exported-{identifier}.desktop"] = exported_desktop
+        extra_files[f"exported-{identifier}.xml"] = exported_mime
+
+        work_path = Path(work_dir).resolve()
+        host_secret_dir = work_path / HOST_PORTAL_SECRET_DIR
+        host_secret_dir.mkdir(parents=True, exist_ok=True)
+        host_note = host_secret_dir / HOST_PORTAL_SECRET_FILE
+        host_note.write_text("YARD fixture note content for document portal test.\n", encoding="utf-8")
+
+        gio_env = dict(os.environ)
+        existing_data_dirs = gio_env.get("XDG_DATA_DIRS", "/usr/local/share:/usr/share")
+        gio_env["XDG_DATA_DIRS"] = f"{exports_share}:{existing_data_dirs}"
+        gio_bin = shutil.which("gio")
+        gio_mime_resolved = False
+        if gio_bin:
+            gi_code, gi_out, _gi_err = _run_cmd(
+                [gio_bin, "info", "-a", "standard::content-type", str(host_note)],
+                env=gio_env, timeout=15,
+            )
+            gm_code, gm_out, _gm_err = _run_cmd(
+                [gio_bin, "mime", FIXTURE_FILE_TYPE_MIME],
+                env=gio_env, timeout=15,
+            )
+            checks_lines.append(
+                f"gio info content-type (exit {gi_code}): "
+                + " ".join(line.strip() for line in gi_out.splitlines() if "content-type" in line)
+            )
+            checks_lines.append(
+                f"gio mime {FIXTURE_FILE_TYPE_MIME} (exit {gm_code}): "
+                + " | ".join(line.strip() for line in gm_out.splitlines()[:3])
+            )
+            if gi_code == 0 and FIXTURE_FILE_TYPE_MIME in gi_out and gm_code == 0 and f"{identifier}.desktop" in gm_out:
+                gio_mime_resolved = True
+
+        # 4. File association via Document Portal into the running Flatpak app.
+        data_root = flatpak_app_data_dir(identifier)
+        shutil.rmtree(data_root, ignore_errors=True)
+        expected_logs_dir = flatpak_app_logs_dir(identifier, file_name)
+        lifecycle_file = expected_logs_dir / "lifecycle.jsonl"
+        diag_log_file = expected_logs_dir / f"{product['name']}.log"
+
+        doc_dbus_log = case_dir / "dbus-file-assoc.log"
+        monitor_state = _start_dbus_monitor(
+            doc_dbus_log,
+            [
+                "type='method_call',interface='org.freedesktop.portal.Documents'",
+                "type='signal',interface='org.freedesktop.portal.Request'",
+            ],
+        )
+
+        run_env = dict(os.environ)
+        run_env.pop("YARD_HOME", None)
+        run_cmd = [
+            flatpak_bin, "run", "--user",
+            f"--env=YARD_LIFECYCLE={FLATPAK_APP_LIFECYCLE}",
+            identifier,
+        ]
+        fa_stdout_path = case_dir / "file-assoc-stdout.log"
+        fa_stderr_path = case_dir / "file-assoc-stderr.log"
+        assoc_method = ""
+        with fa_stdout_path.open("w", encoding="utf-8") as out_f, \
+                fa_stderr_path.open("w", encoding="utf-8") as err_f:
+            proc = subprocess.Popen(run_cmd, env=run_env, stdout=out_f, stderr=err_f)
+            deadline = time.monotonic() + 45.0
+            win_id = None
+            saw_ready = False
+            while time.monotonic() < deadline:
+                if proc.poll() is not None:
+                    break
+                if lifecycle_file.is_file():
+                    text = lifecycle_file.read_text(encoding="utf-8", errors="replace")
+                    if '"window-open"' in text and '"app-running"' in text:
+                        saw_ready = True
+                if win_id is None:
+                    win_id, _props = find_flatpak_x11_window(identifier, product["name"])
+                if saw_ready and win_id is not None:
+                    time.sleep(0.5)
+                    break
+                time.sleep(0.25)
+            if win_id is None or not saw_ready:
+                raise AssertionError(
+                    f"Flatpak app did not reach ready window for file-association test (win_id={win_id})"
+                )
+
+            delivered = False
+            if gio_bin and gio_mime_resolved:
+                go_code, _go_out, go_err = _run_cmd([gio_bin, "open", str(host_note)], env=gio_env, timeout=15)
+                if go_code == 0:
+                    delivered, _ = _wait_for_trace_token(lifecycle_file, '"instance-request"', timeout=12.0, proc=proc)
+                    if delivered:
+                        assoc_method = "gio open"
+                        checks_lines.append("Opened .yardnote via `gio open` and observed instance-request.")
+                    else:
+                        checks_lines.append(
+                            "`gio open` returned 0 but instance-request was not observed within 12s; "
+                            "falling back to `flatpak run --file-forwarding`."
+                        )
+                else:
+                    checks_lines.append(
+                        f"`gio open` exited {go_code} ({go_err.strip()}); "
+                        "falling back to `flatpak run --file-forwarding`."
+                    )
+
+            if not delivered:
+                ff_code, ff_out, ff_err = _run_cmd(
+                    [flatpak_bin, "run", "--user", "--file-forwarding", identifier, "@@", str(host_note), "@@"],
+                    env=run_env, timeout=30,
+                )
+                if ff_code != 0:
+                    raise AssertionError(
+                        f"`flatpak run --file-forwarding` failed (exit {ff_code}): {ff_err.strip() or ff_out.strip()}"
+                    )
+                delivered, _ = _wait_for_trace_token(lifecycle_file, '"instance-request"', timeout=15.0, proc=proc)
+                assoc_method = "flatpak run --file-forwarding"
+                checks_lines.append("Opened .yardnote via `flatpak run --file-forwarding @@ <file> @@`.")
+
+            _wait_for_trace_token(lifecycle_file, '"file-open"', timeout=5.0, proc=proc)
+            time.sleep(0.5)
+            _run_cmd([xdotool_bin, "windowclose", win_id], timeout=6)
+            try:
+                proc.wait(timeout=10)
+            except subprocess.TimeoutExpired:
+                pass
+            _stop_flatpak_process(proc, identifier)
+            proc = None
+
+        _stop_dbus_monitor(*monitor_state)
+        monitor_state = (None, None, None)
+
+        fa_lifecycle = lifecycle_file.read_text(encoding="utf-8", errors="replace") if lifecycle_file.is_file() else ""
+        fa_diag = diag_log_file.read_text(encoding="utf-8", errors="replace") if diag_log_file.is_file() else ""
+        fa_dbus = doc_dbus_log.read_text(encoding="utf-8", errors="replace") if doc_dbus_log.is_file() else ""
+        extra_files["file-assoc-lifecycle.jsonl"] = fa_lifecycle
+        if fa_diag:
+            extra_files["file-assoc-yard.log"] = fa_diag
+        checks_lines.append(
+            verify_flatpak_file_association_evidence(
+                fa_lifecycle,
+                fa_diag,
+                fa_dbus,
+                host_forbidden_markers=(
+                    HOST_PORTAL_SECRET_DIR,
+                    str(host_secret_dir),
+                    str(host_note),
+                ),
+                require_documents_portal=True,
+            )
+        )
+
+        # 5. OpenURI portal (OpenDirectory) via real app action ("Show folder" toast button).
+        shutil.rmtree(data_root, ignore_errors=True)
+        app_data_dir = data_root / "data" / file_name
+        app_data_dir.mkdir(parents=True, exist_ok=True)
+        (app_data_dir / "window.json").write_text('{"version":99}\n', encoding="utf-8")
+        data_dir_inode = app_data_dir.stat().st_ino
+
+        open_uri_dbus_log = case_dir / "dbus-open-uri.log"
+        monitor_state = _start_dbus_monitor(
+            open_uri_dbus_log,
+            [
+                "type='method_call',interface='org.freedesktop.portal.OpenURI'",
+                "type='method_call',interface='org.freedesktop.FileManager1'",
+                "type='signal',interface='org.freedesktop.portal.Request'",
+            ],
+        )
+
+        ou_stdout_path = case_dir / "open-uri-stdout.log"
+        ou_stderr_path = case_dir / "open-uri-stderr.log"
+        with ou_stdout_path.open("w", encoding="utf-8") as out_f, \
+                ou_stderr_path.open("w", encoding="utf-8") as err_f:
+            proc = subprocess.Popen(run_cmd, env=run_env, stdout=out_f, stderr=err_f)
+            deadline = time.monotonic() + 45.0
+            win_id = None
+            saw_toast = False
+            while time.monotonic() < deadline:
+                if proc.poll() is not None:
+                    break
+                if lifecycle_file.is_file():
+                    text = lifecycle_file.read_text(encoding="utf-8", errors="replace")
+                    if '"toast-show"' in text and '"app-running"' in text:
+                        saw_toast = True
+                if win_id is None:
+                    win_id, _props = find_flatpak_x11_window(identifier, product["name"])
+                if saw_toast and win_id is not None:
+                    time.sleep(0.4)
+                    break
+                time.sleep(0.25)
+            if win_id is None or not saw_toast:
+                raise AssertionError(
+                    f"Flatpak app did not show saved-files warning toast for OpenURI test "
+                    f"(win_id={win_id}, saw_toast={saw_toast})"
+                )
+
+            # Drive Command Palette -> yard: focus toast -> Return via xdotool (no AT-SPI).
+            _run_cmd([xdotool_bin, "windowactivate", "--sync", win_id], timeout=6)
+            time.sleep(0.2)
+            _run_cmd([xdotool_bin, "key", "--clearmodifiers", "ctrl+shift+p"], timeout=6)
+            _wait_for_trace_token(lifecycle_file, '"commands listed"', timeout=5.0, proc=proc)
+            time.sleep(0.2)
+            _run_cmd([xdotool_bin, "type", "--delay", "30", "--clearmodifiers", "focus toast"], timeout=8)
+            time.sleep(0.25)
+            _run_cmd([xdotool_bin, "key", "--clearmodifiers", "Return"], timeout=6)
+            time.sleep(0.4)
+            _run_cmd([xdotool_bin, "key", "--clearmodifiers", "Return"], timeout=6)
+
+            _wait_for_trace_token(lifecycle_file, '"external-open"', timeout=10.0, proc=proc)
+            # Allow async portal call to arrive on session bus.
+            dbus_deadline = time.monotonic() + 8.0
+            while time.monotonic() < dbus_deadline:
+                if open_uri_dbus_log.is_file() and "interface=org.freedesktop.portal.OpenURI" in open_uri_dbus_log.read_text(encoding="utf-8", errors="replace"):
+                    break
+                time.sleep(0.2)
+            time.sleep(0.5)
+            if shutil.which("import"):
+                _run_cmd(["import", "-window", "root", str(case_dir / "open-uri.png")], timeout=10)
+            # Dismiss any GTK AppChooser popup before closing the Flatpak window.
+            _run_cmd([xdotool_bin, "key", "--clearmodifiers", "Escape"], timeout=5)
+            time.sleep(0.2)
+            _run_cmd([xdotool_bin, "windowclose", win_id], timeout=6)
+            try:
+                proc.wait(timeout=10)
+            except subprocess.TimeoutExpired:
+                pass
+            _stop_flatpak_process(proc, identifier)
+            proc = None
+
+        _stop_dbus_monitor(*monitor_state)
+        monitor_state = (None, None, None)
+
+        ou_lifecycle = lifecycle_file.read_text(encoding="utf-8", errors="replace") if lifecycle_file.is_file() else ""
+        ou_diag = diag_log_file.read_text(encoding="utf-8", errors="replace") if diag_log_file.is_file() else ""
+        ou_dbus = open_uri_dbus_log.read_text(encoding="utf-8", errors="replace") if open_uri_dbus_log.is_file() else ""
+        extra_files["open-uri-lifecycle.jsonl"] = ou_lifecycle
+        if ou_diag:
+            extra_files["open-uri-yard.log"] = ou_diag
+        checks_lines.append(
+            verify_flatpak_open_uri_evidence(
+                ou_lifecycle,
+                ou_diag,
+                ou_dbus,
+                data_dir_inode=data_dir_inode,
+            )
+        )
+
+        # Record hand-test gaps transparently (app/yard --no-default-features has no file-dialog or web-link UI).
+        checks_lines.append(
+            "Hand test (coverage.md): app/yard built with --no-default-features (command_palette + "
+            "settings_editor) exposes no UI action calling prompt_for_paths/prompt_for_new_path "
+            "(org.freedesktop.portal.FileChooser) or Extension::open_url (org.freedesktop.portal.OpenURI.OpenURI "
+            "for a web link); both stay hand tests / require an extension with those actions."
+        )
+
+        elapsed = time.monotonic() - case_started
+        portal_summary = {
+            "identifier": identifier,
+            "elapsed_seconds": round(elapsed, 2),
+            "permissions_minimal": True,
+            "exported_mime_type": FIXTURE_FILE_TYPE_MIME,
+            "gio_mime_resolved": gio_mime_resolved,
+            "file_association_method": assoc_method,
+            "file_association_document_portal": True,
+            "open_uri_open_directory_portal": True,
+            "hand_tests": [
+                "file_chooser (prompt_for_paths/prompt_for_new_path not wired in app/yard --no-default-features)",
+                "open_uri_web_link (Extension::open_url not wired in app/yard --no-default-features)",
+            ],
+        }
+        extra_files["portal-summary.json"] = json.dumps(portal_summary, indent=2) + "\n"
+        checks_lines.append(f"Completed flatpak-portals in {elapsed:.1f}s.")
+        status = "PASS"
+        detail = (
+            f"Verified Flatpak sandbox portals in {elapsed:.1f}s: minimal permissions, exported "
+            f"{FIXTURE_FILE_TYPE_MIME} desktop/MIME entry, .yardnote delivery via {assoc_method} "
+            "through org.freedesktop.portal.Documents (host path absent from YARD logs), and "
+            "in-app 'Show folder' reaching org.freedesktop.portal.OpenURI.OpenDirectory via xdotool; "
+            "in-app FileChooser and web-link OpenURI stay hand tests (not exposed in app/yard --no-default-features)."
+        )
+    except Exception as error:
+        elapsed = time.monotonic() - case_started
+        detail = f"{error} (after {elapsed:.1f}s)"
+        checks_lines.append(f"FAIL: {detail}")
+        status = "FAIL"
+    finally:
+        _stop_flatpak_process(proc, identifier)
+        _stop_dbus_monitor(*monitor_state)
+
+    write_case(
+        results,
+        "flatpak-portals",
+        status,
+        detail,
+        checks_lines,
+        stdout="",
+        stderr="",
+        lifecycle=extra_files.get("file-assoc-lifecycle.jsonl", ""),
         xtask_log="",
         extra_files=extra_files,
     )
@@ -3392,6 +4321,13 @@ def _verify_extracted_package_tree(
     fmt,
     product,
     license_rel,
+    license_sentinel=PACKAGE_LICENSE_SENTINEL,
+    forbid_gpl=True,
+    expected_comment=EXPECTED_ESCAPED_COMMENT,
+    expected_categories_value=EXPECTED_CATEGORIES_VALUE,
+    file_type_ext=PACKAGE_FILE_TYPE_EXT,
+    file_type_mime=PACKAGE_FILE_TYPE_MIME,
+    metainfo_expectations=None,
     validator_runner=run_validator,
 ):
     root = Path(extract_dir)
@@ -3409,11 +4345,11 @@ def _verify_extracted_package_tree(
     if not lic_path.is_file():
         raise AssertionError(f"Extracted {fmt} package missing licence file {license_rel}")
     lic_text = lic_path.read_text(encoding="utf-8", errors="replace")
-    if PACKAGE_LICENSE_SENTINEL not in lic_text:
+    if license_sentinel not in lic_text:
         raise AssertionError(
-            f"Extracted {fmt} {license_rel} missing test licence sentinel {PACKAGE_LICENSE_SENTINEL!r}"
+            f"Extracted {fmt} {license_rel} missing expected licence text {license_sentinel!r}"
         )
-    if "GNU GENERAL PUBLIC LICENSE" in lic_text:
+    if forbid_gpl and "GNU GENERAL PUBLIC LICENSE" in lic_text:
         raise AssertionError(
             f"Extracted {fmt} {license_rel} unexpectedly contains workspace GPL licence text"
         )
@@ -3429,9 +4365,9 @@ def _verify_extracted_package_tree(
         "Icon": identifier,
         "StartupNotify": "true",
         "StartupWMClass": identifier,
-        "MimeType": f"x-scheme-handler/{url_scheme};{PACKAGE_FILE_TYPE_MIME};",
-        "Comment": EXPECTED_ESCAPED_COMMENT,
-        "Categories": EXPECTED_CATEGORIES_VALUE,
+        "MimeType": f"x-scheme-handler/{url_scheme};{file_type_mime};",
+        "Comment": expected_comment,
+        "Categories": expected_categories_value,
     }
     if desktop_fields != expected_desktop:
         raise AssertionError(
@@ -3441,9 +4377,9 @@ def _verify_extracted_package_tree(
 
     mime_path = root / f"usr/share/mime/packages/{identifier}.xml"
     mime_text = mime_path.read_text(encoding="utf-8")
-    if PACKAGE_FILE_TYPE_MIME not in mime_text or f"*.{PACKAGE_FILE_TYPE_EXT}" not in mime_text:
+    if file_type_mime not in mime_text or f"*.{file_type_ext}" not in mime_text:
         raise AssertionError(
-            f"Extracted {fmt} MIME XML missing {PACKAGE_FILE_TYPE_MIME} / *.{PACKAGE_FILE_TYPE_EXT}"
+            f"Extracted {fmt} MIME XML missing {file_type_mime} / *.{file_type_ext}"
         )
 
     metainfo_path = root / f"usr/share/metainfo/{identifier}.metainfo.xml"
@@ -3453,12 +4389,14 @@ def _verify_extracted_package_tree(
         expected_id=identifier,
         expected_name=name,
         expected_version=version,
+        **(metainfo_expectations or {}),
     )
 
+    gpl_note = " (no GPL substitution)" if forbid_gpl else ""
     return [
         verify_desktop_file_validate(desktop_path, runner=validator_runner),
         verify_appstreamcli_validate(metainfo_path, runner=validator_runner),
-        f"Verified extracted {fmt} ELF binary, MIME XML, and {license_rel} sentinel (no GPL substitution).",
+        f"Verified extracted {fmt} ELF binary, MIME XML ({file_type_mime}), and {license_rel}{gpl_note}.",
     ]
 
 
@@ -3469,6 +4407,15 @@ def verify_deb_package(
     arch,
     icon_width,
     extract_dir,
+    expected_maintainer=PACKAGE_MAINTAINER,
+    expected_description=PACKAGE_DESCRIPTION,
+    license_sentinel=PACKAGE_LICENSE_SENTINEL,
+    forbid_gpl=True,
+    expected_comment=EXPECTED_ESCAPED_COMMENT,
+    expected_categories_value=EXPECTED_CATEGORIES_VALUE,
+    file_type_ext=PACKAGE_FILE_TYPE_EXT,
+    file_type_mime=PACKAGE_FILE_TYPE_MIME,
+    metainfo_expectations=None,
     runner=_run_cmd,
     validator_runner=run_validator,
     which=shutil.which,
@@ -3494,13 +4441,13 @@ def verify_deb_package(
         ("Package", file_name),
         ("Version", version),
         ("Architecture", expected_arch),
-        ("Maintainer", PACKAGE_MAINTAINER),
+        ("Maintainer", expected_maintainer),
     ):
         if fields.get(key) != want:
             raise AssertionError(
                 f"dpkg-deb -I {key!r} mismatch: actual={fields.get(key)!r}, expected={want!r}"
             )
-    if PACKAGE_DESCRIPTION not in fields.get("Description", ""):
+    if expected_description not in fields.get("Description", ""):
         raise AssertionError(
             f"dpkg-deb -I Description missing expected text: {fields.get('Description')!r}"
         )
@@ -3538,6 +4485,13 @@ def verify_deb_package(
         fmt="deb",
         product=product,
         license_rel=f"usr/share/doc/{file_name}/copyright",
+        license_sentinel=license_sentinel,
+        forbid_gpl=forbid_gpl,
+        expected_comment=expected_comment,
+        expected_categories_value=expected_categories_value,
+        file_type_ext=file_type_ext,
+        file_type_mime=file_type_mime,
+        metainfo_expectations=metainfo_expectations,
         validator_runner=validator_runner,
     )
     binary_inspection = inspect_binary_needed_libraries(
@@ -3575,31 +4529,82 @@ def verify_deb_package(
     return evidence, dep_analysis, artifacts
 
 
-def extract_rpm_archive(rpm_path, extract_dir, *, which=shutil.which):
-    rpm2cpio = which("rpm2cpio")
-    cpio = which("cpio")
-    if not rpm2cpio or not cpio:
-        raise AssertionError("Required tools `rpm2cpio` and `cpio` must be installed on PATH")
-    extract_path = Path(extract_dir)
+def extract_rpm_archive(rpm_path, extract_dir, *, runner=_run_cmd, which=shutil.which):
+    extract_path = Path(extract_dir).resolve()
     extract_path.mkdir(parents=True, exist_ok=True)
-    p1 = subprocess.Popen([rpm2cpio, str(rpm_path)], stdout=subprocess.PIPE, stderr=subprocess.PIPE)
-    p2 = subprocess.Popen(
-        [cpio, "-idmu", "--quiet"],
-        cwd=extract_path,
-        stdin=p1.stdout,
-        stdout=subprocess.PIPE,
-        stderr=subprocess.PIPE,
-    )
-    assert p1.stdout is not None
-    p1.stdout.close()
-    _out2, err2 = p2.communicate(timeout=120)
-    err1 = p1.stderr.read() if p1.stderr is not None else b""
-    rc1 = p1.wait(timeout=30)
-    if rc1 != 0 or p2.returncode != 0:
-        raise AssertionError(
-            f"rpm2cpio|cpio failed (rpm2cpio={rc1}, cpio={p2.returncode}): "
-            f"{err1.decode('utf-8', 'replace')} {err2.decode('utf-8', 'replace')}"
+    rpm_file = Path(rpm_path).resolve()
+    errors = []
+
+    # 1. Preferred: bsdtar (libarchive) reads RPM headers and zstd/gzip/xz payloads natively
+    # without an rpm2cpio|cpio pipe (avoiding Ubuntu 24.04 rpm2cpio EPIPE/payload exit 1).
+    bsdtar = which("bsdtar")
+    if bsdtar:
+        code, _out, err = runner([bsdtar, "-xf", str(rpm_file), "-C", str(extract_path)], timeout=120)
+        if code == 0 and any(extract_path.iterdir()):
+            return "bsdtar"
+        errors.append(f"bsdtar exited {code}: {err.strip()}")
+        shutil.rmtree(extract_path, ignore_errors=True)
+        extract_path.mkdir(parents=True, exist_ok=True)
+
+    # 2. Fallback: rpm2archive -n writing to a temporary tar file (no pipe EPIPE), then tar -xf.
+    rpm2archive = which("rpm2archive")
+    tar_bin = which("tar")
+    if rpm2archive and tar_bin:
+        with tempfile.TemporaryDirectory(prefix="yard-rpm2archive-") as tmp_dir:
+            tar_file = Path(tmp_dir) / "payload.tar"
+            with tar_file.open("wb") as handle:
+                proc = subprocess.run(
+                    [rpm2archive, "-n", str(rpm_file)],
+                    stdout=handle,
+                    stderr=subprocess.PIPE,
+                    timeout=120,
+                )
+            if proc.returncode == 0 and tar_file.stat().st_size > 0:
+                t_code, _t_out, t_err = runner(
+                    [tar_bin, "-xf", str(tar_file), "-C", str(extract_path)], timeout=120,
+                )
+                if t_code == 0 and any(extract_path.iterdir()):
+                    return "rpm2archive+tar"
+                errors.append(f"tar -xf after rpm2archive exited {t_code}: {t_err.strip()}")
+            else:
+                errors.append(
+                    f"rpm2archive -n exited {proc.returncode}: "
+                    f"{proc.stderr.decode('utf-8', 'replace').strip()}"
+                )
+        shutil.rmtree(extract_path, ignore_errors=True)
+        extract_path.mkdir(parents=True, exist_ok=True)
+
+    # 3. Fallback: extract inside fedora:latest container via rpm2cpio to file + cpio.
+    docker_bin = which("docker")
+    if docker_bin:
+        uid = os.getuid() if hasattr(os, "getuid") else 0
+        gid = os.getgid() if hasattr(os, "getgid") else 0
+        if os.name != "nt":
+            os.chmod(extract_path, 0o777)
+        script = (
+            "set -eu; "
+            f'trap \'chown -R "{uid}:{gid}" /out 2>/dev/null || true\' EXIT; '
+            "rpm2cpio /pkg.rpm > /tmp/pkg.cpio; "
+            "(cd /out && cpio -idmu --quiet < /tmp/pkg.cpio)"
         )
+        d_code, _d_out, d_err = runner(
+            [
+                docker_bin, "run", "--rm",
+                "-v", f"{rpm_file}:/pkg.rpm:ro",
+                "-v", f"{extract_path}:/out:rw",
+                FEDORA_CONTAINER_IMAGE, "sh", "-c", script,
+            ],
+            timeout=180,
+        )
+        if d_code == 0 and any(extract_path.iterdir()):
+            return f"docker:{FEDORA_CONTAINER_IMAGE}"
+        errors.append(f"docker {FEDORA_CONTAINER_IMAGE} extract exited {d_code}: {d_err.strip()}")
+
+    if not errors:
+        raise AssertionError(
+            "No RPM extraction tool found on PATH (`bsdtar`, `rpm2archive`+`tar`, or `docker`)"
+        )
+    raise AssertionError(f"Failed to extract RPM {rpm_file.name}: {'; '.join(errors)}")
 
 
 def verify_rpm_package(
@@ -3609,6 +4614,15 @@ def verify_rpm_package(
     arch,
     icon_width,
     extract_dir,
+    expected_license=PACKAGE_LICENSE,
+    expected_description=PACKAGE_DESCRIPTION,
+    license_sentinel=PACKAGE_LICENSE_SENTINEL,
+    forbid_gpl=True,
+    expected_comment=EXPECTED_ESCAPED_COMMENT,
+    expected_categories_value=EXPECTED_CATEGORIES_VALUE,
+    file_type_ext=PACKAGE_FILE_TYPE_EXT,
+    file_type_mime=PACKAGE_FILE_TYPE_MIME,
+    metainfo_expectations=None,
     runner=_run_cmd,
     extractor=extract_rpm_archive,
     validator_runner=run_validator,
@@ -3638,13 +4652,13 @@ def verify_rpm_package(
         ("Name", file_name),
         ("Version", version),
         ("Architecture", expected_arch),
-        ("License", PACKAGE_LICENSE),
+        ("License", expected_license),
     ):
         if fields.get(key) != want:
             raise AssertionError(
                 f"rpm -qip {key!r} mismatch: actual={fields.get(key)!r}, expected={want!r}"
             )
-    if PACKAGE_DESCRIPTION not in fields.get("Summary", "") and PACKAGE_DESCRIPTION not in fields.get("Description", ""):
+    if expected_description not in fields.get("Summary", "") and expected_description not in fields.get("Description", ""):
         raise AssertionError(
             f"rpm -qip Summary/Description missing expected text: "
             f"Summary={fields.get('Summary')!r}, Description={fields.get('Description')!r}"
@@ -3668,12 +4682,19 @@ def verify_rpm_package(
     if missing_paths:
         raise AssertionError(f"rpm -qlp missing expected paths {missing_paths!r}; saw {sorted(listed)!r}")
 
-    extractor(rpm_path, extract_dir)
+    extractor_used = extractor(rpm_path, extract_dir) or "custom"
     tree_evidence = _verify_extracted_package_tree(
         extract_dir,
         fmt="rpm",
         product=product,
         license_rel=f"usr/share/licenses/{file_name}/LICENSE",
+        license_sentinel=license_sentinel,
+        forbid_gpl=forbid_gpl,
+        expected_comment=expected_comment,
+        expected_categories_value=expected_categories_value,
+        file_type_ext=file_type_ext,
+        file_type_mime=file_type_mime,
+        metainfo_expectations=metainfo_expectations,
         validator_runner=validator_runner,
     )
     binary_inspection = inspect_binary_needed_libraries(
@@ -3689,8 +4710,9 @@ def verify_rpm_package(
 
     evidence = [
         f"rpm -qip verified Name={file_name}, Version={version}, Architecture={expected_arch}, "
-        f"License={PACKAGE_LICENSE!r}, and Summary/Description.",
+        f"License={expected_license!r}, and Summary/Description.",
         f"rpm -qlp verified {len(expected_paths)} required files under /usr/bin and /usr/share (no install.sh).",
+        f"Extracted RPM payload with {extractor_used}.",
         f"Inspected usr/bin/{file_name} with {binary_inspection['tool']}: "
         f"{len(binary_inspection['needed'])} linked libraries ({', '.join(binary_inspection['needed'])}).",
         f"Recorded real .rpm Requires ({len(dep_analysis['entries'])} entries): {', '.join(dep_analysis['entries'])}",
@@ -3712,7 +4734,24 @@ def verify_rpm_package(
 
 
 def build_container_lifecycle_script(fmt):
+    pre_install = ""
     if fmt == "deb":
+        pre_install = (
+            'echo "=== phase: disable-dpkg-doc-excludes ==="\n'
+            ': > /out/dpkg-doc-excludes.txt\n'
+            ': > /out/dpkg-doc-excludes-removed.txt\n'
+            'if [ -d /etc/dpkg/dpkg.cfg.d ]; then\n'
+            '    grep -rn \'path-exclude.*/usr/share/doc\' /etc/dpkg/dpkg.cfg.d >> /out/dpkg-doc-excludes.txt 2>/dev/null || true\n'
+            '    for cfg in /etc/dpkg/dpkg.cfg.d/*; do\n'
+            '        [ -f "$cfg" ] || continue\n'
+            '        if grep -Eq \'^[[:space:]]*path-exclude[[:space:]]*=.*(/usr/share/doc)\' "$cfg"; then\n'
+            '            grep -Ev \'^[[:space:]]*path-(exclude|include)[[:space:]]*=.*(/usr/share/doc)\' "$cfg" > "${cfg}.tmp"\n'
+            '            mv "${cfg}.tmp" "$cfg"\n'
+            '            printf \'%s\\n\' "$cfg" >> /out/dpkg-doc-excludes-removed.txt\n'
+            '        fi\n'
+            '    done\n'
+            'fi\n'
+        )
         install_v1 = 'apt-get update -q && (cd /tmp/pkgs && apt-get install -y -q "./${PKG_V1}")'
         query_v1 = (
             'v1_ver=$(dpkg-query -W -f=\'${Version}\\n\' "${APP_NAME}")\n'
@@ -3775,7 +4814,7 @@ cp "/pkgs/${{PKG_V1}}" "/pkgs/${{PKG_V2}}" /tmp/pkgs/
 chmod 0755 /tmp/pkgs
 chmod 0644 /tmp/pkgs/*
 
-echo "=== phase: install-v1 ==="
+{pre_install}echo "=== phase: install-v1 ==="
 {install_v1}
 {query_v1}
 
@@ -3798,7 +4837,9 @@ if [ "${{HAS_ICON_1024}}" = "1" ]; then
 fi
 [ -x "/usr/bin/${{APP_NAME}}" ]
 grep -Fq "${{LICENSE_SENTINEL}}" "{license_path}"
-! grep -Fq "GNU GENERAL PUBLIC LICENSE" "{license_path}"
+if [ "${{FORBID_GPL:-1}}" = "1" ]; then
+    ! grep -Fq "GNU GENERAL PUBLIC LICENSE" "{license_path}"
+fi
 grep -Fq "version=\\"${{VERSION_V1}}\\"" "/usr/share/metainfo/${{APP_ID}}.metainfo.xml"
 
 ldd "/usr/bin/${{APP_NAME}}" > /out/v1-ldd.txt 2>&1
@@ -4011,11 +5052,25 @@ def verify_container_lifecycle_outputs(out_dir, *, fmt, product, v1_version, v2_
         f"Container ({image}): upgraded to v2={v2_version}, verified metainfo and v2 xvfb-run run-start={v2_version}.",
         f"Container ({image}): removed package (status={post_remove_status!r}) and verified all /usr/bin and /usr/share files are gone.",
     ]
+    dpkg_excludes_raw = _read_optional_text(out_path / "dpkg-doc-excludes.txt")
+    dpkg_excludes_removed = [
+        line.strip()
+        for line in _read_optional_text(out_path / "dpkg-doc-excludes-removed.txt").splitlines()
+        if line.strip()
+    ]
+    if fmt == "deb" and dpkg_excludes_removed:
+        evidence.insert(
+            0,
+            f"Container ({image}): removed slim-image /usr/share/doc path-exclude from "
+            f"{', '.join(dpkg_excludes_removed)} before install so all third-party notices in "
+            f"/usr/share/doc/{product_file_name(product['name'])}/ are installed and verified.",
+        )
     summary = {
         "image": image,
         "v1_installed_version": v1_ver,
         "v2_installed_version": v2_ver,
         "post_remove_status": post_remove_status,
+        "dpkg_doc_excludes_removed": dpkg_excludes_removed,
         "v1_declared_deps": {k: v for k, v in probe_v1_declared.items() if k != "lifecycle_text"},
         "v1_with_vulkan": (
             {k: v for k, v in probe_v1_vulkan.items() if k != "lifecycle_text"}
@@ -4031,6 +5086,8 @@ def verify_container_lifecycle_outputs(out_dir, *, fmt, product, v1_version, v2_
         "v2-lifecycle.jsonl": probe_v2["lifecycle_text"],
         "container-summary.json": json.dumps(summary, indent=2) + "\n",
     }
+    if dpkg_excludes_raw:
+        artifacts["dpkg-doc-excludes.txt"] = dpkg_excludes_raw + "\n"
     return evidence, summary, artifacts
 
 
@@ -4044,6 +5101,8 @@ def run_package_container_test(
     v2_version,
     has_icon_1024,
     work_dir,
+    license_sentinel=PACKAGE_LICENSE_SENTINEL,
+    forbid_gpl=True,
     runner=_run_cmd,
     which=shutil.which,
 ):
@@ -4084,7 +5143,8 @@ def run_package_container_test(
         "-e", f"VERSION_V1={v1_version}",
         "-e", f"VERSION_V2={v2_version}",
         "-e", f"HAS_ICON_1024={'1' if has_icon_1024 else '0'}",
-        "-e", f"LICENSE_SENTINEL={PACKAGE_LICENSE_SENTINEL}",
+        "-e", f"LICENSE_SENTINEL={license_sentinel}",
+        "-e", f"FORBID_GPL={'1' if forbid_gpl else '0'}",
     ]
     if fmt == "deb":
         cmd.extend(["-e", "DEBIAN_FRONTEND=noninteractive"])
@@ -4120,80 +5180,56 @@ def run_linux_package_case(source, results, arch, target_dir, *, fmt):
     detail = ""
     case_started = time.monotonic()
     try:
-        base_product = read_product_toml(Path(source) / "app/yard/product.toml")
-        identifier = base_product["identifier"]
-        v1_version = base_product["version"]
+        fixture = fixture_paths(source)
+        v1_product = fixture["product"]
+        v1_version = v1_product["version"]
         v2_version = PACKAGE_UPGRADE_VERSION
         if v2_version == v1_version:
             v2_version = f"{v1_version}.1"
-        v1_product = dict(base_product, version=v1_version)
-        v2_product = dict(base_product, version=v2_version)
+        icon_width = png_width(fixture["icon_abs"])
 
         with tempfile.TemporaryDirectory(prefix=f"yard-linux-pkg-{fmt}-") as tmp:
             tmp_path = Path(tmp).resolve()
-            extra_toml = _package_extra_toml()
-            extra_cfg_files = {PACKAGE_LICENSE_REL: PACKAGE_LICENSE_TEXT}
-            cfg_v1, _txt1, icon_v1, _meta1 = prepare_config(
-                source,
-                tmp_path / "cfg-v1",
-                extra_toml,
-                metainfo_rel=PLANTED_META_REL,
-                metainfo_xml=render_metainfo_template(identifier),
-                version_override=v1_version,
-                extra_files=extra_cfg_files,
-            )
-            cfg_v2, _txt2, icon_v2, _meta2 = prepare_config(
-                source,
-                tmp_path / "cfg-v2",
-                extra_toml,
-                metainfo_rel=PLANTED_META_REL,
-                metainfo_xml=render_metainfo_template(identifier),
-                version_override=v2_version,
-                extra_files=extra_cfg_files,
-            )
-            icon_width = png_width(icon_v1)
-
+            # v1 comes directly from examples/linux_packaging_fixture/product.toml.
             out_v1 = tmp_path / "out-v1"
-            run_v1 = run_xtask_bundle_package(source, fmt, out_v1, target_dir, config=cfg_v1)
-            stdout_parts.append(f"=== {fmt}-v1 ({v1_version}) ===\n{run_v1['stdout']}")
-            stderr_parts.append(f"=== {fmt}-v1 ({v1_version}) ===\n{run_v1['stderr']}")
+            run_v1 = run_xtask_bundle_package(
+                source, fmt, out_v1, target_dir, config=fixture["config_rel"]
+            )
+            stdout_parts.append(f"=== {fmt}-v1-fixture ({v1_version}) ===\n{run_v1['stdout']}")
+            stderr_parts.append(f"=== {fmt}-v1-fixture ({v1_version}) ===\n{run_v1['stderr']}")
             if run_v1["lifecycle"]:
                 lifecycle_parts.append(run_v1["lifecycle"].rstrip("\n"))
             if run_v1["xtask_log"]:
                 xtask_log_parts.append(run_v1["xtask_log"].rstrip("\n"))
 
-            disallowed_v1 = (
-                str(tmp_path), out_v1.name, icon_v1.name,
-                PLANTED_META_DIR, PLANTED_META_FILE,
-                PACKAGE_LICENSE_DIR, PACKAGE_LICENSE_FILE,
-            )
+            disallowed_v1 = (str(tmp_path), out_v1.name, "icon.png", "metainfo.xml", "LICENSE")
             ev1, pkg_v1, _sha1 = verify_package_bundle_run(
                 run_v1,
                 fmt=fmt,
                 arch=arch,
                 product=v1_product,
-                config=cfg_v1,
+                config=fixture["config_abs"],
                 out_dir=out_v1,
-                allowed_config_paths=(str(cfg_v1), str(cfg_v1.resolve())),
+                allowed_config_paths=(fixture["config_rel"], str(fixture["config_abs"])),
                 disallowed_markers=disallowed_v1,
-                planted_content_markers=_package_planted_content(),
+                planted_content_markers=fixture_planted_content(),
             )
-            checks_lines.extend(f"[v1] {line}" for line in ev1)
+            checks_lines.extend(f"[v1-fixture] {line}" for line in ev1)
 
+            # v2 is a temporary higher-version copy of the fixture for upgrade verification.
+            cfg_v2, v2_product, icon_v2, meta_v2, lic_v2 = prepare_fixture_copy(
+                source, tmp_path / "cfg-v2", version_override=v2_version,
+            )
             out_v2 = tmp_path / "out-v2"
             run_v2 = run_xtask_bundle_package(source, fmt, out_v2, target_dir, config=cfg_v2)
-            stdout_parts.append(f"=== {fmt}-v2 ({v2_version}) ===\n{run_v2['stdout']}")
-            stderr_parts.append(f"=== {fmt}-v2 ({v2_version}) ===\n{run_v2['stderr']}")
+            stdout_parts.append(f"=== {fmt}-v2-upgrade ({v2_version}) ===\n{run_v2['stdout']}")
+            stderr_parts.append(f"=== {fmt}-v2-upgrade ({v2_version}) ===\n{run_v2['stderr']}")
             if run_v2["lifecycle"]:
                 lifecycle_parts.append(run_v2["lifecycle"].rstrip("\n"))
             if run_v2["xtask_log"]:
                 xtask_log_parts.append(run_v2["xtask_log"].rstrip("\n"))
 
-            disallowed_v2 = (
-                str(tmp_path), out_v2.name, icon_v2.name,
-                PLANTED_META_DIR, PLANTED_META_FILE,
-                PACKAGE_LICENSE_DIR, PACKAGE_LICENSE_FILE,
-            )
+            disallowed_v2 = (str(tmp_path), out_v2.name, icon_v2.name, meta_v2.name, lic_v2.name)
             ev2, pkg_v2, _sha2 = verify_package_bundle_run(
                 run_v2,
                 fmt=fmt,
@@ -4203,18 +5239,32 @@ def run_linux_package_case(source, results, arch, target_dir, *, fmt):
                 out_dir=out_v2,
                 allowed_config_paths=(str(cfg_v2), str(cfg_v2.resolve())),
                 disallowed_markers=disallowed_v2,
-                planted_content_markers=_package_planted_content(),
+                planted_content_markers=fixture_planted_content(),
             )
-            checks_lines.extend(f"[v2] {line}" for line in ev2)
+            checks_lines.extend(f"[v2-upgrade] {line}" for line in ev2)
 
             extract_dir = tmp_path / "extracted-v1"
+            common_inspect = dict(
+                product=v1_product,
+                arch=arch,
+                icon_width=icon_width,
+                extract_dir=extract_dir,
+                expected_description=FIXTURE_DESCRIPTION,
+                license_sentinel=FIXTURE_LICENSE_SENTINEL,
+                forbid_gpl=False,
+                expected_comment=FIXTURE_COMMENT,
+                expected_categories_value=FIXTURE_CATEGORIES_VALUE,
+                file_type_ext=FIXTURE_FILE_TYPE_EXT,
+                file_type_mime=FIXTURE_FILE_TYPE_MIME,
+                metainfo_expectations=FIXTURE_METAINFO_EXPECTATIONS,
+            )
             if fmt == "deb":
                 inspect_ev, dep_analysis, inspect_artifacts = verify_deb_package(
-                    pkg_v1, product=v1_product, arch=arch, icon_width=icon_width, extract_dir=extract_dir,
+                    pkg_v1, expected_maintainer=FIXTURE_MAINTAINER, **common_inspect,
                 )
             else:
                 inspect_ev, dep_analysis, inspect_artifacts = verify_rpm_package(
-                    pkg_v1, product=v1_product, arch=arch, icon_width=icon_width, extract_dir=extract_dir,
+                    pkg_v1, expected_license=FIXTURE_LICENSE, **common_inspect,
                 )
             checks_lines.extend(f"[inspect] {line}" for line in inspect_ev)
             extra_files.update(inspect_artifacts)
@@ -4228,6 +5278,8 @@ def run_linux_package_case(source, results, arch, target_dir, *, fmt):
                 v2_version=v2_version,
                 has_icon_1024=(icon_width >= 1024),
                 work_dir=tmp_path / "container",
+                license_sentinel=FIXTURE_LICENSE_SENTINEL,
+                forbid_gpl=False,
             )
             checks_lines.extend(f"[container] {line}" for line in container_ev)
             extra_files.update(container_artifacts)
@@ -4235,7 +5287,7 @@ def run_linux_package_case(source, results, arch, target_dir, *, fmt):
         total_elapsed = time.monotonic() - case_started
         finding_suffix = f" {dep_analysis['yard_finding']}" if dep_analysis["yard_finding"] else ""
         detail = (
-            f"Built .{fmt} v1 ({v1_version}, {run_v1['elapsed']:.1f}s) and v2 ({v2_version}, "
+            f"Built fixture .{fmt} v1 ({v1_version}, {run_v1['elapsed']:.1f}s) and upgrade v2 ({v2_version}, "
             f"{run_v2['elapsed']:.1f}s), inspected metadata/files/binary-linked deps, and verified "
             f"install/run/upgrade/remove in {container_summary['image']} ({container_elapsed:.1f}s, "
             f"total {total_elapsed:.1f}s): {container_summary['run_note']}{finding_suffix}"
@@ -4284,10 +5336,22 @@ def main(source, results):
     work_dir = flatpak_work_base(results) / "yard-flatpak-work"
     shutil.rmtree(work_dir, ignore_errors=True)
     work_dir.mkdir(parents=True, exist_ok=True)
+    flatpak_identifier = "vn.risotech.yard"
     try:
         generated = run_flatpak_manifest_case(source, results, target_dir, work_dir)
-        run_flatpak_build_run_case(source, results, target_dir, work_dir, generated=generated)
+        if generated and generated.get("product"):
+            flatpak_identifier = generated["product"]["identifier"]
+        build_info = run_flatpak_build_run_case(
+            source, results, target_dir, work_dir, generated=generated, cleanup_after=False,
+        )
+        if build_info and build_info.get("identifier"):
+            flatpak_identifier = build_info["identifier"]
+        run_flatpak_portals_case(source, results, work_dir, build_info=build_info)
     finally:
+        try:
+            cleanup_flatpak_app(flatpak_identifier)
+        except Exception as cleanup_error:
+            print(f"linux-flatpak cleanup warning: {cleanup_error}", file=sys.stderr, flush=True)
         shutil.rmtree(work_dir, ignore_errors=True)
 
     run_linux_package_case(source, results, arch, target_dir, fmt="deb")

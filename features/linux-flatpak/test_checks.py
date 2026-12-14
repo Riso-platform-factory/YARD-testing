@@ -15,7 +15,7 @@ from unittest.mock import patch
 
 FEATURE_DIR = Path(__file__).resolve().parent
 REPO = FEATURE_DIR.parents[1]
-EXPECTED_COMMIT = "8da568e28b63f468e61acf3e82ec14428489ff8f"
+EXPECTED_COMMIT = "d2f07a2e812dc19f94b36cb5585b2d3631257392"
 
 
 def load_module(name, path):
@@ -1860,8 +1860,8 @@ class LinuxFlatpakTests(unittest.TestCase):
                 which=lambda name: f"/usr/bin/{name}",
             )
 
-        # Reject GPL text in extracted RPM LICENSE.
-        with self.assertRaisesRegex(AssertionError, "sentinel|GPL"):
+        # Reject missing licence text in extracted RPM LICENSE.
+        with self.assertRaisesRegex(AssertionError, "licence|GPL"):
             checks.verify_rpm_package(
                 rpm_path,
                 product=product, arch="x86_64", icon_width=1024, extract_dir=self.root / "rpm-ext-gpl",
@@ -1946,6 +1946,7 @@ class LinuxFlatpakTests(unittest.TestCase):
             "linux-metadata-absent": ("PASS", "ok"),
             "flatpak-manifest": ("PASS", "ok"),
             "flatpak-build-run": ("PASS", "Built vn.risotech.yard offline (42.5s)"),
+            "flatpak-portals": ("PASS", "Verified Flatpak portals in 18.2s"),
             "linux-package-deb": ("PASS", "ok"),
             "linux-package-rpm": ("PASS", "ok"),
         }
@@ -1972,9 +1973,11 @@ class LinuxFlatpakTests(unittest.TestCase):
         self.assertIn("vendor.tar", linux_rows[3]["detail"])
         self.assertIn("flatpak-builder-lint manifest", linux_rows[3]["detail"])
         self.assertIn("42.5s", linux_rows[4]["detail"])
-        self.assertIn("dpkg-deb", linux_rows[5]["detail"])
-        self.assertIn("YARD finding: .deb Depends omits libvulkan", linux_rows[5]["detail"])
-        self.assertIn("rpm -qip/-qlp/-qRp", linux_rows[6]["detail"])
+        self.assertIn("org.freedesktop.portal.OpenURI.OpenDirectory", linux_rows[5]["detail"])
+        self.assertIn("18.2s", linux_rows[5]["detail"])
+        self.assertIn("dpkg-deb", linux_rows[6]["detail"])
+        self.assertIn("YARD finding: .deb Depends omits libvulkan", linux_rows[6]["detail"])
+        self.assertIn("rpm -qip/-qlp/-qRp", linux_rows[7]["detail"])
         self.assertEqual(report_mod.rows(report, feature, "windows"), [])
 
     def test_feature_registration_workflow_provisioning_and_linux_only_results_render(self):
@@ -1994,7 +1997,10 @@ class LinuxFlatpakTests(unittest.TestCase):
         workflow = (REPO / ".github/workflows/runner-tests.yml").read_text(encoding="utf-8")
         self.assertIn(",linux-flatpak", workflow)
         self.assertIn('if [[ ",$YARD_FEATURES," == *,linux-flatpak,* ]]; then', workflow)
-        self.assertIn("desktop-file-utils appstream flatpak flatpak-builder rpm cpio", workflow)
+        self.assertIn(
+            "desktop-file-utils appstream flatpak flatpak-builder elfutils rpm cpio libarchive-tools",
+            workflow,
+        )
         self.assertNotIn("flatpak-cargo-generator", workflow)
         self.assertIn("cargo-deb --version 3.8.0", workflow)
         self.assertIn("cargo-generate-rpm --version 0.21.1", workflow)
@@ -2045,6 +2051,317 @@ class LinuxFlatpakTests(unittest.TestCase):
         self.assertEqual(rendered["os"], "windows")
         self.assertEqual(rendered["results"], [])
         self.assertEqual(rendered["blocked_count"], 0)
+
+    def make_fake_fixture_source(self):
+        source = self.make_fake_source()
+        (source / "LICENSE").write_text(
+            "GNU GENERAL PUBLIC LICENSE\nVersion 3, 29 June 2007\n",
+            encoding="utf-8",
+        )
+        fix_dir = source / checks.FIXTURE_REL_DIR
+        fix_dir.mkdir(parents=True, exist_ok=True)
+        (fix_dir / "product.toml").write_text(
+            'name = "yard"\n'
+            'version = "0.1.0"\n'
+            'identifier = "vn.risotech.yard"\n'
+            'url_scheme = "yard"\n'
+            'icon = "../../app/yard/icon.png"\n\n'
+            "[[file_types]]\n"
+            'name = "YARD Fixture Note"\n'
+            'extensions = ["yardnote"]\n'
+            'mime_type = "application/x-yard-fixture-note"\n\n'
+            "[release.linux]\n"
+            f'comment = "{checks.FIXTURE_COMMENT}"\n'
+            'categories = ["Utility", "Development"]\n'
+            'metainfo = "metainfo.xml"\n'
+            f'license = "{checks.FIXTURE_LICENSE}"\n'
+            'license_file = "../../LICENSE"\n'
+            f'description = "{checks.FIXTURE_DESCRIPTION}"\n'
+            f'maintainer = "{checks.FIXTURE_MAINTAINER}"\n',
+            encoding="utf-8",
+        )
+        (fix_dir / "metainfo.xml").write_text(
+            '<?xml version="1.0" encoding="UTF-8"?>\n'
+            '<component type="desktop-application">\n'
+            "  <id>vn.risotech.yard</id>\n"
+            "  <metadata_license>CC0-1.0</metadata_license>\n"
+            "  <project_license>GPL-3.0-or-later</project_license>\n"
+            f"  <summary>{checks.FIXTURE_META_SUMMARY}</summary>\n"
+            "  <description>\n"
+            "    <p>YARD is a platform for building desktop applications with Rust and GPUI.\n"
+            "    It provides engines that applications use to build their own features.</p>\n"
+            "  </description>\n"
+            '  <content_rating type="oars-1.1"/>\n'
+            f'  <url type="homepage">{checks.FIXTURE_META_URL}</url>\n'
+            "  <releases>\n"
+            f'    <release version="0.1.0" date="{checks.FIXTURE_RELEASE_DATE}"/>\n'
+            "  </releases>\n"
+            "</component>\n",
+            encoding="utf-8",
+        )
+        return source
+
+    def test_prepare_fixture_copy_and_fixture_metainfo_verification(self):
+        source = self.make_fake_fixture_source()
+        info = checks.fixture_paths(source)
+        self.assertEqual(info["product"]["version"], "0.1.0")
+        self.assertTrue(info["icon_abs"].is_file())
+        self.assertTrue(info["metainfo_abs"].is_file())
+        self.assertTrue(info["license_abs"].is_file())
+
+        cfg_v2, prod_v2, icon_v2, meta_v2, lic_v2 = checks.prepare_fixture_copy(
+            source, self.root / "fix-v2", version_override="0.1.1", include_network=True,
+        )
+        self.assertEqual(prod_v2["version"], "0.1.1")
+        self.assertTrue(prod_v2["release"]["linux"]["network"])
+        self.assertTrue(cfg_v2.is_file())
+        self.assertTrue(icon_v2.is_file())
+        self.assertTrue(meta_v2.is_file())
+        self.assertTrue(lic_v2.is_file())
+
+        rendered_fixture_meta = (
+            '<?xml version="1.0" encoding="UTF-8"?>\n'
+            '<component type="desktop-application">\n'
+            "  <id>vn.risotech.yard</id>\n"
+            "  <metadata_license>CC0-1.0</metadata_license>\n"
+            "  <project_license>GPL-3.0-or-later</project_license>\n"
+            "  <name>yard</name>\n"
+            f"  <summary>{checks.FIXTURE_META_SUMMARY}</summary>\n"
+            "  <description>\n"
+            "    <p>YARD is a platform for building desktop applications with Rust and GPUI.\n"
+            "    It provides engines that applications use to build their own features.</p>\n"
+            "  </description>\n"
+            '  <launchable type="desktop-id">vn.risotech.yard.desktop</launchable>\n'
+            '  <content_rating type="oars-1.1"/>\n'
+            f'  <url type="homepage">{checks.FIXTURE_META_URL}</url>\n'
+            "  <releases>\n"
+            f'    <release version="0.1.0" date="{checks.FIXTURE_RELEASE_DATE}"/>\n'
+            "  </releases>\n"
+            "</component>\n"
+        )
+        checks.verify_metainfo_xml(
+            rendered_fixture_meta,
+            expected_id="vn.risotech.yard",
+            expected_name="yard",
+            expected_version="0.1.0",
+            **checks.FIXTURE_METAINFO_EXPECTATIONS,
+        )
+
+    def test_extract_rpm_archive_bsdtar_and_docker_fallbacks(self):
+        rpm_path = self.root / "sample.rpm"
+        rpm_path.write_bytes(b"rpm")
+
+        # 1. Primary bsdtar path succeeds.
+        ext1 = self.root / "rpm-ext-bsdtar"
+        def bsdtar_ok(cmd, **_kw):
+            self.assertEqual(cmd[0], "/usr/bin/bsdtar")
+            (Path(cmd[-1]) / "usr/bin").mkdir(parents=True, exist_ok=True)
+            (Path(cmd[-1]) / "usr/bin/yard").write_bytes(b"\x7fELF")
+            return 0, "", ""
+
+        used = checks.extract_rpm_archive(
+            rpm_path,
+            ext1,
+            runner=bsdtar_ok,
+            which=lambda name: "/usr/bin/bsdtar" if name == "bsdtar" else None,
+        )
+        self.assertEqual(used, "bsdtar")
+        self.assertTrue((ext1 / "usr/bin/yard").is_file())
+
+        # 2. Falls back to docker fedora:latest if bsdtar fails and rpm2archive is absent.
+        ext2 = self.root / "rpm-ext-docker"
+        calls = []
+        def fallback_runner(cmd, **_kw):
+            calls.append(cmd[0])
+            if cmd[0].endswith("bsdtar"):
+                return 1, "", "unsupported compression"
+            if cmd[0].endswith("docker"):
+                (ext2 / "usr/bin").mkdir(parents=True, exist_ok=True)
+                (ext2 / "usr/bin/yard").write_bytes(b"\x7fELF")
+                return 0, "", ""
+            return 1, "", "unexpected"
+
+        used2 = checks.extract_rpm_archive(
+            rpm_path,
+            ext2,
+            runner=fallback_runner,
+            which=lambda name: f"/usr/bin/{name}" if name in ("bsdtar", "docker") else None,
+        )
+        self.assertEqual(used2, f"docker:{checks.FEDORA_CONTAINER_IMAGE}")
+        self.assertEqual(calls, ["/usr/bin/bsdtar", "/usr/bin/docker"])
+
+        # 3. Fails clearly when no extraction tool exists.
+        with self.assertRaisesRegex(AssertionError, "No RPM extraction tool"):
+            checks.extract_rpm_archive(rpm_path, self.root / "rpm-ext-none", which=lambda _n: None)
+
+    def test_debian_slim_dpkg_doc_exclude_removal_and_recording(self):
+        script = checks.build_container_lifecycle_script("deb")
+        self.assertIn("/etc/dpkg/dpkg.cfg.d", script)
+        self.assertIn("path-exclude", script)
+        self.assertIn("dpkg-doc-excludes-removed.txt", script)
+        for notice in checks.NOTICES:
+            self.assertIn(notice, script)
+
+        out_dir = self.root / "deb-slim-out"
+        out_dir.mkdir(parents=True)
+        (out_dir / "dpkg-doc-excludes.txt").write_text(
+            "/etc/dpkg/dpkg.cfg.d/docker:1:path-exclude=/usr/share/doc/*\n", encoding="utf-8",
+        )
+        (out_dir / "dpkg-doc-excludes-removed.txt").write_text(
+            "/etc/dpkg/dpkg.cfg.d/docker\n", encoding="utf-8",
+        )
+        (out_dir / "v1-installed-version.txt").write_text("0.1.0\n", encoding="utf-8")
+        (out_dir / "v1-ldd.txt").write_text("\tlibc.so.6 => /lib/x86_64-linux-gnu/libc.so.6\n", encoding="utf-8")
+        v1_rows = [
+            {"kind": "run-start", "t": 1, "name": "yard", "version": "0.1.0", "os": "linux"},
+            {"kind": "group-start", "t": 2, "id": 1, "name": "window-open", "fields": {}},
+        ]
+        (out_dir / "v1-declared-deps-lifecycle.jsonl").write_text(jsonl(v1_rows), encoding="utf-8")
+        (out_dir / "v2-installed-version.txt").write_text("0.1.1\n", encoding="utf-8")
+        v2_rows = [{"kind": "run-start", "t": 1, "name": "yard", "version": "0.1.1", "os": "linux"}]
+        (out_dir / "v2-upgraded-lifecycle.jsonl").write_text(jsonl(v2_rows), encoding="utf-8")
+        (out_dir / "post-remove-status.txt").write_text("not-installed\n", encoding="utf-8")
+        (out_dir / "post-remove-verified.txt").write_text("all-files-gone\n", encoding="utf-8")
+
+        product = {"name": "yard", "version": "0.1.0", "identifier": "vn.risotech.yard"}
+        ev, summary, artifacts = checks.verify_container_lifecycle_outputs(
+            out_dir, fmt="deb", product=product, v1_version="0.1.0", v2_version="0.1.1",
+        )
+        self.assertEqual(summary["dpkg_doc_excludes_removed"], ["/etc/dpkg/dpkg.cfg.d/docker"])
+        self.assertIn("dpkg-doc-excludes.txt", artifacts)
+        self.assertTrue(any("path-exclude" in line and "/etc/dpkg/dpkg.cfg.d/docker" in line for line in ev))
+
+    def test_flatpak_build_run_fails_fast_when_eu_strip_missing(self):
+        source = self.make_fake_fixture_source()
+        results = self.root / "results-eu-strip"
+        work_dir = self.root / "work-eu-strip"
+        results.mkdir()
+        work_dir.mkdir()
+        with patch.object(
+            checks.shutil,
+            "which",
+            side_effect=lambda name: None if name == "eu-strip" else f"/usr/bin/{name}",
+        ), patch.object(checks, "cleanup_flatpak_app", return_value=["cleaned"]):
+            info = checks.run_flatpak_build_run_case(source, results, self.root / "target", work_dir)
+        self.assertFalse(info["installed"])
+        res = (results / "flatpak-build-run/result.txt").read_text(encoding="utf-8")
+        self.assertTrue(res.startswith("FAIL\n"))
+        self.assertIn("eu-strip", res)
+        self.assertIn("elfutils", res)
+
+    def test_exported_flatpak_desktop_and_mime_verification(self):
+        exports = self.root / "exports/share"
+        (exports / "applications").mkdir(parents=True)
+        (exports / "mime/packages").mkdir(parents=True)
+        desktop = exports / "applications/vn.risotech.yard.desktop"
+        desktop.write_text(
+            "[Desktop Entry]\n"
+            "Version=1.0\n"
+            "Type=Application\n"
+            "Name=yard\n"
+            "Exec=/usr/bin/flatpak run --branch=master --arch=x86_64 --command=yard --file-forwarding vn.risotech.yard @@u %U @@\n"
+            "MimeType=x-scheme-handler/yard;application/x-yard-fixture-note;\n"
+            "X-Flatpak=vn.risotech.yard\n\n"
+            "[Desktop Action extra]\n"
+            "Name=Extra\n",
+            encoding="utf-8",
+        )
+        mime = exports / "mime/packages/vn.risotech.yard.xml"
+        mime.write_text(
+            '<?xml version="1.0"?>\n'
+            '<mime-info xmlns="http://www.freedesktop.org/standards/shared-mime-info">\n'
+            '  <mime-type type="application/x-yard-fixture-note">\n'
+            '    <glob pattern="*.yardnote"/>\n'
+            "  </mime-type>\n"
+            "</mime-info>\n",
+            encoding="utf-8",
+        )
+        note, d_text, m_text = checks.verify_exported_flatpak_desktop_and_mime(
+            exports, identifier="vn.risotech.yard", url_scheme="yard",
+        )
+        self.assertIn("application/x-yard-fixture-note", note)
+        self.assertIn("--file-forwarding", d_text)
+        self.assertIn("*.yardnote", m_text)
+
+        # Reject missing MimeType entry.
+        desktop.write_text(d_text.replace("application/x-yard-fixture-note;", ""), encoding="utf-8")
+        with self.assertRaisesRegex(AssertionError, "application/x-yard-fixture-note"):
+            checks.verify_exported_flatpak_desktop_and_mime(
+                exports, identifier="vn.risotech.yard", url_scheme="yard",
+            )
+
+    def test_flatpak_file_association_and_open_uri_portal_verification(self):
+        fa_trace = jsonl([
+            {"kind": "run-start", "name": "yard", "version": "0.1.0", "os": "linux"},
+            {"kind": "group-start", "id": 1, "name": "window-open", "fields": {}},
+            {"kind": "group-start", "id": 2, "name": "instance-request", "fields": {}},
+            {"kind": "line", "group": 2, "level": "DEBUG", "message": "received", "fields": {"urls": 0, "paths": 1}},
+            {"kind": "group-start", "id": 3, "name": "files-open", "fields": {"count": 1}},
+            {"kind": "group-start", "id": 4, "name": "file-open", "fields": {}},
+            {"kind": "line", "group": 4, "level": "INFO", "message": "refused", "fields": {"reason": "no handler"}},
+        ])
+        doc_dbus = (
+            "method call time=1.0 sender=:1.42 -> destination=org.freedesktop.portal.Documents "
+            "serial=7 path=/org/freedesktop/portal/documents; "
+            "interface=org.freedesktop.portal.Documents; member=AddFull\n"
+            '   string "vn.risotech.yard"\n'
+        )
+        note = checks.verify_flatpak_file_association_evidence(
+            fa_trace, "", doc_dbus,
+            host_forbidden_markers=("yard-host-secret-8472", "/host/yard-host-secret-8472/sample.yardnote"),
+        )
+        self.assertIn("AddFull", note)
+
+        # Reject host path leak into logs.
+        with self.assertRaisesRegex(AssertionError, "yard-host-secret-8472"):
+            checks.verify_flatpak_file_association_evidence(
+                fa_trace, "2026-12-14 INFO [yard] /host/yard-host-secret-8472/sample.yardnote\n", doc_dbus,
+                host_forbidden_markers=("yard-host-secret-8472",),
+            )
+
+        # Reject missing Documents portal call.
+        with self.assertRaisesRegex(AssertionError, "org.freedesktop.portal.Documents"):
+            checks.verify_flatpak_file_association_evidence(
+                fa_trace, "", "", host_forbidden_markers=("yard-host-secret-8472",),
+            )
+
+        # OpenURI OpenDirectory happy path + inode check.
+        ou_trace = jsonl([
+            {"kind": "run-start", "name": "yard", "version": "0.1.0", "os": "linux"},
+            {"kind": "group-start", "id": 1, "name": "toast-show", "fields": {"kind": "warning"}},
+            {"kind": "group-start", "id": 2, "name": "toast-action", "fields": {"kind": "warning"}},
+            {"kind": "group-start", "id": 3, "name": "external-open", "fields": {"extension": "yard", "kind": "reveal"}},
+            {"kind": "line", "group": 3, "level": "DEBUG", "message": "handed off", "fields": {}},
+        ])
+        ou_dbus = (
+            "method call time=2.0 sender=:1.50 -> destination=org.freedesktop.portal.Desktop "
+            "serial=11 path=/org/freedesktop/portal/desktop; "
+            "interface=org.freedesktop.portal.OpenURI; member=OpenDirectory\n"
+            '   string ""\n'
+            "   file descriptor\n"
+            "         inode: 54321\n"
+            "         type: directory\n"
+        )
+        ou_note = checks.verify_flatpak_open_uri_evidence(ou_trace, "", ou_dbus, data_dir_inode=54321)
+        self.assertIn("OpenDirectory", ou_note)
+        self.assertIn("54321", ou_note)
+
+        # Reject wrong inode.
+        with self.assertRaisesRegex(AssertionError, "inode"):
+            checks.verify_flatpak_open_uri_evidence(ou_trace, "", ou_dbus, data_dir_inode=99999)
+
+        # Reject missing OpenURI call.
+        with self.assertRaisesRegex(AssertionError, "org.freedesktop.portal.OpenURI"):
+            checks.verify_flatpak_open_uri_evidence(ou_trace, "", "")
+
+    def test_flatpak_portals_fails_cleanly_when_not_installed(self):
+        source = self.make_fake_fixture_source()
+        results = self.root / "results-portals-skip"
+        results.mkdir()
+        checks.run_flatpak_portals_case(source, results, self.root / "work", build_info={"installed": False})
+        res = (results / "flatpak-portals/result.txt").read_text(encoding="utf-8")
+        self.assertTrue(res.startswith("FAIL\n"))
+        self.assertIn("did not install", res)
 
 
 if __name__ == "__main__":
