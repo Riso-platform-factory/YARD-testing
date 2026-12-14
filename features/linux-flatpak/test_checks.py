@@ -15,7 +15,7 @@ from unittest.mock import patch
 
 FEATURE_DIR = Path(__file__).resolve().parent
 REPO = FEATURE_DIR.parents[1]
-EXPECTED_COMMIT = "d2f07a2e812dc19f94b36cb5585b2d3631257392"
+EXPECTED_COMMIT = "d6529001ac96680247923fb192a23c33a0a37317"
 
 
 def load_module(name, path):
@@ -2195,17 +2195,134 @@ class LinuxFlatpakTests(unittest.TestCase):
             checks.extract_rpm_archive(rpm_path, self.root / "rpm-ext-none", which=lambda _n: None)
 
     def test_debian_slim_dpkg_doc_exclude_removal_and_recording(self):
+        import subprocess as _subprocess
+
         script = checks.build_container_lifecycle_script("deb")
+        self.assertIn(checks.build_dpkg_doc_exclude_snippet(), script)
         self.assertIn("/etc/dpkg/dpkg.cfg.d", script)
         self.assertIn("path-exclude", script)
         self.assertIn("dpkg-doc-excludes-removed.txt", script)
         for notice in checks.NOTICES:
             self.assertIn(notice, script)
 
+        # Execute the real shell snippet against realistic debian:stable-slim
+        # `/etc/dpkg/dpkg.cfg.d/docker` content (dpkg.cfg(5) option whitespace value)
+        # plus alternate syntaxes (`=`, `--path-exclude=`, quotes, only-line file)
+        # and lines/files that must stay untouched.
+        docker_cfg_content = (
+            "path-exclude /usr/share/doc/*\n"
+            "# we need to keep copyright files for legal reasons\n"
+            "path-include /usr/share/doc/*/copyright\n"
+            "path-exclude /usr/share/man/*\n"
+            "path-exclude /usr/share/groff/*\n"
+            "path-exclude /usr/share/info/*\n"
+            "# lintian stuff is small, but really unnecessary\n"
+            "path-exclude /usr/share/lintian/*\n"
+            "path-exclude /usr/share/linda/*\n"
+            "path-exclude /usr/share/locale/*\n"
+            "path-include /usr/share/locale/locale.alias\n"
+            "path-exclude /usr/share/doc-base/*\n"
+        )
+        alt_syntax_content = (
+            "# path-exclude /usr/share/doc/*\n"
+            "path-exclude=/usr/share/doc/*\n"
+            "path-exclude = /usr/share/doc/yard/*\n"
+            "--path-exclude=/usr/share/doc/*\n"
+            "--path-exclude /usr/share/doc\n"
+            'path-exclude "/usr/share/doc/*"\n'
+            "path-include=/usr/share/doc/*/copyright\n"
+            "--path-include=/usr/share/doc/*/copyright\n"
+            "path-exclude=/usr/share/man/*\n"
+            "path-exclude=/usr/share/doc-base/*\n"
+        )
+        untouched_content = (
+            "# only non-doc excludes and doc include without doc exclude\n"
+            "path-exclude /usr/share/man/*\n"
+            "path-exclude /usr/share/locale/*\n"
+            "path-include /usr/share/locale/locale.alias\n"
+            "path-include /usr/share/doc/*/copyright\n"
+            "path-exclude /usr/share/doc-base/*\n"
+        )
+
+        for shell in ("sh", "bash"):
+            with self.subTest(shell=shell):
+                dpkg_dir = self.root / f"fake-dpkg-{shell}"
+                cfg_d = dpkg_dir / "dpkg.cfg.d"
+                out_dir = self.root / f"fake-dpkg-out-{shell}"
+                cfg_d.mkdir(parents=True)
+                out_dir.mkdir(parents=True)
+
+                docker_cfg = cfg_d / "docker"
+                alt_cfg = cfg_d / "10-alt"
+                only_doc_cfg = cfg_d / "20-only-doc"
+                untouched_cfg = cfg_d / "30-untouched"
+                docker_cfg.write_text(docker_cfg_content, encoding="utf-8")
+                alt_cfg.write_text(alt_syntax_content, encoding="utf-8")
+                only_doc_cfg.write_text("path-exclude /usr/share/doc/*\n", encoding="utf-8")
+                untouched_cfg.write_text(untouched_content, encoding="utf-8")
+
+                snippet = "set -eu\n" + checks.build_dpkg_doc_exclude_snippet(
+                    dpkg_dir=str(dpkg_dir), out_dir=str(out_dir),
+                )
+                proc = _subprocess.run([shell, "-c", snippet], text=True, capture_output=True)
+                self.assertEqual(proc.returncode, 0, f"{shell} failed:\nstdout={proc.stdout}\nstderr={proc.stderr}")
+
+                docker_after = docker_cfg.read_text(encoding="utf-8")
+                self.assertNotIn("path-exclude /usr/share/doc/*", docker_after)
+                self.assertNotIn("path-include /usr/share/doc/*/copyright", docker_after)
+                for must_stay in (
+                    "# we need to keep copyright files for legal reasons",
+                    "path-exclude /usr/share/man/*",
+                    "path-exclude /usr/share/groff/*",
+                    "path-exclude /usr/share/info/*",
+                    "# lintian stuff is small, but really unnecessary",
+                    "path-exclude /usr/share/lintian/*",
+                    "path-exclude /usr/share/linda/*",
+                    "path-exclude /usr/share/locale/*",
+                    "path-include /usr/share/locale/locale.alias",
+                    "path-exclude /usr/share/doc-base/*",
+                ):
+                    self.assertIn(must_stay, docker_after)
+
+                alt_after = alt_cfg.read_text(encoding="utf-8")
+                self.assertEqual(
+                    alt_after,
+                    "# path-exclude /usr/share/doc/*\n"
+                    "path-exclude=/usr/share/man/*\n"
+                    "path-exclude=/usr/share/doc-base/*\n",
+                )
+
+                # File containing only a /usr/share/doc exclude becomes empty without tripping set -e.
+                self.assertEqual(only_doc_cfg.read_text(encoding="utf-8"), "")
+                # Untouched file keeps exact contents.
+                self.assertEqual(untouched_cfg.read_text(encoding="utf-8"), untouched_content)
+
+                removed_files = [
+                    line.strip()
+                    for line in (out_dir / "dpkg-doc-excludes-removed.txt").read_text(encoding="utf-8").splitlines()
+                    if line.strip()
+                ]
+                self.assertEqual(
+                    sorted(removed_files),
+                    sorted([str(docker_cfg), str(alt_cfg), str(only_doc_cfg)]),
+                )
+                recorded_lines = (out_dir / "dpkg-doc-excludes.txt").read_text(encoding="utf-8")
+                self.assertIn(f"{docker_cfg}:1:path-exclude /usr/share/doc/*", recorded_lines)
+                self.assertIn(f"{docker_cfg}:3:path-include /usr/share/doc/*/copyright", recorded_lines)
+                self.assertIn(f"{alt_cfg}:4:--path-exclude=/usr/share/doc/*", recorded_lines)
+                self.assertIn(f"{only_doc_cfg}:1:path-exclude /usr/share/doc/*", recorded_lines)
+                self.assertNotIn("30-untouched", recorded_lines)
+                self.assertNotIn("/usr/share/man", recorded_lines)
+                self.assertNotIn("/usr/share/locale", recorded_lines)
+                self.assertNotIn("/usr/share/doc-base", recorded_lines)
+
+        # Verify verify_container_lifecycle_outputs records removed files, rules, and evidence.
         out_dir = self.root / "deb-slim-out"
         out_dir.mkdir(parents=True)
         (out_dir / "dpkg-doc-excludes.txt").write_text(
-            "/etc/dpkg/dpkg.cfg.d/docker:1:path-exclude=/usr/share/doc/*\n", encoding="utf-8",
+            "/etc/dpkg/dpkg.cfg.d/docker:1:path-exclude /usr/share/doc/*\n"
+            "/etc/dpkg/dpkg.cfg.d/docker:3:path-include /usr/share/doc/*/copyright\n",
+            encoding="utf-8",
         )
         (out_dir / "dpkg-doc-excludes-removed.txt").write_text(
             "/etc/dpkg/dpkg.cfg.d/docker\n", encoding="utf-8",
@@ -2228,8 +2345,156 @@ class LinuxFlatpakTests(unittest.TestCase):
             out_dir, fmt="deb", product=product, v1_version="0.1.0", v2_version="0.1.1",
         )
         self.assertEqual(summary["dpkg_doc_excludes_removed"], ["/etc/dpkg/dpkg.cfg.d/docker"])
+        self.assertEqual(
+            summary["dpkg_doc_excludes_removed_lines"],
+            [
+                "/etc/dpkg/dpkg.cfg.d/docker:1:path-exclude /usr/share/doc/*",
+                "/etc/dpkg/dpkg.cfg.d/docker:3:path-include /usr/share/doc/*/copyright",
+            ],
+        )
         self.assertIn("dpkg-doc-excludes.txt", artifacts)
-        self.assertTrue(any("path-exclude" in line and "/etc/dpkg/dpkg.cfg.d/docker" in line for line in ev))
+        self.assertTrue(
+            any(
+                "path-exclude" in line
+                and "/etc/dpkg/dpkg.cfg.d/docker" in line
+                and "path-exclude /usr/share/doc/*" in line
+                for line in ev
+            )
+        )
+
+    def test_fedora_dnf_nodocs_removal_and_recording(self):
+        import subprocess as _subprocess
+
+        script = checks.build_container_lifecycle_script("rpm")
+        self.assertIn(checks.build_dnf_nodocs_snippet(), script)
+        self.assertIn("/etc/dnf/dnf.conf", script)
+        self.assertIn("dnf-nodocs-removed.txt", script)
+
+        dnf_conf_content = (
+            "# see `man dnf.conf` for defaults and possible options\n"
+            "\n"
+            "[main]\n"
+            "gpgcheck=True\n"
+            "installonly_limit=3\n"
+            "clean_requirements_on_remove=True\n"
+            "best=False\n"
+            "skip_if_unavailable=True\n"
+            "tsflags=nodocs\n"
+        )
+        multi_flag_dropin = (
+            "[main]\n"
+            "# tsflags=nodocs\n"
+            "tsflags=nodocs,nocrypto\n"
+            "tsflags = test, nodocs, justdb\n"
+            "tsflags=notnodocs\n"
+            "tsflags=nodocs2\n"
+        )
+        untouched_dropin = (
+            "[main]\n"
+            "# tsflags=nodocs\n"
+            "tsflags=nocrypto\n"
+        )
+
+        for shell in ("sh", "bash"):
+            with self.subTest(shell=shell):
+                dnf_dir = self.root / f"fake-dnf-{shell}"
+                etc_dropin = dnf_dir / "libdnf5.conf.d"
+                share_dropin = self.root / f"fake-share-dnf5-{shell}"
+                out_dir = self.root / f"fake-dnf-out-{shell}"
+                etc_dropin.mkdir(parents=True)
+                share_dropin.mkdir(parents=True)
+                out_dir.mkdir(parents=True)
+
+                dnf_conf = dnf_dir / "dnf.conf"
+                multi_conf = etc_dropin / "10-multi.conf"
+                untouched_conf = etc_dropin / "20-untouched.conf"
+                only_nodocs_conf = share_dropin / "99-container.conf"
+
+                dnf_conf.write_text(dnf_conf_content, encoding="utf-8")
+                multi_conf.write_text(multi_flag_dropin, encoding="utf-8")
+                untouched_conf.write_text(untouched_dropin, encoding="utf-8")
+                only_nodocs_conf.write_text("tsflags=nodocs\n", encoding="utf-8")
+
+                snippet = "set -eu\n" + checks.build_dnf_nodocs_snippet(
+                    dnf_dir=str(dnf_dir),
+                    share_dnf5_dir=str(share_dropin),
+                    out_dir=str(out_dir),
+                )
+                proc = _subprocess.run([shell, "-c", snippet], text=True, capture_output=True)
+                self.assertEqual(proc.returncode, 0, f"{shell} failed:\nstdout={proc.stdout}\nstderr={proc.stderr}")
+
+                dnf_after = dnf_conf.read_text(encoding="utf-8")
+                self.assertNotIn("tsflags=nodocs", dnf_after)
+                for must_stay in (
+                    "[main]",
+                    "gpgcheck=True",
+                    "installonly_limit=3",
+                    "clean_requirements_on_remove=True",
+                    "best=False",
+                    "skip_if_unavailable=True",
+                ):
+                    self.assertIn(must_stay, dnf_after)
+
+                multi_after = multi_conf.read_text(encoding="utf-8")
+                self.assertEqual(
+                    multi_after,
+                    "[main]\n"
+                    "# tsflags=nodocs\n"
+                    "tsflags=nocrypto\n"
+                    "tsflags =test,justdb\n"
+                    "tsflags=notnodocs\n"
+                    "tsflags=nodocs2\n",
+                )
+                self.assertEqual(untouched_conf.read_text(encoding="utf-8"), untouched_dropin)
+                self.assertEqual(only_nodocs_conf.read_text(encoding="utf-8"), "")
+
+                removed_files = [
+                    line.strip()
+                    for line in (out_dir / "dnf-nodocs-removed.txt").read_text(encoding="utf-8").splitlines()
+                    if line.strip()
+                ]
+                self.assertEqual(
+                    sorted(removed_files),
+                    sorted([str(dnf_conf), str(multi_conf), str(only_nodocs_conf)]),
+                )
+                recorded = (out_dir / "dnf-nodocs.txt").read_text(encoding="utf-8")
+                self.assertIn(f"{dnf_conf}:9:tsflags=nodocs", recorded)
+                self.assertIn(f"{multi_conf}:3:tsflags=nodocs,nocrypto", recorded)
+                self.assertIn(f"{only_nodocs_conf}:1:tsflags=nodocs", recorded)
+                self.assertNotIn("20-untouched.conf", recorded)
+
+        # Verify verify_container_lifecycle_outputs records Fedora nodocs removal.
+        out_dir = self.root / "rpm-nodocs-out"
+        out_dir.mkdir(parents=True)
+        (out_dir / "dnf-nodocs.txt").write_text(
+            "/etc/dnf/dnf.conf:9:tsflags=nodocs\n", encoding="utf-8",
+        )
+        (out_dir / "dnf-nodocs-removed.txt").write_text(
+            "/etc/dnf/dnf.conf\n", encoding="utf-8",
+        )
+        (out_dir / "v1-installed-version.txt").write_text("0.1.0\n", encoding="utf-8")
+        (out_dir / "v1-ldd.txt").write_text("\tlibc.so.6 => /lib64/libc.so.6\n", encoding="utf-8")
+        v1_rows = [
+            {"kind": "run-start", "t": 1, "name": "yard", "version": "0.1.0", "os": "linux"},
+            {"kind": "group-start", "t": 2, "id": 1, "name": "window-open", "fields": {}},
+        ]
+        (out_dir / "v1-declared-deps-lifecycle.jsonl").write_text(jsonl(v1_rows), encoding="utf-8")
+        (out_dir / "v2-installed-version.txt").write_text("0.1.1\n", encoding="utf-8")
+        v2_rows = [{"kind": "run-start", "t": 1, "name": "yard", "version": "0.1.1", "os": "linux"}]
+        (out_dir / "v2-upgraded-lifecycle.jsonl").write_text(jsonl(v2_rows), encoding="utf-8")
+        (out_dir / "post-remove-status.txt").write_text("not-installed\n", encoding="utf-8")
+        (out_dir / "post-remove-verified.txt").write_text("all-files-gone\n", encoding="utf-8")
+
+        product = {"name": "yard", "version": "0.1.0", "identifier": "vn.risotech.yard"}
+        ev, summary, artifacts = checks.verify_container_lifecycle_outputs(
+            out_dir, fmt="rpm", product=product, v1_version="0.1.0", v2_version="0.1.1",
+        )
+        self.assertEqual(summary["dnf_nodocs_removed"], ["/etc/dnf/dnf.conf"])
+        self.assertEqual(summary["dnf_nodocs_removed_lines"], ["/etc/dnf/dnf.conf:9:tsflags=nodocs"])
+        self.assertIn("dnf-nodocs.txt", artifacts)
+        self.assertTrue(
+            any("tsflags=nodocs" in line and "/etc/dnf/dnf.conf" in line for line in ev)
+        )
 
     def test_flatpak_build_run_fails_fast_when_eu_strip_missing(self):
         source = self.make_fake_fixture_source()

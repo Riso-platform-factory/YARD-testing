@@ -116,8 +116,8 @@ def rows(report, feature, os_name):
                 "and `bsdtar`/`rpm2archive` payload extraction (files under `/usr/bin` and `/usr/share` "
                 "including desktop entry, icons, `.yardnote` MIME, metainfo, `/usr/share/licenses/<name>/LICENSE`, "
                 "all third-party notices, no `install.sh`, and binary-linked `Requires`), and verified "
-                "install, headless `xvfb-run` execution, upgrade, and `dnf remove` in a disposable "
-                "`fedora:latest` container."
+                "install (after clearing `fedora:latest`'s `tsflags=nodocs` when present), headless "
+                "`xvfb-run` execution, upgrade, and `dnf remove` in a disposable `fedora:latest` container."
             )
             finding = _case_finding(report, case_name)
             parts = [summary]

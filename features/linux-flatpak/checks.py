@@ -8,6 +8,7 @@ import os
 from pathlib import Path
 import platform
 import re
+import shlex
 import shutil
 import stat
 import struct
@@ -4733,25 +4734,115 @@ def verify_rpm_package(
     return evidence, dep_analysis, artifacts
 
 
+DPKG_DOC_EXCLUDE_ERE = (
+    r"""^[[:space:]]*(--)?path-exclude([[:space:]]*=[[:space:]]*|[[:space:]]+)["']?/usr/share/doc(/|\*|["']?([[:space:]]|$))"""
+)
+DPKG_DOC_RULE_ERE = (
+    r"""^[[:space:]]*(--)?path-(exclude|include)([[:space:]]*=[[:space:]]*|[[:space:]]+)["']?/usr/share/doc(/|\*|["']?([[:space:]]|$))"""
+)
+DNF_TSFLAGS_NODOCS_ERE = (
+    r"^[[:space:]]*tsflags[[:space:]]*=([[:space:]]*|.*[[:space:],])nodocs([[:space:],]|$)"
+)
+
+
+def build_dpkg_doc_exclude_snippet(dpkg_dir="/etc/dpkg", out_dir="/out"):
+    """Return a POSIX sh snippet that strips /usr/share/doc path-exclude rules from dpkg config.
+
+    Matches dpkg.cfg(5) option/whitespace/value syntax (`path-exclude /usr/share/doc/*`),
+    `=` syntax (`path-exclude=/usr/share/doc/*`), optional `--` prefix (`--path-exclude=...`),
+    and optional quotes around the path, while leaving non-doc rules (man, locale, groff,
+    info, lintian, linda, doc-base, comments) untouched and recording removed lines/files.
+    """
+    out_q = shlex.quote(str(out_dir))
+    cfg_file_q = shlex.quote(f"{dpkg_dir}/dpkg.cfg")
+    cfg_dir_q = shlex.quote(f"{dpkg_dir}/dpkg.cfg.d")
+    return (
+        'echo "=== phase: disable-dpkg-doc-excludes ==="\n'
+        f': > {out_q}/dpkg-doc-excludes.txt\n'
+        f': > {out_q}/dpkg-doc-excludes-removed.txt\n'
+        f'dpkg_doc_exclude_re={shlex.quote(DPKG_DOC_EXCLUDE_ERE)}\n'
+        f'dpkg_doc_rule_re={shlex.quote(DPKG_DOC_RULE_ERE)}\n'
+        f'for cfg in {cfg_file_q} {cfg_dir_q}/*; do\n'
+        '    [ -f "$cfg" ] || continue\n'
+        '    if grep -Eq "$dpkg_doc_exclude_re" "$cfg"; then\n'
+        '        grep -En "$dpkg_doc_rule_re" "$cfg" | while IFS= read -r match_line; do\n'
+        '            printf \'%s:%s\\n\' "$cfg" "$match_line"\n'
+        f'        done >> {out_q}/dpkg-doc-excludes.txt\n'
+        '        grep -Ev "$dpkg_doc_rule_re" "$cfg" > "${cfg}.tmp" || [ $? -eq 1 ]\n'
+        '        mv "${cfg}.tmp" "$cfg"\n'
+        f'        printf \'%s\\n\' "$cfg" >> {out_q}/dpkg-doc-excludes-removed.txt\n'
+        '    fi\n'
+        'done\n'
+        f'if [ -s {out_q}/dpkg-doc-excludes.txt ]; then\n'
+        f'    cat {out_q}/dpkg-doc-excludes.txt\n'
+        'fi\n'
+    )
+
+
+def build_dnf_nodocs_snippet(
+    dnf_dir="/etc/dnf",
+    share_dnf5_dir="/usr/share/dnf5/libdnf.conf.d",
+    out_dir="/out",
+):
+    """Return a POSIX sh snippet that removes `nodocs` from `tsflags` in dnf/dnf5 config.
+
+    Preserves other `tsflags` values (e.g. `tsflags=nodocs,nocrypto` -> `tsflags=nocrypto`),
+    removes `tsflags=nodocs` lines when `nodocs` is the only flag, leaves comments and
+    unrelated options untouched, and records removed lines and modified config paths.
+    """
+    out_q = shlex.quote(str(out_dir))
+    dnf_conf_q = shlex.quote(f"{dnf_dir}/dnf.conf")
+    etc_dropin_q = shlex.quote(f"{dnf_dir}/libdnf5.conf.d")
+    share_dropin_q = shlex.quote(str(share_dnf5_dir))
+    return (
+        'echo "=== phase: disable-dnf-nodocs ==="\n'
+        f': > {out_q}/dnf-nodocs.txt\n'
+        f': > {out_q}/dnf-nodocs-removed.txt\n'
+        f'dnf_nodocs_re={shlex.quote(DNF_TSFLAGS_NODOCS_ERE)}\n'
+        f'for cfg in {dnf_conf_q} {etc_dropin_q}/*.conf {share_dropin_q}/*.conf; do\n'
+        '    [ -f "$cfg" ] || continue\n'
+        '    if grep -Eq "$dnf_nodocs_re" "$cfg"; then\n'
+        '        line_no=0\n'
+        '        : > "${cfg}.tmp"\n'
+        '        while IFS= read -r line || [ -n "$line" ]; do\n'
+        '            line_no=$((line_no + 1))\n'
+        '            if printf \'%s\\n\' "$line" | grep -Eq "$dnf_nodocs_re"; then\n'
+        f'                printf \'%s:%s:%s\\n\' "$cfg" "$line_no" "$line" >> {out_q}/dnf-nodocs.txt\n'
+        '                lhs=${line%%=*}\n'
+        '                rhs=${line#*=}\n'
+        '                kept=""\n'
+        '                old_ifs=$IFS\n'
+        '                IFS=$(printf \' ,\\t\')\n'
+        '                set -f\n'
+        '                for flag in $rhs; do\n'
+        '                    [ -n "$flag" ] || continue\n'
+        '                    if [ "$flag" != "nodocs" ]; then\n'
+        '                        kept="${kept:+${kept},}${flag}"\n'
+        '                    fi\n'
+        '                done\n'
+        '                set +f\n'
+        '                IFS=$old_ifs\n'
+        '                if [ -n "$kept" ]; then\n'
+        '                    printf \'%s=%s\\n\' "$lhs" "$kept" >> "${cfg}.tmp"\n'
+        '                fi\n'
+        '            else\n'
+        '                printf \'%s\\n\' "$line" >> "${cfg}.tmp"\n'
+        '            fi\n'
+        '        done < "$cfg"\n'
+        '        mv "${cfg}.tmp" "$cfg"\n'
+        f'        printf \'%s\\n\' "$cfg" >> {out_q}/dnf-nodocs-removed.txt\n'
+        '    fi\n'
+        'done\n'
+        f'if [ -s {out_q}/dnf-nodocs.txt ]; then\n'
+        f'    cat {out_q}/dnf-nodocs.txt\n'
+        'fi\n'
+    )
+
+
 def build_container_lifecycle_script(fmt):
     pre_install = ""
     if fmt == "deb":
-        pre_install = (
-            'echo "=== phase: disable-dpkg-doc-excludes ==="\n'
-            ': > /out/dpkg-doc-excludes.txt\n'
-            ': > /out/dpkg-doc-excludes-removed.txt\n'
-            'if [ -d /etc/dpkg/dpkg.cfg.d ]; then\n'
-            '    grep -rn \'path-exclude.*/usr/share/doc\' /etc/dpkg/dpkg.cfg.d >> /out/dpkg-doc-excludes.txt 2>/dev/null || true\n'
-            '    for cfg in /etc/dpkg/dpkg.cfg.d/*; do\n'
-            '        [ -f "$cfg" ] || continue\n'
-            '        if grep -Eq \'^[[:space:]]*path-exclude[[:space:]]*=.*(/usr/share/doc)\' "$cfg"; then\n'
-            '            grep -Ev \'^[[:space:]]*path-(exclude|include)[[:space:]]*=.*(/usr/share/doc)\' "$cfg" > "${cfg}.tmp"\n'
-            '            mv "${cfg}.tmp" "$cfg"\n'
-            '            printf \'%s\\n\' "$cfg" >> /out/dpkg-doc-excludes-removed.txt\n'
-            '        fi\n'
-            '    done\n'
-            'fi\n'
-        )
+        pre_install = build_dpkg_doc_exclude_snippet()
         install_v1 = 'apt-get update -q && (cd /tmp/pkgs && apt-get install -y -q "./${PKG_V1}")'
         query_v1 = (
             'v1_ver=$(dpkg-query -W -f=\'${Version}\\n\' "${APP_NAME}")\n'
@@ -4778,6 +4869,7 @@ def build_container_lifecycle_script(fmt):
             '[ "${post_status}" != "install ok installed" ]'
         )
     elif fmt == "rpm":
+        pre_install = build_dnf_nodocs_snippet()
         install_v1 = '(cd /tmp/pkgs && dnf install -y -q "./${PKG_V1}")'
         query_v1 = (
             'v1_ver=$(rpm -q --qf \'%{VERSION}\\n\' "${APP_NAME}")\n'
@@ -5053,16 +5145,41 @@ def verify_container_lifecycle_outputs(out_dir, *, fmt, product, v1_version, v2_
         f"Container ({image}): removed package (status={post_remove_status!r}) and verified all /usr/bin and /usr/share files are gone.",
     ]
     dpkg_excludes_raw = _read_optional_text(out_path / "dpkg-doc-excludes.txt")
+    dpkg_excludes_lines = [line.strip() for line in dpkg_excludes_raw.splitlines() if line.strip()]
     dpkg_excludes_removed = [
         line.strip()
         for line in _read_optional_text(out_path / "dpkg-doc-excludes-removed.txt").splitlines()
         if line.strip()
     ]
+    dnf_nodocs_raw = _read_optional_text(out_path / "dnf-nodocs.txt")
+    dnf_nodocs_lines = [line.strip() for line in dnf_nodocs_raw.splitlines() if line.strip()]
+    dnf_nodocs_removed = [
+        line.strip()
+        for line in _read_optional_text(out_path / "dnf-nodocs-removed.txt").splitlines()
+        if line.strip()
+    ]
     if fmt == "deb" and dpkg_excludes_removed:
+        detail_suffix = (
+            f" ({len(dpkg_excludes_lines)} rule(s): {'; '.join(dpkg_excludes_lines)})"
+            if dpkg_excludes_lines
+            else ""
+        )
         evidence.insert(
             0,
             f"Container ({image}): removed slim-image /usr/share/doc path-exclude from "
-            f"{', '.join(dpkg_excludes_removed)} before install so all third-party notices in "
+            f"{', '.join(dpkg_excludes_removed)}{detail_suffix} before install so all third-party notices in "
+            f"/usr/share/doc/{product_file_name(product['name'])}/ are installed and verified.",
+        )
+    if fmt == "rpm" and dnf_nodocs_removed:
+        detail_suffix = (
+            f" ({len(dnf_nodocs_lines)} line(s): {'; '.join(dnf_nodocs_lines)})"
+            if dnf_nodocs_lines
+            else ""
+        )
+        evidence.insert(
+            0,
+            f"Container ({image}): removed container-image tsflags=nodocs from "
+            f"{', '.join(dnf_nodocs_removed)}{detail_suffix} before install so documentation and third-party notices in "
             f"/usr/share/doc/{product_file_name(product['name'])}/ are installed and verified.",
         )
     summary = {
@@ -5071,6 +5188,9 @@ def verify_container_lifecycle_outputs(out_dir, *, fmt, product, v1_version, v2_
         "v2_installed_version": v2_ver,
         "post_remove_status": post_remove_status,
         "dpkg_doc_excludes_removed": dpkg_excludes_removed,
+        "dpkg_doc_excludes_removed_lines": dpkg_excludes_lines,
+        "dnf_nodocs_removed": dnf_nodocs_removed,
+        "dnf_nodocs_removed_lines": dnf_nodocs_lines,
         "v1_declared_deps": {k: v for k, v in probe_v1_declared.items() if k != "lifecycle_text"},
         "v1_with_vulkan": (
             {k: v for k, v in probe_v1_vulkan.items() if k != "lifecycle_text"}
@@ -5088,6 +5208,8 @@ def verify_container_lifecycle_outputs(out_dir, *, fmt, product, v1_version, v2_
     }
     if dpkg_excludes_raw:
         artifacts["dpkg-doc-excludes.txt"] = dpkg_excludes_raw + "\n"
+    if dnf_nodocs_raw:
+        artifacts["dnf-nodocs.txt"] = dnf_nodocs_raw + "\n"
     return evidence, summary, artifacts
 
 

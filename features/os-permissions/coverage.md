@@ -1,6 +1,6 @@
 # os-permissions (#37) runner coverage
 
-YARD `d2f07a2e812dc19f94b36cb5585b2d3631257392`; `cargo xtask bundle <linux|windows>` (`no_app_cases`, no desktop tour).
+YARD `d6529001ac96680247923fb192a23c33a0a37317`; `cargo xtask bundle <linux|windows>` (`no_app_cases`, no desktop tour).
 No Linux or Windows hand-test issues are opened (`issues: {"linux": 0, "windows": 0}`).
 
 `[permissions.macos]` is read and validated by the shared `yard_build_config` reader on every host, while only the macOS bundler writes `Info.plist` usage descriptions, `<lang>.lproj/InfoPlist.strings`, and generated Hardened Runtime entitlements. On Linux and Windows, `features/os-permissions/checks.py` builds `xtask` once and runs both cases against real copies of `app/yard/product.toml` (with a copied relative `icon.png`) in temporary folders — never modifying YARD sources and requiring only one release bundle build per system (none for the refusal case).
