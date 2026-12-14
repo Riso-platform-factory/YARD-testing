@@ -83,16 +83,7 @@ jobs:
             sudo apt-get install -y -q --no-install-recommends hunspell-en-us hunspell-vi
           fi
           if [[ ",$YARD_FEATURES," == *,linux-flatpak,* ]]; then
-            sudo apt-get install -y -q --no-install-recommends desktop-file-utils appstream flatpak flatpak-builder python3-venv
-            python3 -m venv "$HOME/.local/lib/flatpak-tools"
-            "$HOME/.local/lib/flatpak-tools/bin/pip" install --quiet 'aiohttp>=3.9.5,<4.0.0' 'tomlkit>=0.13.3,<1.0'
-            curl -fsSL 'https://raw.githubusercontent.com/flatpak/flatpak-builder-tools/9d86d336a39b9af38b86f114b6ce5820fe260f91/cargo/flatpak-cargo-generator.py' \
-              -o "$HOME/.local/lib/flatpak-tools/flatpak-cargo-generator.py"
-            printf '0a2db6be87d75910facef28ab46d4d6460802e8419ab850d0caa6a364d26b380  %s\n' \
-              "$HOME/.local/lib/flatpak-tools/flatpak-cargo-generator.py" | sha256sum -c -
-            printf '#!/bin/sh\nexec "%s/.local/lib/flatpak-tools/bin/python3" "%s/.local/lib/flatpak-tools/flatpak-cargo-generator.py" "$@"\n' \
-              "$HOME" "$HOME" | sudo tee /usr/local/bin/flatpak-cargo-generator >/dev/null
-            sudo chmod 0755 /usr/local/bin/flatpak-cargo-generator
+            sudo apt-get install -y -q --no-install-recommends desktop-file-utils appstream flatpak flatpak-builder rpm cpio
             printf 'YARD_FLATPAK_STATE_DIR=%s\n' "$HOME/.cache/yard-flatpak-builder-state" >> "$GITHUB_ENV"
           fi
           rustup toolchain install "$RUSTUP_TOOLCHAIN" --profile minimal
@@ -124,9 +115,26 @@ jobs:
         uses: actions/cache@0057852bfaa89a56745cba8c7296529d2fc39830 # v4
         with:
           path: ~/.cache/yard-flatpak-builder-state
-          key: flatpak-builder-${{ runner.os }}-24.04-${{ hashFiles('yard/Cargo.lock') }}-${{ needs.select.outputs.commits_key }}
+          key: flatpak-builder-vendor-${{ runner.os }}-24.04-${{ hashFiles('yard/Cargo.lock') }}-${{ needs.select.outputs.commits_key }}
           restore-keys: |
-            flatpak-builder-${{ runner.os }}-24.04-${{ hashFiles('yard/Cargo.lock') }}-
+            flatpak-builder-vendor-${{ runner.os }}-24.04-${{ hashFiles('yard/Cargo.lock') }}-
+      - name: Cache Linux packaging tools
+        if: contains(format(',{0},', needs.select.outputs.features), ',linux-flatpak,')
+        uses: actions/cache@0057852bfaa89a56745cba8c7296529d2fc39830 # v4
+        with:
+          path: ~/.local/share/yard-linux-pkg-tools
+          key: linux-pkg-tools-${{ runner.os }}-24.04-deb3.8.0-rpm0.21.1-${{ steps.rust.outputs.fingerprint }}
+      - name: Provision Linux packaging tools
+        if: contains(format(',{0},', needs.select.outputs.features), ',linux-flatpak,')
+        run: |
+          tools_root="$HOME/.local/share/yard-linux-pkg-tools"
+          if [[ ! -x "$tools_root/bin/cargo-deb" ]]; then
+            env -u CARGO_TARGET_DIR cargo install --locked --root "$tools_root" cargo-deb --version 3.8.0
+          fi
+          if [[ ! -x "$tools_root/bin/cargo-generate-rpm" ]]; then
+            env -u CARGO_TARGET_DIR cargo install --locked --root "$tools_root" cargo-generate-rpm --version 0.21.1
+          fi
+          printf '%s/bin\n' "$tools_root" >> "$GITHUB_PATH"
       - name: Provision Flatpak runtimes and linter
         if: contains(format(',{0},', needs.select.outputs.features), ',linux-flatpak,')
         run: |

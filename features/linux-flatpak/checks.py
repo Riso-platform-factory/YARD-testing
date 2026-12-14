@@ -1,4 +1,4 @@
-"""Verify linux-flatpak parts A–B (metadata, AppStream, Flatpak manifest and offline build/run) on Linux."""
+"""Verify linux-flatpak parts A–C (metadata, AppStream, Flatpak with cargo vendor, .deb and .rpm packages) on Linux."""
 
 from dataclasses import dataclass
 import hashlib
@@ -25,6 +25,8 @@ LINUX_CASES = (
     "linux-metadata-absent",
     "flatpak-manifest",
     "flatpak-build-run",
+    "linux-package-deb",
+    "linux-package-rpm",
 )
 NO_APP_CASES = (
     "linux-metadata-bundle",
@@ -37,6 +39,7 @@ FLATPAK_APP_LIFECYCLE = "info,yard_shell=debug,yard_ui=debug,yard_update=debug,y
 LINUX_STEPS = ("stages", "build", "icon", "bundle", "archive")
 FLATPAK_STEPS = ("metadata", "sources", "manifest", "publish")
 FLATPAK_MANIFEST_ONLY_STEPS = ("metadata", "manifest", "publish")
+PACKAGE_STEPS = ("stages", "build", "stage", "package")
 BUNDLE_STEP_LINES = frozenset(LINUX_STEPS)
 NOTICES = ("VSCode-NOTICE", "Fonts-NOTICE", "Lilex-OFL.txt", "Lucide-NOTICE")
 XML_LANG_ATTR = "{http://www.w3.org/XML/1998/namespace}lang"
@@ -48,6 +51,8 @@ FLATPAK_RUST_EXTENSION = "org.freedesktop.Sdk.Extension.rust-stable"
 FLATPAK_APPEND_PATH = "/usr/lib/sdk/rust-stable/bin"
 FLATPAK_CARGO_HOME = "/run/build/application/cargo"
 FLATPAK_PRODUCT_CONFIG_ENV = "/run/build/application/flatpak-product.toml"
+FLATPAK_VENDOR_ARCHIVE = "vendor.tar"
+FLATPAK_VENDOR_CONFIG = "cargo-config.toml"
 FLATPAK_BASE_FINISH_ARGS = (
     "--socket=wayland",
     "--socket=fallback-x11",
@@ -94,7 +99,48 @@ DIAGNOSTIC_ERROR_RE = re.compile(r"^\S+\s+ERROR\s+\[", re.MULTILINE)
 DIAGNOSTIC_ERROR_LINE_RE = re.compile(r"^\S+\s+ERROR\s+\[([^\]]+)\]\s*(.*)$")
 COMPILING_LINE_RE = re.compile(r"^\s*Compiling\s+(\S+)", re.MULTILINE)
 ICON_LINE_RE = re.compile(r'^icon\s*=\s*"([^"]+)"\s*$', re.MULTILINE)
+VERSION_LINE_RE = re.compile(r'^version\s*=\s*"([^"]+)"\s*$', re.MULTILINE)
 COMMIT_SHA_RE = re.compile(r"^[0-9a-f]{40}$")
+SHA256_HEX_RE = re.compile(r"^[0-9a-f]{64}$")
+
+PACKAGE_LICENSE = "MIT OR Apache-2.0"
+PACKAGE_LICENSE_DIR = "planted_pkg_lic_9102"
+PACKAGE_LICENSE_FILE = "PRODUCT-LICENSE.txt"
+PACKAGE_LICENSE_REL = f"{PACKAGE_LICENSE_DIR}/{PACKAGE_LICENSE_FILE}"
+PACKAGE_LICENSE_SENTINEL = "YARD-RUNNER-TEST-LICENSE-9102"
+PACKAGE_LICENSE_TEXT = (
+    "MIT License\n"
+    "\n"
+    "Copyright (c) 2026 Example Maintainer\n"
+    "\n"
+    "Permission is hereby granted, free of charge, to any person obtaining a copy\n"
+    "of this software and associated documentation files.\n"
+    f"{PACKAGE_LICENSE_SENTINEL}\n"
+)
+PACKAGE_DESCRIPTION_TOKEN = "planted_pkg_desc_9103"
+PACKAGE_DESCRIPTION = (
+    f"Desktop workspace for structured notes and diagrams ({PACKAGE_DESCRIPTION_TOKEN})."
+)
+PACKAGE_MAINTAINER_NAME = "Example Maintainer"
+PACKAGE_MAINTAINER_EMAIL = "maintainer@example.invalid"
+PACKAGE_MAINTAINER = f"{PACKAGE_MAINTAINER_NAME} <{PACKAGE_MAINTAINER_EMAIL}>"
+PACKAGE_FILE_TYPE_NAME = "Yard Runner Note"
+PACKAGE_FILE_TYPE_EXT = "yardnote"
+PACKAGE_FILE_TYPE_MIME = "application/x-yard-runner-note"
+PACKAGE_UPGRADE_VERSION = "0.1.1"
+DEBIAN_CONTAINER_IMAGE = "debian:stable-slim"
+FEDORA_CONTAINER_IMAGE = "fedora:latest"
+
+GPUI_LINKED_LIBRARIES = (
+    ("libxkbcommon", ("libxkbcommon",)),
+    ("libxcb", ("libxcb",)),
+    ("fontconfig", ("fontconfig", "libfontconfig")),
+    ("freetype", ("freetype", "libfreetype")),
+)
+DLOPEN_RUNTIME_LIBRARIES = (
+    ("libwayland-client", ("libwayland-client", "wayland-client")),
+    ("libvulkan", ("libvulkan", "vulkan-loader")),
+)
 
 PLANTED_ICON_NAME = "planted_linux_icon_7341.png"
 PLANTED_COMMENT_TOKEN = "planted_linux_comment_6419"
@@ -285,6 +331,20 @@ def host_arch():
     return mapping[machine]
 
 
+def deb_arch_for(arch):
+    mapping = {"x86_64": "amd64", "aarch64": "arm64"}
+    if arch not in mapping:
+        raise RuntimeError(f"Unsupported Debian architecture for {arch!r}")
+    return mapping[arch]
+
+
+def rpm_arch_for(arch):
+    mapping = {"x86_64": "x86_64", "aarch64": "aarch64"}
+    if arch not in mapping:
+        raise RuntimeError(f"Unsupported RPM architecture for {arch!r}")
+    return mapping[arch]
+
+
 def target_dir_for(source, env=None):
     environ = os.environ if env is None else env
     raw = (environ.get("CARGO_TARGET_DIR") or "").strip()
@@ -330,6 +390,8 @@ def prepare_config(
     icon_name=PLANTED_ICON_NAME,
     metainfo_rel=None,
     metainfo_xml=None,
+    version_override=None,
+    extra_files=None,
 ):
     yard_dir = Path(source) / "app/yard"
     base_path = yard_dir / "product.toml"
@@ -345,6 +407,12 @@ def prepare_config(
     icon_copy = temp_dir / icon_name
     shutil.copy2(source_icon, icon_copy)
     rewritten = ICON_LINE_RE.sub(f'icon = "{icon_name}"', base_text, count=1)
+    if version_override is not None:
+        if not VERSION_LINE_RE.search(rewritten):
+            raise ValueError('app/yard/product.toml has no `version = "..."` entry')
+        rewritten = VERSION_LINE_RE.sub(
+            f'version = {toml_basic_string(version_override)}', rewritten, count=1
+        )
     full_text = rewritten.rstrip("\n") + "\n\n" + extra_toml.lstrip("\n")
     config_path = (temp_dir / "product.toml").resolve()
     config_path.write_text(full_text, encoding="utf-8")
@@ -353,6 +421,13 @@ def prepare_config(
         metainfo_path = temp_dir / metainfo_rel
         metainfo_path.parent.mkdir(parents=True, exist_ok=True)
         metainfo_path.write_text(metainfo_xml, encoding="utf-8")
+    for rel, content in (extra_files or {}).items():
+        target = temp_dir / rel
+        target.parent.mkdir(parents=True, exist_ok=True)
+        if isinstance(content, bytes):
+            target.write_bytes(content)
+        else:
+            target.write_text(content, encoding="utf-8")
     return config_path, full_text, icon_copy.resolve(), metainfo_path
 
 
@@ -638,11 +713,14 @@ def check_trace_no_extra_paths(
     allowed_config_paths,
     disallowed_markers,
     strict_extensions=True,
+    extra_forbidden=(),
 ):
     allowed = tuple(dict.fromkeys(str(p) for p in allowed_config_paths if p))
     forbidden_substrings = ("/", "\\", ".toml", ".png", ".tar.gz", ".bundle-", "yard-binary")
     if strict_extensions:
         forbidden_substrings = (*forbidden_substrings, ".xml", ".app")
+    if extra_forbidden:
+        forbidden_substrings = (*forbidden_substrings, *extra_forbidden)
 
     for record in records:
         kind = record.get("kind")
@@ -1523,9 +1601,15 @@ def verify_flatpak_manifest(
     icon_path,
     metainfo_path=None,
     expect_network=False,
+    expect_vendor_sources=True,
+    expected_vendor_sha256=None,
     package="yard",
     binary="yard",
 ):
+    if "flatpak-cargo-generator" in manifest_text or "cargo-sources.json" in manifest_text:
+        raise AssertionError(
+            "Flatpak manifest must not reference flatpak-cargo-generator or cargo-sources.json"
+        )
     try:
         manifest = json.loads(manifest_text)
     except json.JSONDecodeError as error:
@@ -1613,8 +1697,8 @@ def verify_flatpak_manifest(
     if not isinstance(sources, list):
         raise AssertionError(f"Manifest module missing sources list: {sources!r}")
 
-    if "cargo-sources.json" not in sources:
-        raise AssertionError("Manifest sources missing 'cargo-sources.json' include")
+    if "cargo-sources.json" in sources:
+        raise AssertionError("Manifest sources must not include legacy 'cargo-sources.json'")
 
     git_sources = [s for s in sources if isinstance(s, dict) and s.get("type") == "git"]
     if len(git_sources) != 1:
@@ -1658,10 +1742,69 @@ def verify_flatpak_manifest(
                 f"Normalized inline product config metainfo mismatch: {inline_meta!r}"
             )
 
-    file_sources = {
+    archive_sources = [s for s in sources if isinstance(s, dict) and s.get("type") == "archive"]
+    if expect_vendor_sources:
+        if len(archive_sources) != 1:
+            raise AssertionError(
+                f"Expected one vendor archive source in manifest, found {archive_sources!r}"
+            )
+        vendor_src = archive_sources[0]
+        if vendor_src.get("path") != FLATPAK_VENDOR_ARCHIVE:
+            raise AssertionError(
+                f"Manifest vendor archive path mismatch: actual={vendor_src.get('path')!r}, "
+                f"expected={FLATPAK_VENDOR_ARCHIVE!r}"
+            )
+        if vendor_src.get("dest") != "vendor":
+            raise AssertionError(
+                f"Manifest vendor archive dest mismatch: actual={vendor_src.get('dest')!r}, expected='vendor'"
+            )
+        if vendor_src.get("strip-components") != 0:
+            raise AssertionError(
+                f"Manifest vendor archive strip-components mismatch: {vendor_src.get('strip-components')!r}"
+            )
+        archive_sha = vendor_src.get("sha256")
+        if not isinstance(archive_sha, str) or not SHA256_HEX_RE.fullmatch(archive_sha):
+            raise AssertionError(
+                f"Manifest vendor archive sha256 must be 64-char lowercase hex, got {archive_sha!r}"
+            )
+        if expected_vendor_sha256 is not None and archive_sha != expected_vendor_sha256:
+            raise AssertionError(
+                f"Manifest vendor archive sha256 mismatch: manifest={archive_sha!r} != "
+                f"actual={expected_vendor_sha256!r}"
+            )
+    else:
+        if archive_sources:
+            raise AssertionError(
+                f"Manifest in --manifest-only mode must omit vendor archive source: {archive_sources!r}"
+            )
+
+    raw_file_sources = [s for s in sources if isinstance(s, dict) and s.get("type") == "file"]
+    cargo_cfg_sources = [
+        s for s in raw_file_sources
+        if s.get("dest-filename") == "config.toml" or s.get("path") == FLATPAK_VENDOR_CONFIG
+    ]
+    if expect_vendor_sources:
+        expected_cargo_cfg = {
+            "type": "file",
+            "path": FLATPAK_VENDOR_CONFIG,
+            "dest": ".cargo",
+            "dest-filename": "config.toml",
+        }
+        if cargo_cfg_sources != [expected_cargo_cfg]:
+            raise AssertionError(
+                f"Manifest cargo-config.toml file source mismatch: "
+                f"actual={cargo_cfg_sources!r}, expected={[expected_cargo_cfg]!r}"
+            )
+    else:
+        if cargo_cfg_sources:
+            raise AssertionError(
+                f"Manifest in --manifest-only mode must omit cargo-config.toml source: {cargo_cfg_sources!r}"
+            )
+
+    product_file_sources = {
         s.get("dest-filename"): s.get("path")
-        for s in sources
-        if isinstance(s, dict) and s.get("type") == "file"
+        for s in raw_file_sources
+        if s not in cargo_cfg_sources
     }
     expected_files = {
         "flatpak-product.toml": norm_path(config),
@@ -1669,13 +1812,13 @@ def verify_flatpak_manifest(
     }
     if metainfo_path is not None:
         expected_files["flatpak-metainfo.xml"] = norm_path(metainfo_path)
-    if set(file_sources) != set(expected_files):
+    if set(product_file_sources) != set(expected_files):
         raise AssertionError(
-            f"Manifest file sources mismatch: actual={sorted(file_sources)!r}, "
+            f"Manifest file sources mismatch: actual={sorted(product_file_sources)!r}, "
             f"expected={sorted(expected_files)!r}"
         )
     for dest_name, want_path in expected_files.items():
-        actual_path = file_sources.get(dest_name)
+        actual_path = product_file_sources.get(dest_name)
         if not actual_path or norm_path(actual_path) != want_path:
             raise AssertionError(
                 f"Manifest file source {dest_name!r} path mismatch: "
@@ -1683,6 +1826,70 @@ def verify_flatpak_manifest(
             )
 
     return manifest
+
+
+def verify_vendor_archive(vendor_tar_path):
+    path = Path(vendor_tar_path)
+    if not path.is_file():
+        raise AssertionError(f"Missing Flatpak vendor archive {path}")
+    size = path.stat().st_size
+    if size == 0:
+        raise AssertionError(f"Flatpak vendor archive {path} is empty")
+    with path.open("rb") as handle:
+        header = handle.read(512)
+    if len(header) < 265 or header[257:263] != b"ustar\x00":
+        raise AssertionError(
+            f"Flatpak vendor archive {path} must be an uncompressed POSIX ustar tar archive"
+        )
+    if size < 1024:
+        raise AssertionError(f"Flatpak vendor archive {path} is unexpectedly small ({size} bytes)")
+    digest = sha256_file(path)
+    file_count = 0
+    dir_count = 0
+    try:
+        with tarfile.open(path, "r:") as tar:
+            for member in tar:
+                if member.isfile():
+                    file_count += 1
+                elif member.isdir():
+                    dir_count += 1
+                else:
+                    raise AssertionError(
+                        f"Vendor archive {path} contains non-regular member {member.name!r} (type={member.type!r})"
+                    )
+    except tarfile.TarError as error:
+        raise AssertionError(f"Vendor archive {path} is not a valid uncompressed tar: {error}") from error
+    if file_count == 0:
+        raise AssertionError(f"Vendor archive {path} contains no files")
+    return digest, file_count, dir_count, size
+
+
+def verify_vendor_cargo_config(cargo_config_path):
+    path = Path(cargo_config_path)
+    if not path.is_file():
+        raise AssertionError(f"Missing Flatpak cargo-config.toml at {path}")
+    text = path.read_text(encoding="utf-8")
+    try:
+        parsed = tomllib.loads(text)
+    except tomllib.TOMLDecodeError as error:
+        raise AssertionError(f"cargo-config.toml is not valid TOML: {error}") from error
+    sources = parsed.get("source")
+    if not isinstance(sources, dict) or not sources:
+        raise AssertionError(f"cargo-config.toml missing non-empty [source] table: {parsed!r}")
+    vendored = sources.get("vendored-sources")
+    if not isinstance(vendored, dict) or vendored.get("directory") != "vendor":
+        raise AssertionError(
+            f"cargo-config.toml [source.vendored-sources] expected directory='vendor', got {vendored!r}"
+        )
+    if not any(
+        isinstance(entry, dict) and entry.get("replace-with") == "vendored-sources"
+        for key, entry in sources.items()
+        if key != "vendored-sources"
+    ):
+        raise AssertionError(
+            f"cargo-config.toml [source] has no replacement pointing to 'vendored-sources': {sources!r}"
+        )
+    return len(sources), text
 
 
 def verify_flatpak_generation(
@@ -1732,8 +1939,10 @@ def verify_flatpak_generation(
 
     expected_entries = {f"{identifier}.json", "share"}
     if not manifest_only:
-        expected_entries.add("cargo-sources.json")
+        expected_entries.update({FLATPAK_VENDOR_ARCHIVE, FLATPAK_VENDOR_CONFIG})
     actual_entries = {p.name for p in out_path.iterdir()}
+    if "cargo-sources.json" in actual_entries:
+        raise AssertionError(f"Legacy cargo-sources.json must not be emitted in {out_path}")
     if actual_entries != expected_entries:
         raise AssertionError(
             f"Unexpected entries in Flatpak output {out_path}: "
@@ -1756,17 +1965,17 @@ def verify_flatpak_generation(
     if not any(line.get("level") == "DEBUG" and line.get("message") == "published" for line in bundle_lines):
         raise AssertionError(f"Missing DEBUG 'published' event in bundle-linux: {bundle_lines!r}")
     if not manifest_only:
-        gen_lines = [
+        vendor_lines = [
             line for line in bundle_lines
-            if line.get("level") == "DEBUG" and line.get("message") == "source generator finished"
+            if line.get("level") == "DEBUG" and line.get("message") == "dependency vendoring finished"
         ]
-        if len(gen_lines) != 1:
+        if len(vendor_lines) != 1:
             raise AssertionError(
-                f"Expected one 'source generator finished' event in bundle-linux; saw {gen_lines!r}"
+                f"Expected one 'dependency vendoring finished' event in bundle-linux; saw {vendor_lines!r}"
             )
-        gen_fields = gen_lines[0].get("fields") or {}
-        if gen_fields.get("tool") != "flatpak-cargo-generator" or gen_fields.get("status") != 0:
-            raise AssertionError(f"Unexpected generator event fields: {gen_fields!r}")
+        vendor_fields = vendor_lines[0].get("fields") or {}
+        if vendor_fields.get("tool") != "cargo vendor" or vendor_fields.get("status") != 0:
+            raise AssertionError(f"Unexpected cargo vendor event fields: {vendor_fields!r}")
 
     want_config = norm_path(config)
     config_groups = [
@@ -1791,9 +2000,21 @@ def verify_flatpak_generation(
             "stdout": stdout,
             "stderr": stderr,
         },
-        planted_content_markers,
+        (*planted_content_markers, "flatpak-cargo-generator", "cargo-sources.json"),
     )
     check_no_text_leaks({"xtask.log": xtask_log}, disallowed_markers)
+
+    vendor_sha = None
+    vendor_file_count = 0
+    vendor_source_count = 0
+    vendor_size = 0
+    if not manifest_only:
+        vendor_sha, vendor_file_count, _vendor_dirs, vendor_size = verify_vendor_archive(
+            out_path / FLATPAK_VENDOR_ARCHIVE
+        )
+        vendor_source_count, _cfg_text = verify_vendor_cargo_config(
+            out_path / FLATPAK_VENDOR_CONFIG
+        )
 
     manifest_text = manifest_path.read_text(encoding="utf-8")
     verify_flatpak_manifest(
@@ -1805,20 +2026,9 @@ def verify_flatpak_generation(
         icon_path=icon_path,
         metainfo_path=metainfo_path,
         expect_network=expect_network,
+        expect_vendor_sources=(not manifest_only),
+        expected_vendor_sha256=vendor_sha,
     )
-
-    cargo_sources_count = 0
-    if not manifest_only:
-        sources_path = out_path / "cargo-sources.json"
-        try:
-            cargo_sources = json.loads(sources_path.read_text(encoding="utf-8"))
-        except json.JSONDecodeError as error:
-            raise AssertionError(f"cargo-sources.json is not valid JSON: {error}") from error
-        if not isinstance(cargo_sources, list) or not cargo_sources:
-            raise AssertionError("cargo-sources.json must be a non-empty JSON array")
-        if not all(isinstance(entry, dict) for entry in cargo_sources):
-            raise AssertionError("cargo-sources.json entries must be JSON objects")
-        cargo_sources_count = len(cargo_sources)
 
     share_dir = out_path / "share"
     desktop_path = share_dir / f"applications/{identifier}.desktop"
@@ -1861,10 +2071,16 @@ def verify_flatpak_generation(
             f"expected: {expected_desktop!r}"
         )
 
+    vendor_note = (
+        f"vendor.tar={vendor_file_count} files ({vendor_size / (1024 * 1024):.1f} MiB, sha256={vendor_sha[:12]}...), "
+        f"cargo-config.toml={vendor_source_count} sources"
+        if not manifest_only
+        else "manifest-only (no vendor archive)"
+    )
     evidence = [
         f"bundle-linux --format flatpak{' --manifest-only' if manifest_only else ''} exited 0 "
-        f"(commit={commit[:12]}, network={expect_network}, cargo_sources={cargo_sources_count}); "
-        "manifest fields, finish-args, file sources, PRODUCT_CONFIG, and trace verified.",
+        f"(commit={commit[:12]}, network={expect_network}, {vendor_note}); "
+        "manifest fields, finish-args, archive/file sources, PRODUCT_CONFIG, and trace verified.",
         verify_desktop_file_validate(desktop_path, runner=validator_runner),
     ]
     metainfo_bytes = None
@@ -2300,7 +2516,9 @@ def run_flatpak_manifest_case(source, results, target_dir, work_dir):
         )
         icon_width = png_width(icon_copy)
         out_dir = work_path / "out"
+        gen_started = time.monotonic()
         run = run_xtask_bundle_flatpak(source, out_dir, target_dir, config=config, manifest_only=False)
+        gen_elapsed = time.monotonic() - gen_started
         stdout_parts.append(f"=== flatpak-full ===\n{run['stdout']}")
         stderr_parts.append(f"=== flatpak-full ===\n{run['stderr']}")
         if run["lifecycle"]:
@@ -2331,8 +2549,12 @@ def run_flatpak_manifest_case(source, results, target_dir, work_dir):
             manifest_only=False,
             expect_network=False,
         )
+        checks_lines.append(f"[default] Generated manifest, vendor.tar, and cargo-config.toml in {gen_elapsed:.1f}s.")
         checks_lines.extend(f"[default] {line}" for line in evidence)
         extra_files[f"{identifier}.json"] = manifest_text
+        cargo_cfg_path = out_dir / FLATPAK_VENDOR_CONFIG
+        if cargo_cfg_path.is_file():
+            extra_files[FLATPAK_VENDOR_CONFIG] = cargo_cfg_path.read_text(encoding="utf-8")
         if metainfo_bytes is not None:
             extra_files[f"{identifier}.metainfo.xml"] = metainfo_bytes
 
@@ -2384,10 +2606,10 @@ def run_flatpak_manifest_case(source, results, target_dir, work_dir):
         extra_files["flatpak-builder-lint.json"] = json.dumps(lint_report, indent=2) + "\n"
 
         detail = (
-            f"Generated Flatpak manifest and cargo-sources.json at clean commit {commit[:12]}; "
-            "verified manifest fields, exact finish-args (network gated on network = true), "
-            "file sources, PRODUCT_CONFIG, desktop-file-validate, appstreamcli validate --no-net, "
-            "and flatpak-builder-lint manifest."
+            f"Generated Flatpak manifest, vendor.tar (SHA-256 verified), and cargo-config.toml at clean "
+            f"commit {commit[:12]} in {gen_elapsed:.1f}s; verified manifest fields, exact finish-args "
+            "(network gated on network = true), archive/file sources, PRODUCT_CONFIG, desktop-file-validate, "
+            "appstreamcli validate --no-net, and flatpak-builder-lint manifest."
         )
         status = "PASS"
     except Exception as error:
@@ -2460,7 +2682,9 @@ def run_flatpak_build_run_case(source, results, target_dir, work_dir, generated=
 
         if generated and Path(generated["manifest_path"]).is_file():
             manifest_path = Path(generated["manifest_path"])
-            checks_lines.append(f"Reusing validated Flatpak manifest {manifest_path.name} and cargo-sources.json.")
+            checks_lines.append(
+                f"Reusing validated Flatpak manifest {manifest_path.name}, vendor.tar, and cargo-config.toml."
+            )
         else:
             commit = verify_git_clean_at_pin(source)
             config, _cfg_text, _icon_copy, _meta = prepare_config(
@@ -2658,6 +2882,1191 @@ def run_flatpak_build_run_case(source, results, target_dir, work_dir, generated=
     )
 
 
+def _package_extra_toml():
+    return (
+        "[[file_types]]\n"
+        f"name = {toml_basic_string(PACKAGE_FILE_TYPE_NAME)}\n"
+        f"extensions = [{toml_basic_string(PACKAGE_FILE_TYPE_EXT)}]\n"
+        f"mime_type = {toml_basic_string(PACKAGE_FILE_TYPE_MIME)}\n\n"
+        "[release.linux]\n"
+        f"comment = {toml_basic_string(PLANTED_COMMENT)}\n"
+        f"categories = [{', '.join(toml_basic_string(c) for c in FULL_CATEGORIES)}]\n"
+        f"metainfo = {toml_basic_string(PLANTED_META_REL)}\n"
+        f"license = {toml_basic_string(PACKAGE_LICENSE)}\n"
+        f"license_file = {toml_basic_string(PACKAGE_LICENSE_REL)}\n"
+        f"description = {toml_basic_string(PACKAGE_DESCRIPTION)}\n"
+        f"maintainer = {toml_basic_string(PACKAGE_MAINTAINER)}\n"
+    )
+
+
+def _package_planted_content():
+    return (
+        PLANTED_COMMENT,
+        PLANTED_COMMENT_TOKEN,
+        EXPECTED_ESCAPED_COMMENT,
+        PLANTED_META_SUMMARY,
+        PLANTED_META_SUMMARY_TOKEN,
+        PLANTED_META_DESC,
+        PLANTED_META_DEV_NAME,
+        PLANTED_META_CAPTION,
+        PACKAGE_DESCRIPTION,
+        PACKAGE_DESCRIPTION_TOKEN,
+        PACKAGE_MAINTAINER,
+        PACKAGE_MAINTAINER_NAME,
+        PACKAGE_MAINTAINER_EMAIL,
+        PACKAGE_LICENSE_SENTINEL,
+        "<component",
+        "<summary",
+        "<description",
+        "<launchable",
+        "<content_rating",
+    )
+
+
+def expected_package_filename(fmt, file_name, version, arch):
+    if fmt == "deb":
+        return f"{file_name}_{version}_{deb_arch_for(arch)}.deb"
+    if fmt == "rpm":
+        return f"{file_name}-{version}-1.{rpm_arch_for(arch)}.rpm"
+    raise ValueError(f"Unsupported package format {fmt!r}")
+
+
+def run_xtask_bundle_package(source, fmt, out_dir, target_dir, *, config):
+    xtask_log_path = Path(target_dir) / "xtask.log"
+    lifecycle_path = Path(target_dir) / "lifecycle.jsonl"
+    offset = xtask_log_path.stat().st_size if xtask_log_path.is_file() else 0
+    if lifecycle_path.is_file():
+        lifecycle_path.unlink()
+    env = {
+        **os.environ,
+        "CARGO_TERM_COLOR": "never",
+        "XTASK_LIFECYCLE": XTASK_LIFECYCLE,
+    }
+    cmd = [
+        "cargo", "xtask", "bundle", "linux",
+        "--format", fmt,
+        "--config", str(config),
+        "--out", str(out_dir),
+    ]
+    started = time.monotonic()
+    proc = subprocess.run(
+        cmd,
+        cwd=source,
+        stdout=subprocess.PIPE,
+        stderr=subprocess.PIPE,
+        encoding="utf-8",
+        errors="replace",
+        env=env,
+    )
+    elapsed = time.monotonic() - started
+    lifecycle_text = (
+        lifecycle_path.read_text(encoding="utf-8", errors="replace")
+        if lifecycle_path.is_file()
+        else ""
+    )
+    xtask_log_delta = read_log_delta(xtask_log_path, offset)
+    return {
+        "returncode": proc.returncode,
+        "stdout": proc.stdout,
+        "stderr": proc.stderr,
+        "lifecycle": lifecycle_text,
+        "xtask_log": xtask_log_delta,
+        "elapsed": elapsed,
+    }
+
+
+def verify_package_bundle_run(
+    result,
+    *,
+    fmt,
+    arch,
+    product,
+    config,
+    out_dir,
+    allowed_config_paths,
+    disallowed_markers,
+    planted_content_markers,
+):
+    stdout = result["stdout"]
+    stderr = result["stderr"]
+    lifecycle = result["lifecycle"]
+    xtask_log = result["xtask_log"]
+    returncode = result["returncode"]
+
+    if returncode != 0:
+        raise AssertionError(
+            f"Expected `cargo xtask bundle linux --format {fmt}` to succeed "
+            f"(exit {returncode}): {stderr[-500:]}"
+        )
+
+    stdout_lines = [line.strip() for line in stdout.splitlines() if line.strip()]
+    _check_step_order(stdout_lines, PACKAGE_STEPS)
+
+    file_name = product_file_name(product["name"])
+    version = product["version"]
+    out_path = Path(out_dir)
+    if not out_path.is_dir():
+        raise AssertionError(f"Expected package output directory {out_path}")
+    expected_name = expected_package_filename(fmt, file_name, version, arch)
+    actual_entries = sorted(p.name for p in out_path.iterdir())
+    if actual_entries != [expected_name]:
+        raise AssertionError(
+            f"Unexpected entries in {fmt} output {out_path}: {actual_entries!r} != {[expected_name]!r}"
+        )
+    pkg_path = out_path / expected_name
+    if not pkg_path.is_file():
+        raise AssertionError(f"Missing expected {fmt} package {pkg_path}")
+
+    printed = _extract_printed_digests(stdout_lines)
+    if not printed or norm_path(printed[-1][1]) != norm_path(pkg_path):
+        raise AssertionError(f"Expected sha256 + {pkg_path} in stdout; saw {printed!r}")
+    actual_sha = sha256_file(pkg_path)
+    if printed[-1][0] != actual_sha:
+        raise AssertionError(f"{fmt} package sha256 mismatch: printed {printed[-1][0]} != actual {actual_sha}")
+
+    records = parse_lifecycle(lifecycle)
+    if not records:
+        raise AssertionError(f"Expected xtask lifecycle.jsonl records for {fmt} packaging")
+    _check_no_errors(records, xtask_log, forbid_warn=True)
+
+    bundle_groups = _find_groups(records, "bundle-linux")
+    if len(bundle_groups) != 1:
+        raise AssertionError(f"Expected one bundle-linux group, found {len(bundle_groups)}")
+    if (bundle_groups[0].get("fields") or {}).get("format") != fmt:
+        raise AssertionError(
+            f"Expected bundle-linux format={fmt!r}, got {bundle_groups[0].get('fields')!r}"
+        )
+    bundle_lines = _lines_for_group(records, bundle_groups[0]["id"])
+    expected_tool = "cargo-deb" if fmt == "deb" else "cargo-generate-rpm"
+    tool_lines = [
+        line for line in bundle_lines
+        if line.get("level") == "DEBUG"
+        and (line.get("fields") or {}).get("tool") == expected_tool
+        and (line.get("fields") or {}).get("status") == 0
+    ]
+    if len(tool_lines) != 1:
+        raise AssertionError(
+            f"Expected one DEBUG {expected_tool} status=0 event in bundle-linux; saw {bundle_lines!r}"
+        )
+    for expected_msg in ("metadata", "publish"):
+        if not any(line.get("level") == "DEBUG" and line.get("message") == expected_msg for line in bundle_lines):
+            raise AssertionError(f"Missing DEBUG {expected_msg!r} event in bundle-linux: {bundle_lines!r}")
+
+    want_config = norm_path(config)
+    config_groups = [
+        g for g in _find_groups(records, "build-config-read")
+        if norm_path(g.get("fields", {}).get("file", "")) == want_config
+    ]
+    if len(config_groups) != 1:
+        raise AssertionError(
+            f"Expected one build-config-read group for {config}, found {len(config_groups)}"
+        )
+
+    check_trace_no_extra_paths(
+        records,
+        allowed_config_paths=allowed_config_paths,
+        disallowed_markers=(*disallowed_markers, *planted_content_markers),
+        strict_extensions=True,
+        extra_forbidden=(".deb", ".rpm"),
+    )
+    check_no_text_leaks(
+        {
+            "lifecycle.jsonl": lifecycle,
+            "xtask.log": xtask_log,
+            "stdout": stdout,
+            "stderr": stderr,
+        },
+        planted_content_markers,
+    )
+    check_no_text_leaks({"xtask.log": xtask_log}, disallowed_markers)
+
+    elapsed = result.get("elapsed")
+    timing = f" in {elapsed:.1f}s" if isinstance(elapsed, (int, float)) else ""
+    evidence = [
+        f"bundle-linux --format {fmt} (version={version}) exited 0{timing} with steps "
+        f"{list(PACKAGE_STEPS)}, sha256={actual_sha[:12]}..., tool={expected_tool} status=0, "
+        "zero WARN/ERROR, no extra paths or maintainer/licence leaks."
+    ]
+    return evidence, pkg_path, actual_sha
+
+
+def parse_dpkg_deb_info(text):
+    fields = {}
+    current_key = None
+    for raw in text.splitlines():
+        if raw.startswith("  ") and current_key is not None:
+            fields[current_key] = fields[current_key] + "\n" + raw[2:]
+            continue
+        match = re.match(r"^ ([A-Za-z][A-Za-z0-9-]*):\s*(.*)$", raw)
+        if match:
+            current_key = match.group(1)
+            fields[current_key] = match.group(2).strip()
+        else:
+            current_key = None
+    return fields
+
+
+def parse_dpkg_deb_contents(text):
+    files = {}
+    for raw in text.splitlines():
+        line = raw.strip()
+        if not line:
+            continue
+        match = re.match(r"^(\S+)\s+\S+\s+\S+\s+\S+\s+\S+\s+(.+)$", line)
+        if not match:
+            continue
+        mode_str, path_str = match.group(1), match.group(2)
+        if mode_str.startswith("d") or path_str.endswith("/"):
+            continue
+        # Handle symlink arrows if any appear.
+        if " -> " in path_str:
+            path_str = path_str.split(" -> ", 1)[0]
+        rel = path_str.removeprefix("./").lstrip("/")
+        if rel:
+            files[rel] = mode_str
+    return files
+
+
+def parse_rpm_info(text):
+    fields = {}
+    lines = text.splitlines()
+    idx = 0
+    while idx < len(lines):
+        raw = lines[idx]
+        match = re.match(r"^([A-Za-z][A-Za-z0-9 _-]*?)\s*:\s*(.*)$", raw)
+        if match:
+            key = match.group(1).strip()
+            value = match.group(2).strip()
+            if key == "Description":
+                body = [value] if value else []
+                body.extend(lines[idx + 1:])
+                fields["Description"] = "\n".join(body).strip()
+                break
+            fields[key] = value
+        idx += 1
+    return fields
+
+
+def parse_rpm_contents(text):
+    return {line.strip() for line in text.splitlines() if line.strip()}
+
+
+def parse_rpm_requires(text):
+    return [line.strip() for line in text.splitlines() if line.strip()]
+
+
+def analyze_package_dependencies(fmt, raw_text):
+    if fmt == "deb":
+        entries = [item.strip() for item in raw_text.split(",") if item.strip()]
+        field_name = "Depends"
+    elif fmt == "rpm":
+        entries = parse_rpm_requires(raw_text)
+        field_name = "Requires"
+    else:
+        raise ValueError(f"Unsupported package format {fmt!r}")
+
+    lower_entries = [(entry, entry.lower()) for entry in entries]
+
+    def match_group(group):
+        matched = {}
+        missing = []
+        for canonical, patterns in group:
+            hits = [
+                entry for entry, lowered in lower_entries
+                if any(pat in lowered for pat in patterns)
+            ]
+            matched[canonical] = hits
+            if not hits:
+                missing.append(canonical)
+        return matched, missing
+
+    linked_matches, missing_linked = match_group(GPUI_LINKED_LIBRARIES)
+    dlopen_matches, missing_dlopen = match_group(DLOPEN_RUNTIME_LIBRARIES)
+
+    if missing_dlopen:
+        yard_finding = (
+            f"YARD finding: .{fmt} {field_name} does not declare dlopen-loaded runtime "
+            f"libraries ({', '.join(missing_dlopen)}); automatic ELF dependency discovery "
+            "records only DT_NEEDED links."
+        )
+    else:
+        yard_finding = None
+
+    return {
+        "format": fmt,
+        "field": field_name,
+        "entries": entries,
+        "linked_libraries": linked_matches,
+        "missing_linked": missing_linked,
+        "dlopen_libraries": dlopen_matches,
+        "missing_dlopen": missing_dlopen,
+        "yard_finding": yard_finding,
+    }
+
+
+def verify_package_dependencies(fmt, raw_text):
+    analysis = analyze_package_dependencies(fmt, raw_text)
+    if not analysis["entries"]:
+        raise AssertionError(f".{fmt} {analysis['field']} is empty")
+    if analysis["missing_linked"]:
+        raise AssertionError(
+            f".{fmt} {analysis['field']} missing expected GPUI-linked libraries "
+            f"{analysis['missing_linked']!r}; declared: {analysis['entries']!r}"
+        )
+    return analysis
+
+
+def _verify_extracted_package_tree(
+    extract_dir,
+    *,
+    fmt,
+    product,
+    license_rel,
+    validator_runner=run_validator,
+):
+    root = Path(extract_dir)
+    identifier = product["identifier"]
+    name = product["name"]
+    version = product["version"]
+    url_scheme = product["url_scheme"]
+    file_name = product_file_name(name)
+
+    bin_path = root / f"usr/bin/{file_name}"
+    if not bin_path.is_file() or not bin_path.read_bytes().startswith(b"\x7fELF"):
+        raise AssertionError(f"Extracted {fmt} usr/bin/{file_name} is missing or not an ELF binary")
+
+    lic_path = root / license_rel
+    if not lic_path.is_file():
+        raise AssertionError(f"Extracted {fmt} package missing licence file {license_rel}")
+    lic_text = lic_path.read_text(encoding="utf-8", errors="replace")
+    if PACKAGE_LICENSE_SENTINEL not in lic_text:
+        raise AssertionError(
+            f"Extracted {fmt} {license_rel} missing test licence sentinel {PACKAGE_LICENSE_SENTINEL!r}"
+        )
+    if "GNU GENERAL PUBLIC LICENSE" in lic_text:
+        raise AssertionError(
+            f"Extracted {fmt} {license_rel} unexpectedly contains workspace GPL licence text"
+        )
+
+    desktop_path = root / f"usr/share/applications/{identifier}.desktop"
+    desktop_fields = parse_desktop_entry(desktop_path.read_text(encoding="utf-8"))
+    expected_desktop = {
+        "Version": "1.0",
+        "Type": "Application",
+        "Name": name,
+        "Exec": f"{file_name} %U",
+        "TryExec": file_name,
+        "Icon": identifier,
+        "StartupNotify": "true",
+        "StartupWMClass": identifier,
+        "MimeType": f"x-scheme-handler/{url_scheme};{PACKAGE_FILE_TYPE_MIME};",
+        "Comment": EXPECTED_ESCAPED_COMMENT,
+        "Categories": EXPECTED_CATEGORIES_VALUE,
+    }
+    if desktop_fields != expected_desktop:
+        raise AssertionError(
+            f"Extracted {fmt} desktop entry mismatch:\nactual:   {desktop_fields!r}\n"
+            f"expected: {expected_desktop!r}"
+        )
+
+    mime_path = root / f"usr/share/mime/packages/{identifier}.xml"
+    mime_text = mime_path.read_text(encoding="utf-8")
+    if PACKAGE_FILE_TYPE_MIME not in mime_text or f"*.{PACKAGE_FILE_TYPE_EXT}" not in mime_text:
+        raise AssertionError(
+            f"Extracted {fmt} MIME XML missing {PACKAGE_FILE_TYPE_MIME} / *.{PACKAGE_FILE_TYPE_EXT}"
+        )
+
+    metainfo_path = root / f"usr/share/metainfo/{identifier}.metainfo.xml"
+    metainfo_text = metainfo_path.read_text(encoding="utf-8")
+    verify_metainfo_xml(
+        metainfo_text,
+        expected_id=identifier,
+        expected_name=name,
+        expected_version=version,
+    )
+
+    return [
+        verify_desktop_file_validate(desktop_path, runner=validator_runner),
+        verify_appstreamcli_validate(metainfo_path, runner=validator_runner),
+        f"Verified extracted {fmt} ELF binary, MIME XML, and {license_rel} sentinel (no GPL substitution).",
+    ]
+
+
+def verify_deb_package(
+    deb_path,
+    *,
+    product,
+    arch,
+    icon_width,
+    extract_dir,
+    runner=_run_cmd,
+    validator_runner=run_validator,
+    which=shutil.which,
+):
+    dpkg_deb = which("dpkg-deb")
+    if not dpkg_deb:
+        raise AssertionError("Required tool `dpkg-deb` is not installed on PATH")
+
+    i_code, info_out, i_err = runner([dpkg_deb, "-I", str(deb_path)], timeout=60)
+    if i_code != 0:
+        raise AssertionError(f"dpkg-deb -I failed (exit {i_code}): {i_err.strip()}")
+    c_code, contents_out, c_err = runner([dpkg_deb, "-c", str(deb_path)], timeout=60)
+    if c_code != 0:
+        raise AssertionError(f"dpkg-deb -c failed (exit {c_code}): {c_err.strip()}")
+
+    fields = parse_dpkg_deb_info(info_out)
+    file_name = product_file_name(product["name"])
+    identifier = product["identifier"]
+    version = product["version"]
+    expected_arch = deb_arch_for(arch)
+
+    for key, want in (
+        ("Package", file_name),
+        ("Version", version),
+        ("Architecture", expected_arch),
+        ("Maintainer", PACKAGE_MAINTAINER),
+    ):
+        if fields.get(key) != want:
+            raise AssertionError(
+                f"dpkg-deb -I {key!r} mismatch: actual={fields.get(key)!r}, expected={want!r}"
+            )
+    if PACKAGE_DESCRIPTION not in fields.get("Description", ""):
+        raise AssertionError(
+            f"dpkg-deb -I Description missing expected text: {fields.get('Description')!r}"
+        )
+
+    depends_raw = fields.get("Depends", "")
+    dep_analysis = verify_package_dependencies("deb", depends_raw)
+
+    files = parse_dpkg_deb_contents(contents_out)
+    if any("install.sh" in rel for rel in files):
+        raise AssertionError(f"dpkg-deb -c unexpectedly contains install.sh: {sorted(files)!r}")
+    expected_paths = {
+        f"usr/bin/{file_name}",
+        f"usr/share/applications/{identifier}.desktop",
+        f"usr/share/icons/hicolor/512x512/apps/{identifier}.png",
+        f"usr/share/mime/packages/{identifier}.xml",
+        f"usr/share/metainfo/{identifier}.metainfo.xml",
+        f"usr/share/doc/{file_name}/copyright",
+        *(f"usr/share/doc/{file_name}/{notice}" for notice in NOTICES),
+    }
+    if icon_width >= 1024:
+        expected_paths.add(f"usr/share/icons/hicolor/1024x1024/apps/{identifier}.png")
+    missing_paths = sorted(expected_paths - set(files))
+    if missing_paths:
+        raise AssertionError(f"dpkg-deb -c missing expected paths {missing_paths!r}; saw {sorted(files)!r}")
+    bin_mode = files[f"usr/bin/{file_name}"]
+    if "x" not in bin_mode:
+        raise AssertionError(f"dpkg-deb -c usr/bin/{file_name} is not executable (mode {bin_mode!r})")
+
+    extract_path = Path(extract_dir)
+    extract_path.mkdir(parents=True, exist_ok=True)
+    x_code, _x_out, x_err = runner([dpkg_deb, "-x", str(deb_path), str(extract_path)], timeout=60)
+    if x_code != 0:
+        raise AssertionError(f"dpkg-deb -x failed (exit {x_code}): {x_err.strip()}")
+    tree_evidence = _verify_extracted_package_tree(
+        extract_path,
+        fmt="deb",
+        product=product,
+        license_rel=f"usr/share/doc/{file_name}/copyright",
+        validator_runner=validator_runner,
+    )
+
+    evidence = [
+        f"dpkg-deb -I verified Package={file_name}, Version={version}, Architecture={expected_arch}, "
+        "Maintainer, and Description.",
+        f"dpkg-deb -c verified {len(expected_paths)} required files under /usr/bin and /usr/share (no install.sh).",
+        f"Recorded real .deb Depends ({len(dep_analysis['entries'])} entries): {depends_raw}",
+        f"Verified GPUI-linked libraries in .deb Depends: {dep_analysis['linked_libraries']}.",
+        f"Checked dlopen-loaded libraries in .deb Depends: {dep_analysis['dlopen_libraries']}.",
+    ]
+    if dep_analysis["yard_finding"]:
+        evidence.append(dep_analysis["yard_finding"])
+    evidence.extend(tree_evidence)
+
+    artifacts = {
+        "dpkg-deb-info.txt": info_out,
+        "dpkg-deb-contents.txt": contents_out,
+        "depends.txt": depends_raw + "\n",
+        "dependency-analysis.json": json.dumps(dep_analysis, indent=2) + "\n",
+    }
+    return evidence, dep_analysis, artifacts
+
+
+def extract_rpm_archive(rpm_path, extract_dir, *, which=shutil.which):
+    rpm2cpio = which("rpm2cpio")
+    cpio = which("cpio")
+    if not rpm2cpio or not cpio:
+        raise AssertionError("Required tools `rpm2cpio` and `cpio` must be installed on PATH")
+    extract_path = Path(extract_dir)
+    extract_path.mkdir(parents=True, exist_ok=True)
+    p1 = subprocess.Popen([rpm2cpio, str(rpm_path)], stdout=subprocess.PIPE, stderr=subprocess.PIPE)
+    p2 = subprocess.Popen(
+        [cpio, "-idmu", "--quiet"],
+        cwd=extract_path,
+        stdin=p1.stdout,
+        stdout=subprocess.PIPE,
+        stderr=subprocess.PIPE,
+    )
+    assert p1.stdout is not None
+    p1.stdout.close()
+    _out2, err2 = p2.communicate(timeout=120)
+    err1 = p1.stderr.read() if p1.stderr is not None else b""
+    rc1 = p1.wait(timeout=30)
+    if rc1 != 0 or p2.returncode != 0:
+        raise AssertionError(
+            f"rpm2cpio|cpio failed (rpm2cpio={rc1}, cpio={p2.returncode}): "
+            f"{err1.decode('utf-8', 'replace')} {err2.decode('utf-8', 'replace')}"
+        )
+
+
+def verify_rpm_package(
+    rpm_path,
+    *,
+    product,
+    arch,
+    icon_width,
+    extract_dir,
+    runner=_run_cmd,
+    extractor=extract_rpm_archive,
+    validator_runner=run_validator,
+    which=shutil.which,
+):
+    rpm_bin = which("rpm")
+    if not rpm_bin:
+        raise AssertionError("Required tool `rpm` is not installed on PATH")
+
+    i_code, info_out, i_err = runner([rpm_bin, "-qip", str(rpm_path)], timeout=60)
+    if i_code != 0:
+        raise AssertionError(f"rpm -qip failed (exit {i_code}): {i_err.strip()}")
+    l_code, contents_out, l_err = runner([rpm_bin, "-qlp", str(rpm_path)], timeout=60)
+    if l_code != 0:
+        raise AssertionError(f"rpm -qlp failed (exit {l_code}): {l_err.strip()}")
+    r_code, req_out, r_err = runner([rpm_bin, "-qRp", str(rpm_path)], timeout=60)
+    if r_code != 0:
+        raise AssertionError(f"rpm -qRp failed (exit {r_code}): {r_err.strip()}")
+
+    fields = parse_rpm_info(info_out)
+    file_name = product_file_name(product["name"])
+    identifier = product["identifier"]
+    version = product["version"]
+    expected_arch = rpm_arch_for(arch)
+
+    for key, want in (
+        ("Name", file_name),
+        ("Version", version),
+        ("Architecture", expected_arch),
+        ("License", PACKAGE_LICENSE),
+    ):
+        if fields.get(key) != want:
+            raise AssertionError(
+                f"rpm -qip {key!r} mismatch: actual={fields.get(key)!r}, expected={want!r}"
+            )
+    if PACKAGE_DESCRIPTION not in fields.get("Summary", "") and PACKAGE_DESCRIPTION not in fields.get("Description", ""):
+        raise AssertionError(
+            f"rpm -qip Summary/Description missing expected text: "
+            f"Summary={fields.get('Summary')!r}, Description={fields.get('Description')!r}"
+        )
+
+    dep_analysis = verify_package_dependencies("rpm", req_out)
+
+    listed = parse_rpm_contents(contents_out)
+    if any("install.sh" in item for item in listed):
+        raise AssertionError(f"rpm -qlp unexpectedly contains install.sh: {sorted(listed)!r}")
+    expected_paths = {
+        f"/usr/bin/{file_name}",
+        f"/usr/share/applications/{identifier}.desktop",
+        f"/usr/share/icons/hicolor/512x512/apps/{identifier}.png",
+        f"/usr/share/mime/packages/{identifier}.xml",
+        f"/usr/share/metainfo/{identifier}.metainfo.xml",
+        f"/usr/share/licenses/{file_name}/LICENSE",
+        *(f"/usr/share/doc/{file_name}/{notice}" for notice in NOTICES),
+    }
+    if icon_width >= 1024:
+        expected_paths.add(f"/usr/share/icons/hicolor/1024x1024/apps/{identifier}.png")
+    missing_paths = sorted(expected_paths - listed)
+    if missing_paths:
+        raise AssertionError(f"rpm -qlp missing expected paths {missing_paths!r}; saw {sorted(listed)!r}")
+
+    extractor(rpm_path, extract_dir)
+    tree_evidence = _verify_extracted_package_tree(
+        extract_dir,
+        fmt="rpm",
+        product=product,
+        license_rel=f"usr/share/licenses/{file_name}/LICENSE",
+        validator_runner=validator_runner,
+    )
+
+    evidence = [
+        f"rpm -qip verified Name={file_name}, Version={version}, Architecture={expected_arch}, "
+        f"License={PACKAGE_LICENSE!r}, and Summary/Description.",
+        f"rpm -qlp verified {len(expected_paths)} required files under /usr/bin and /usr/share (no install.sh).",
+        f"Recorded real .rpm Requires ({len(dep_analysis['entries'])} entries): {', '.join(dep_analysis['entries'])}",
+        f"Verified GPUI-linked libraries in .rpm Requires: {dep_analysis['linked_libraries']}.",
+        f"Checked dlopen-loaded libraries in .rpm Requires: {dep_analysis['dlopen_libraries']}.",
+    ]
+    if dep_analysis["yard_finding"]:
+        evidence.append(dep_analysis["yard_finding"])
+    evidence.extend(tree_evidence)
+
+    artifacts = {
+        "rpm-info.txt": info_out,
+        "rpm-contents.txt": contents_out,
+        "requires.txt": req_out,
+        "dependency-analysis.json": json.dumps(dep_analysis, indent=2) + "\n",
+    }
+    return evidence, dep_analysis, artifacts
+
+
+def build_container_lifecycle_script(fmt):
+    if fmt == "deb":
+        install_v1 = 'apt-get update -q && (cd /tmp/pkgs && apt-get install -y -q "./${PKG_V1}")'
+        query_v1 = (
+            'v1_ver=$(dpkg-query -W -f=\'${Version}\\n\' "${APP_NAME}")\n'
+            'v1_status=$(dpkg-query -W -f=\'${Status}\\n\' "${APP_NAME}")\n'
+            'printf \'%s\\n\' "${v1_ver}" > /out/v1-installed-version.txt\n'
+            'printf \'%s\\n\' "${v1_status}" > /out/v1-installed-status.txt\n'
+            '[ "${v1_ver}" = "${VERSION_V1}" ]\n'
+            '[ "${v1_status}" = "install ok installed" ]'
+        )
+        license_path = '/usr/share/doc/${APP_NAME}/copyright'
+        extra_remove_paths = '"/usr/share/doc/${APP_NAME}/copyright" "/usr/share/licenses/${APP_NAME}/LICENSE"'
+        install_xvfb = "apt-get install -y -q --no-install-recommends xvfb xauth xdotool"
+        install_vulkan = "apt-get install -y -q --no-install-recommends libvulkan1 mesa-vulkan-drivers"
+        upgrade_v2 = '(cd /tmp/pkgs && apt-get install -y -q "./${PKG_V2}")'
+        query_v2 = (
+            'v2_ver=$(dpkg-query -W -f=\'${Version}\\n\' "${APP_NAME}")\n'
+            'printf \'%s\\n\' "${v2_ver}" > /out/v2-installed-version.txt\n'
+            '[ "${v2_ver}" = "${VERSION_V2}" ]'
+        )
+        remove_pkg = (
+            'apt-get remove -y -q "${APP_NAME}"\n'
+            'post_status=$(dpkg-query -W -f=\'${Status}\\n\' "${APP_NAME}" 2>/dev/null || echo "not-installed")\n'
+            'printf \'%s\\n\' "${post_status}" > /out/post-remove-status.txt\n'
+            '[ "${post_status}" != "install ok installed" ]'
+        )
+    elif fmt == "rpm":
+        install_v1 = '(cd /tmp/pkgs && dnf install -y -q "./${PKG_V1}")'
+        query_v1 = (
+            'v1_ver=$(rpm -q --qf \'%{VERSION}\\n\' "${APP_NAME}")\n'
+            'printf \'%s\\n\' "${v1_ver}" > /out/v1-installed-version.txt\n'
+            'printf \'installed\\n\' > /out/v1-installed-status.txt\n'
+            '[ "${v1_ver}" = "${VERSION_V1}" ]'
+        )
+        license_path = '/usr/share/licenses/${APP_NAME}/LICENSE'
+        extra_remove_paths = '"/usr/share/licenses/${APP_NAME}/LICENSE"'
+        install_xvfb = "dnf install -y -q xorg-x11-server-Xvfb xorg-x11-xauth which xdotool"
+        install_vulkan = "dnf install -y -q vulkan-loader mesa-vulkan-drivers"
+        upgrade_v2 = '(cd /tmp/pkgs && dnf upgrade -y -q "./${PKG_V2}")'
+        query_v2 = (
+            'v2_ver=$(rpm -q --qf \'%{VERSION}\\n\' "${APP_NAME}")\n'
+            'printf \'%s\\n\' "${v2_ver}" > /out/v2-installed-version.txt\n'
+            '[ "${v2_ver}" = "${VERSION_V2}" ]'
+        )
+        remove_pkg = (
+            'dnf remove -y -q "${APP_NAME}"\n'
+            'if rpm -q "${APP_NAME}" >/dev/null 2>&1; then\n'
+            '    echo "Package still installed after dnf remove" >&2\n'
+            '    exit 1\n'
+            'fi\n'
+            'printf \'not-installed\\n\' > /out/post-remove-status.txt'
+        )
+    else:
+        raise ValueError(f"Unsupported package format {fmt!r}")
+
+    return f"""set -eu
+trap 'chown -R "${{HOST_UID}}:${{HOST_GID}}" /out 2>/dev/null || true' EXIT
+
+mkdir -p /tmp/pkgs
+cp "/pkgs/${{PKG_V1}}" "/pkgs/${{PKG_V2}}" /tmp/pkgs/
+chmod 0755 /tmp/pkgs
+chmod 0644 /tmp/pkgs/*
+
+echo "=== phase: install-v1 ==="
+{install_v1}
+{query_v1}
+
+echo "=== phase: verify-v1-files ==="
+for p in \
+    "/usr/bin/${{APP_NAME}}" \
+    "/usr/share/applications/${{APP_ID}}.desktop" \
+    "/usr/share/icons/hicolor/512x512/apps/${{APP_ID}}.png" \
+    "/usr/share/mime/packages/${{APP_ID}}.xml" \
+    "/usr/share/metainfo/${{APP_ID}}.metainfo.xml" \
+    "{license_path}" \
+    "/usr/share/doc/${{APP_NAME}}/VSCode-NOTICE" \
+    "/usr/share/doc/${{APP_NAME}}/Fonts-NOTICE" \
+    "/usr/share/doc/${{APP_NAME}}/Lilex-OFL.txt" \
+    "/usr/share/doc/${{APP_NAME}}/Lucide-NOTICE"; do
+    [ -f "$p" ] || {{ echo "MISSING after install: $p" >&2; exit 1; }}
+done
+if [ "${{HAS_ICON_1024}}" = "1" ]; then
+    [ -f "/usr/share/icons/hicolor/1024x1024/apps/${{APP_ID}}.png" ] || {{ echo "MISSING 1024 icon" >&2; exit 1; }}
+fi
+[ -x "/usr/bin/${{APP_NAME}}" ]
+grep -Fq "${{LICENSE_SENTINEL}}" "{license_path}"
+! grep -Fq "GNU GENERAL PUBLIC LICENSE" "{license_path}"
+grep -Fq "version=\\"${{VERSION_V1}}\\"" "/usr/share/metainfo/${{APP_ID}}.metainfo.xml"
+
+ldd "/usr/bin/${{APP_NAME}}" > /out/v1-ldd.txt 2>&1
+if grep -Fq "not found" /out/v1-ldd.txt; then
+    echo "Unresolved shared libraries after install:" >&2
+    cat /out/v1-ldd.txt >&2
+    exit 1
+fi
+
+run_app_probe() {{
+    probe=$1
+    home_dir="/tmp/yh-${{probe}}"
+    rm -rf "${{home_dir}}"
+    mkdir -p "${{home_dir}}"
+    out_prefix="/out/${{probe}}"
+    xvfb-run -a -s "-screen 0 1280x720x24" sh -c '
+        export YARD_HOME="$1"
+        export YARD_LIFECYCLE="info,yard_shell=debug,yard_ui=debug,yard_app=debug"
+        export XDG_SESSION_TYPE="x11"
+        unset WAYLAND_DISPLAY
+        "/usr/bin/$2" >"$3-stdout.log" 2>"$3-stderr.log" &
+        pid=$!
+        win_id=""
+        i=0
+        while [ "$i" -lt 40 ]; do
+            if [ -f "$YARD_HOME/logs/lifecycle.jsonl" ]; then
+                if grep -Fq "\\"window-open\\"" "$YARD_HOME/logs/lifecycle.jsonl"; then
+                    if command -v xdotool >/dev/null 2>&1; then
+                        win_id=$(xdotool search --onlyvisible --pid "$pid" 2>/dev/null | head -n 1 || true)
+                    fi
+                    sleep 1
+                    break
+                fi
+            fi
+            if ! kill -0 "$pid" 2>/dev/null; then
+                break
+            fi
+            sleep 0.25
+            i=$((i + 1))
+        done
+        if [ -n "$win_id" ]; then
+            printf "%s\\n" "$win_id" > "$3-window-id.txt"
+        fi
+        if kill -0 "$pid" 2>/dev/null; then
+            kill -TERM "$pid" 2>/dev/null || true
+            j=0
+            while [ "$j" -lt 20 ] && kill -0 "$pid" 2>/dev/null; do
+                sleep 0.2
+                j=$((j + 1))
+            done
+            kill -KILL "$pid" 2>/dev/null || true
+        fi
+        if wait "$pid" 2>/dev/null; then
+            printf "0\\n" > "$3-exit.txt"
+        else
+            printf "%s\\n" "$?" > "$3-exit.txt"
+        fi
+    ' _ "${{home_dir}}" "${{APP_NAME}}" "${{out_prefix}}" || true
+    if [ -f "${{home_dir}}/logs/lifecycle.jsonl" ]; then
+        cp "${{home_dir}}/logs/lifecycle.jsonl" "${{out_prefix}}-lifecycle.jsonl"
+    fi
+    if [ -f "${{home_dir}}/logs/${{APP_NAME}}.log" ]; then
+        cp "${{home_dir}}/logs/${{APP_NAME}}.log" "${{out_prefix}}-diag.log"
+    fi
+}}
+
+echo "=== phase: run-v1-declared-deps ==="
+{install_xvfb}
+run_app_probe "v1-declared-deps"
+
+if [ ! -f /out/v1-declared-deps-lifecycle.jsonl ] || ! grep -Fq '"window-open"' /out/v1-declared-deps-lifecycle.jsonl; then
+    echo "=== phase: run-v1-with-vulkan ==="
+    {install_vulkan}
+    run_app_probe "v1-with-vulkan"
+fi
+
+echo "=== phase: upgrade-v2 ==="
+{upgrade_v2}
+{query_v2}
+grep -Fq "version=\\"${{VERSION_V2}}\\"" "/usr/share/metainfo/${{APP_ID}}.metainfo.xml"
+run_app_probe "v2-upgraded"
+
+echo "=== phase: remove ==="
+{remove_pkg}
+for p in \
+    "/usr/bin/${{APP_NAME}}" \
+    "/usr/share/applications/${{APP_ID}}.desktop" \
+    "/usr/share/icons/hicolor/512x512/apps/${{APP_ID}}.png" \
+    "/usr/share/icons/hicolor/1024x1024/apps/${{APP_ID}}.png" \
+    "/usr/share/mime/packages/${{APP_ID}}.xml" \
+    "/usr/share/metainfo/${{APP_ID}}.metainfo.xml" \
+    {extra_remove_paths} \
+    "/usr/share/doc/${{APP_NAME}}/VSCode-NOTICE" \
+    "/usr/share/doc/${{APP_NAME}}/Fonts-NOTICE" \
+    "/usr/share/doc/${{APP_NAME}}/Lilex-OFL.txt" \
+    "/usr/share/doc/${{APP_NAME}}/Lucide-NOTICE"; do
+    if [ -e "$p" ] || [ -L "$p" ]; then
+        echo "LEFTOVER after remove: $p" >&2
+        exit 1
+    fi
+done
+printf 'all-files-gone\\n' > /out/post-remove-verified.txt
+echo "=== done ==="
+"""
+
+
+def _read_optional_text(path):
+    p = Path(path)
+    return p.read_text(encoding="utf-8", errors="replace").strip() if p.is_file() else ""
+
+
+def _inspect_probe_trace(out_dir, probe_name, *, expected_name, expected_version):
+    out_path = Path(out_dir)
+    trace_path = out_path / f"{probe_name}-lifecycle.jsonl"
+    stderr_text = _read_optional_text(out_path / f"{probe_name}-stderr.log")
+    win_id = _read_optional_text(out_path / f"{probe_name}-window-id.txt")
+    exit_code = _read_optional_text(out_path / f"{probe_name}-exit.txt")
+    if not trace_path.is_file():
+        raise AssertionError(
+            f"Container probe {probe_name!r} did not write lifecycle.jsonl "
+            f"(exit={exit_code!r}, stderr={stderr_text[-400:]!r})"
+        )
+    trace_text = trace_path.read_text(encoding="utf-8", errors="replace")
+    records = parse_lifecycle(trace_text)
+    run_starts = [r for r in records if r.get("kind") == "run-start"]
+    if not run_starts:
+        raise AssertionError(f"Container probe {probe_name!r} lifecycle.jsonl missing run-start")
+    actual_name = run_starts[0].get("name")
+    actual_version = run_starts[0].get("version")
+    if actual_name != expected_name or actual_version != expected_version:
+        raise AssertionError(
+            f"Container probe {probe_name!r} run-start mismatch: "
+            f"actual=({actual_name!r}, {actual_version!r}), expected=({expected_name!r}, {expected_version!r})"
+        )
+    window_opens = _find_groups(records, "window-open")
+    return {
+        "probe": probe_name,
+        "run_start_name": actual_name,
+        "run_start_version": actual_version,
+        "window_open": bool(window_opens),
+        "window_id": win_id or None,
+        "exit_code": exit_code or None,
+        "stderr_tail": stderr_text[-300:] if stderr_text else "",
+        "lifecycle_text": trace_text,
+    }
+
+
+def verify_container_lifecycle_outputs(out_dir, *, fmt, product, v1_version, v2_version):
+    out_path = Path(out_dir)
+    v1_ver = _read_optional_text(out_path / "v1-installed-version.txt")
+    if v1_ver != v1_version:
+        raise AssertionError(
+            f"Container {fmt} v1 installed version mismatch: actual={v1_ver!r}, expected={v1_version!r}"
+        )
+    ldd_text = _read_optional_text(out_path / "v1-ldd.txt")
+    if not ldd_text or "not found" in ldd_text:
+        raise AssertionError(f"Container {fmt} ldd check failed:\n{ldd_text}")
+
+    probe_v1_declared = _inspect_probe_trace(
+        out_path, "v1-declared-deps",
+        expected_name=product["name"], expected_version=v1_version,
+    )
+    probe_v1_vulkan = None
+    if (out_path / "v1-with-vulkan-lifecycle.jsonl").is_file() or (out_path / "v1-with-vulkan-exit.txt").is_file():
+        probe_v1_vulkan = _inspect_probe_trace(
+            out_path, "v1-with-vulkan",
+            expected_name=product["name"], expected_version=v1_version,
+        )
+
+    v2_ver = _read_optional_text(out_path / "v2-installed-version.txt")
+    if v2_ver != v2_version:
+        raise AssertionError(
+            f"Container {fmt} v2 upgraded version mismatch: actual={v2_ver!r}, expected={v2_version!r}"
+        )
+    probe_v2 = _inspect_probe_trace(
+        out_path, "v2-upgraded",
+        expected_name=product["name"], expected_version=v2_version,
+    )
+
+    post_remove_status = _read_optional_text(out_path / "post-remove-status.txt")
+    if not post_remove_status or post_remove_status == "install ok installed":
+        raise AssertionError(f"Container {fmt} package still reported installed after remove: {post_remove_status!r}")
+    post_remove_verified = _read_optional_text(out_path / "post-remove-verified.txt")
+    if post_remove_verified != "all-files-gone":
+        raise AssertionError(
+            f"Container {fmt} post-remove file cleanup did not complete: {post_remove_verified!r}"
+        )
+
+    image = DEBIAN_CONTAINER_IMAGE if fmt == "deb" else FEDORA_CONTAINER_IMAGE
+    if probe_v1_declared["window_open"]:
+        run_note = (
+            f"xvfb-run opened a window with declared deps alone "
+            f"(window_id={probe_v1_declared['window_id'] or 'none'})."
+        )
+    elif probe_v1_vulkan and probe_v1_vulkan["window_open"]:
+        run_note = (
+            "xvfb-run logged run-start with declared deps alone but needed Vulkan/Mesa "
+            f"installed to reach window-open (window_id={probe_v1_vulkan['window_id'] or 'none'})."
+        )
+    else:
+        tail = (probe_v1_vulkan or probe_v1_declared)["stderr_tail"]
+        run_note = (
+            "xvfb-run verified binary execution and lifecycle run-start for v1 and v2; "
+            f"no window opened under Xvfb (stderr={tail[:160]!r})."
+        )
+
+    evidence = [
+        f"Container ({image}): installed v1={v1_version} resolving deps from archive; ldd reported zero missing libraries.",
+        f"Container ({image}): v1 xvfb-run run-start={product['name']} {v1_version}; {run_note}",
+        f"Container ({image}): upgraded to v2={v2_version}, verified metainfo and v2 xvfb-run run-start={v2_version}.",
+        f"Container ({image}): removed package (status={post_remove_status!r}) and verified all /usr/bin and /usr/share files are gone.",
+    ]
+    summary = {
+        "image": image,
+        "v1_installed_version": v1_ver,
+        "v2_installed_version": v2_ver,
+        "post_remove_status": post_remove_status,
+        "v1_declared_deps": {k: v for k, v in probe_v1_declared.items() if k != "lifecycle_text"},
+        "v1_with_vulkan": (
+            {k: v for k, v in probe_v1_vulkan.items() if k != "lifecycle_text"}
+            if probe_v1_vulkan is not None
+            else None
+        ),
+        "v2_upgraded": {k: v for k, v in probe_v2.items() if k != "lifecycle_text"},
+        "run_note": run_note,
+    }
+    artifacts = {
+        "v1-ldd.txt": ldd_text + "\n",
+        "v1-lifecycle.jsonl": (probe_v1_vulkan or probe_v1_declared)["lifecycle_text"],
+        "v2-lifecycle.jsonl": probe_v2["lifecycle_text"],
+        "container-summary.json": json.dumps(summary, indent=2) + "\n",
+    }
+    return evidence, summary, artifacts
+
+
+def run_package_container_test(
+    fmt,
+    v1_pkg,
+    v2_pkg,
+    *,
+    product,
+    v1_version,
+    v2_version,
+    has_icon_1024,
+    work_dir,
+    runner=_run_cmd,
+    which=shutil.which,
+):
+    docker_bin = which("docker")
+    if not docker_bin:
+        raise AssertionError("Required tool `docker` is not installed on PATH")
+    image = DEBIAN_CONTAINER_IMAGE if fmt == "deb" else FEDORA_CONTAINER_IMAGE
+    work_path = Path(work_dir).resolve()
+    pkgs_dir = work_path / "pkgs"
+    out_dir = work_path / "container-out"
+    pkgs_dir.mkdir(parents=True, exist_ok=True)
+    out_dir.mkdir(parents=True, exist_ok=True)
+    if os.name != "nt":
+        os.chmod(pkgs_dir, 0o755)
+        os.chmod(out_dir, 0o777)
+
+    v1_dest = pkgs_dir / Path(v1_pkg).name
+    v2_dest = pkgs_dir / Path(v2_pkg).name
+    shutil.copy2(v1_pkg, v1_dest)
+    shutil.copy2(v2_pkg, v2_dest)
+    if os.name != "nt":
+        os.chmod(v1_dest, 0o644)
+        os.chmod(v2_dest, 0o644)
+
+    script = build_container_lifecycle_script(fmt)
+    uid = os.getuid() if hasattr(os, "getuid") else 0
+    gid = os.getgid() if hasattr(os, "getgid") else 0
+    cmd = [
+        docker_bin, "run", "--rm",
+        "-v", f"{pkgs_dir}:/pkgs:ro",
+        "-v", f"{out_dir}:/out:rw",
+        "-e", f"HOST_UID={uid}",
+        "-e", f"HOST_GID={gid}",
+        "-e", f"PKG_V1={v1_dest.name}",
+        "-e", f"PKG_V2={v2_dest.name}",
+        "-e", f"APP_NAME={product_file_name(product['name'])}",
+        "-e", f"APP_ID={product['identifier']}",
+        "-e", f"VERSION_V1={v1_version}",
+        "-e", f"VERSION_V2={v2_version}",
+        "-e", f"HAS_ICON_1024={'1' if has_icon_1024 else '0'}",
+        "-e", f"LICENSE_SENTINEL={PACKAGE_LICENSE_SENTINEL}",
+    ]
+    if fmt == "deb":
+        cmd.extend(["-e", "DEBIAN_FRONTEND=noninteractive"])
+    cmd.extend([image, "sh", "-c", script])
+
+    started = time.monotonic()
+    code, stdout, stderr = runner(cmd, timeout=600)
+    elapsed = time.monotonic() - started
+    container_log = (
+        f"$ docker run --rm ... {image} sh -c <lifecycle-script>\n"
+        f"exit={code} elapsed={elapsed:.1f}s\n\n"
+        f"--- stdout ---\n{stdout}\n"
+        f"--- stderr ---\n{stderr}\n"
+    )
+    if code != 0:
+        tail = (stderr or stdout)[-800:]
+        raise AssertionError(
+            f"Container lifecycle test in {image} failed (exit {code} after {elapsed:.1f}s): {tail}"
+        )
+    evidence, summary, artifacts = verify_container_lifecycle_outputs(
+        out_dir, fmt=fmt, product=product, v1_version=v1_version, v2_version=v2_version,
+    )
+    evidence.append(f"Container lifecycle test in {image} completed in {elapsed:.1f}s.")
+    artifacts["container.log"] = container_log
+    return evidence, summary, artifacts, elapsed
+
+
+def run_linux_package_case(source, results, arch, target_dir, *, fmt):
+    case_name = f"linux-package-{fmt}"
+    stdout_parts, stderr_parts, lifecycle_parts, xtask_log_parts, checks_lines = [], [], [], [], []
+    extra_files = {}
+    status = "FAIL"
+    detail = ""
+    case_started = time.monotonic()
+    try:
+        base_product = read_product_toml(Path(source) / "app/yard/product.toml")
+        identifier = base_product["identifier"]
+        v1_version = base_product["version"]
+        v2_version = PACKAGE_UPGRADE_VERSION
+        if v2_version == v1_version:
+            v2_version = f"{v1_version}.1"
+        v1_product = dict(base_product, version=v1_version)
+        v2_product = dict(base_product, version=v2_version)
+
+        with tempfile.TemporaryDirectory(prefix=f"yard-linux-pkg-{fmt}-") as tmp:
+            tmp_path = Path(tmp).resolve()
+            extra_toml = _package_extra_toml()
+            extra_cfg_files = {PACKAGE_LICENSE_REL: PACKAGE_LICENSE_TEXT}
+            cfg_v1, _txt1, icon_v1, _meta1 = prepare_config(
+                source,
+                tmp_path / "cfg-v1",
+                extra_toml,
+                metainfo_rel=PLANTED_META_REL,
+                metainfo_xml=render_metainfo_template(identifier),
+                version_override=v1_version,
+                extra_files=extra_cfg_files,
+            )
+            cfg_v2, _txt2, icon_v2, _meta2 = prepare_config(
+                source,
+                tmp_path / "cfg-v2",
+                extra_toml,
+                metainfo_rel=PLANTED_META_REL,
+                metainfo_xml=render_metainfo_template(identifier),
+                version_override=v2_version,
+                extra_files=extra_cfg_files,
+            )
+            icon_width = png_width(icon_v1)
+
+            out_v1 = tmp_path / "out-v1"
+            run_v1 = run_xtask_bundle_package(source, fmt, out_v1, target_dir, config=cfg_v1)
+            stdout_parts.append(f"=== {fmt}-v1 ({v1_version}) ===\n{run_v1['stdout']}")
+            stderr_parts.append(f"=== {fmt}-v1 ({v1_version}) ===\n{run_v1['stderr']}")
+            if run_v1["lifecycle"]:
+                lifecycle_parts.append(run_v1["lifecycle"].rstrip("\n"))
+            if run_v1["xtask_log"]:
+                xtask_log_parts.append(run_v1["xtask_log"].rstrip("\n"))
+
+            disallowed_v1 = (
+                str(tmp_path), out_v1.name, icon_v1.name,
+                PLANTED_META_DIR, PLANTED_META_FILE,
+                PACKAGE_LICENSE_DIR, PACKAGE_LICENSE_FILE,
+            )
+            ev1, pkg_v1, _sha1 = verify_package_bundle_run(
+                run_v1,
+                fmt=fmt,
+                arch=arch,
+                product=v1_product,
+                config=cfg_v1,
+                out_dir=out_v1,
+                allowed_config_paths=(str(cfg_v1), str(cfg_v1.resolve())),
+                disallowed_markers=disallowed_v1,
+                planted_content_markers=_package_planted_content(),
+            )
+            checks_lines.extend(f"[v1] {line}" for line in ev1)
+
+            out_v2 = tmp_path / "out-v2"
+            run_v2 = run_xtask_bundle_package(source, fmt, out_v2, target_dir, config=cfg_v2)
+            stdout_parts.append(f"=== {fmt}-v2 ({v2_version}) ===\n{run_v2['stdout']}")
+            stderr_parts.append(f"=== {fmt}-v2 ({v2_version}) ===\n{run_v2['stderr']}")
+            if run_v2["lifecycle"]:
+                lifecycle_parts.append(run_v2["lifecycle"].rstrip("\n"))
+            if run_v2["xtask_log"]:
+                xtask_log_parts.append(run_v2["xtask_log"].rstrip("\n"))
+
+            disallowed_v2 = (
+                str(tmp_path), out_v2.name, icon_v2.name,
+                PLANTED_META_DIR, PLANTED_META_FILE,
+                PACKAGE_LICENSE_DIR, PACKAGE_LICENSE_FILE,
+            )
+            ev2, pkg_v2, _sha2 = verify_package_bundle_run(
+                run_v2,
+                fmt=fmt,
+                arch=arch,
+                product=v2_product,
+                config=cfg_v2,
+                out_dir=out_v2,
+                allowed_config_paths=(str(cfg_v2), str(cfg_v2.resolve())),
+                disallowed_markers=disallowed_v2,
+                planted_content_markers=_package_planted_content(),
+            )
+            checks_lines.extend(f"[v2] {line}" for line in ev2)
+
+            extract_dir = tmp_path / "extracted-v1"
+            if fmt == "deb":
+                inspect_ev, dep_analysis, inspect_artifacts = verify_deb_package(
+                    pkg_v1, product=v1_product, arch=arch, icon_width=icon_width, extract_dir=extract_dir,
+                )
+            else:
+                inspect_ev, dep_analysis, inspect_artifacts = verify_rpm_package(
+                    pkg_v1, product=v1_product, arch=arch, icon_width=icon_width, extract_dir=extract_dir,
+                )
+            checks_lines.extend(f"[inspect] {line}" for line in inspect_ev)
+            extra_files.update(inspect_artifacts)
+
+            container_ev, container_summary, container_artifacts, container_elapsed = run_package_container_test(
+                fmt,
+                pkg_v1,
+                pkg_v2,
+                product=v1_product,
+                v1_version=v1_version,
+                v2_version=v2_version,
+                has_icon_1024=(icon_width >= 1024),
+                work_dir=tmp_path / "container",
+            )
+            checks_lines.extend(f"[container] {line}" for line in container_ev)
+            extra_files.update(container_artifacts)
+
+        total_elapsed = time.monotonic() - case_started
+        finding_suffix = f" {dep_analysis['yard_finding']}" if dep_analysis["yard_finding"] else ""
+        detail = (
+            f"Built .{fmt} v1 ({v1_version}, {run_v1['elapsed']:.1f}s) and v2 ({v2_version}, "
+            f"{run_v2['elapsed']:.1f}s), inspected metadata/files/GPUI-linked deps, and verified "
+            f"install/run/upgrade/remove in {container_summary['image']} ({container_elapsed:.1f}s, "
+            f"total {total_elapsed:.1f}s): {container_summary['run_note']}{finding_suffix}"
+        )
+        status = "PASS"
+    except Exception as error:
+        detail = str(error)
+        checks_lines.append(f"FAIL: {detail}")
+        status = "FAIL"
+
+    write_case(
+        results,
+        case_name,
+        status,
+        detail,
+        checks_lines,
+        stdout="\n".join(stdout_parts),
+        stderr="\n".join(stderr_parts),
+        lifecycle="\n".join(lifecycle_parts) + ("\n" if lifecycle_parts else ""),
+        xtask_log="\n".join(xtask_log_parts) + ("\n" if xtask_log_parts else ""),
+        extra_files=extra_files,
+    )
+
+
 def main(source, results):
     if not is_linux_host():
         print("linux-flatpak: no cases for this host OS; skipping.", flush=True)
@@ -2687,6 +4096,9 @@ def main(source, results):
         run_flatpak_build_run_case(source, results, target_dir, work_dir, generated=generated)
     finally:
         shutil.rmtree(work_dir, ignore_errors=True)
+
+    run_linux_package_case(source, results, arch, target_dir, fmt="deb")
+    run_linux_package_case(source, results, arch, target_dir, fmt="rpm")
 
 
 if __name__ == "__main__":

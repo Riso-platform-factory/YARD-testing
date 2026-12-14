@@ -15,7 +15,7 @@ from unittest.mock import patch
 
 FEATURE_DIR = Path(__file__).resolve().parent
 REPO = FEATURE_DIR.parents[1]
-EXPECTED_COMMIT = "ced86ac9fda192ffb1b8e6ceae468c3e93e9ef11"
+EXPECTED_COMMIT = "4e1deebfcd00e459587daf7886f8dac11eb0fc60"
 
 
 def load_module(name, path):
@@ -702,6 +702,38 @@ class LinuxFlatpakTests(unittest.TestCase):
                 disallowed_markers=(), planted_content_markers=("Planted refused audio comment 5101",),
             )
 
+    def make_vendor_tar(self, path, *, compressed=False, files=None, include_symlink=False):
+        mode = "w:gz" if compressed else "w:"
+        entries = (
+            {
+                "alpha-0.1.0/Cargo.toml": b'[package]\nname = "alpha"\nversion = "0.1.0"\n',
+                "alpha-0.1.0/src/lib.rs": b"pub fn alpha() -> u32 { 1 }\n",
+            }
+            if files is None
+            else files
+        )
+        with tarfile.open(path, mode, format=tarfile.USTAR_FORMAT) as tar:
+            for rel, data in sorted(entries.items()):
+                info = tarfile.TarInfo(name=rel)
+                info.size = len(data)
+                info.mode = 0o644
+                tar.addfile(info, io.BytesIO(data))
+            if include_symlink:
+                sym = tarfile.TarInfo(name="alpha-0.1.0/link")
+                sym.type = tarfile.SYMTYPE
+                sym.linkname = "Cargo.toml"
+                tar.addfile(sym)
+        return hashlib.sha256(Path(path).read_bytes()).hexdigest()
+
+    def make_vendor_cargo_config_text(self, directory="vendor"):
+        return (
+            "[source.crates-io]\n"
+            'replace-with = "vendored-sources"\n'
+            "\n"
+            "[source.vendored-sources]\n"
+            f'directory = "{directory}"\n'
+        )
+
     def make_flatpak_manifest_dict(
         self,
         *,
@@ -711,6 +743,8 @@ class LinuxFlatpakTests(unittest.TestCase):
         icon_path,
         metainfo_path=None,
         expect_network=False,
+        include_vendor=True,
+        vendor_sha256=None,
         quoted_binary=True,
     ):
         finish_args = list(checks.FLATPAK_BASE_FINISH_ARGS)
@@ -735,7 +769,6 @@ class LinuxFlatpakTests(unittest.TestCase):
         sources = [
             {"type": "git", "url": f"file://{source}", "commit": commit},
             {"type": "dir", "path": "share", "dest": "share"},
-            "cargo-sources.json",
             {
                 "type": "inline",
                 "dest-filename": "flatpak-build-product.toml",
@@ -748,6 +781,21 @@ class LinuxFlatpakTests(unittest.TestCase):
             sources.append(
                 {"type": "file", "path": str(metainfo_path), "dest-filename": "flatpak-metainfo.xml"}
             )
+        if include_vendor:
+            sha = "a" * 64 if vendor_sha256 is None else vendor_sha256
+            sources.append({
+                "type": "archive",
+                "path": checks.FLATPAK_VENDOR_ARCHIVE,
+                "sha256": sha,
+                "dest": "vendor",
+                "strip-components": 0,
+            })
+            sources.append({
+                "type": "file",
+                "path": checks.FLATPAK_VENDOR_CONFIG,
+                "dest": ".cargo",
+                "dest-filename": "config.toml",
+            })
         bin_token = "'yard'" if quoted_binary else "yard"
         return {
             "id": "vn.risotech.yard",
@@ -783,20 +831,24 @@ class LinuxFlatpakTests(unittest.TestCase):
         manifest_dict,
         *,
         manifest_only=False,
-        cargo_sources=None,
+        vendor_config_text=None,
         icon_width=1024,
         with_metainfo=True,
     ):
         out_dir.mkdir(parents=True, exist_ok=True)
+        if not manifest_only:
+            vendor_sha = self.make_vendor_tar(out_dir / checks.FLATPAK_VENDOR_ARCHIVE)
+            for src in manifest_dict["modules"][0]["sources"]:
+                if isinstance(src, dict) and src.get("type") == "archive":
+                    src["sha256"] = vendor_sha
+            cfg_text = (
+                self.make_vendor_cargo_config_text()
+                if vendor_config_text is None
+                else vendor_config_text
+            )
+            (out_dir / checks.FLATPAK_VENDOR_CONFIG).write_text(cfg_text, encoding="utf-8")
         manifest_path = out_dir / "vn.risotech.yard.json"
         manifest_path.write_text(json.dumps(manifest_dict, indent=2) + "\n", encoding="utf-8")
-        if not manifest_only:
-            sources_data = (
-                [{"type": "inline", "dest": "cargo", "dest-filename": "config", "contents": ""}]
-                if cargo_sources is None
-                else cargo_sources
-            )
-            (out_dir / "cargo-sources.json").write_text(json.dumps(sources_data), encoding="utf-8")
         share = out_dir / "share"
         desktop_lines = [
             "[Desktop Entry]",
@@ -853,8 +905,8 @@ class LinuxFlatpakTests(unittest.TestCase):
             records.append(
                 {"kind": "line", "t": 7, "group": 1, "level": "DEBUG",
                  "target": "xtask::dev::bundle::linux::flatpak",
-                 "message": "source generator finished",
-                 "fields": {"tool": "flatpak-cargo-generator", "status": 0}}
+                 "message": "dependency vendoring finished",
+                 "fields": {"tool": "cargo vendor", "status": 0}}
             )
         records.extend([
             {"kind": "line", "t": 8, "group": 1, "level": "DEBUG",
@@ -972,15 +1024,19 @@ class LinuxFlatpakTests(unittest.TestCase):
                         config=cfg, icon_path=icon, metainfo_path=meta,
                     )
 
-        # Reject wrong runtime, missing PRODUCT_CONFIG, build network, git branch, missing file source.
+        # Reject wrong runtime, missing PRODUCT_CONFIG, build network, git branch,
+        # legacy cargo-sources.json, missing/wrong vendor archive or cargo-config.toml, missing file source.
         mutations = [
             ("wrong-runtime-version", lambda d: d.__setitem__("runtime-version", "25.08")),
             ("wrong-sdk-ext", lambda d: d.__setitem__("sdk-extensions", [])),
             ("missing-product-config", lambda d: d["build-options"]["env"].pop("PRODUCT_CONFIG")),
             ("build-network", lambda d: d["build-options"].__setitem__("build-args", ["--share=network"])),
             ("git-branch", lambda d: d["modules"][0]["sources"][0].__setitem__("branch", "main")),
-            ("missing-cargo-sources", lambda d: d["modules"][0]["sources"].remove("cargo-sources.json")),
-            ("missing-icon-file-source", lambda d: d["modules"][0]["sources"].pop(5)),
+            ("legacy-cargo-sources", lambda d: d["modules"][0]["sources"].append("cargo-sources.json")),
+            ("missing-vendor-archive", lambda d: d["modules"][0]["sources"].pop(6)),
+            ("bad-vendor-sha256", lambda d: d["modules"][0]["sources"][6].__setitem__("sha256", "not-hex")),
+            ("missing-cargo-config", lambda d: d["modules"][0]["sources"].pop(7)),
+            ("missing-icon-file-source", lambda d: d["modules"][0]["sources"].pop(4)),
         ]
         for label, mutate in mutations:
             with self.subTest(mutation=label):
@@ -992,7 +1048,60 @@ class LinuxFlatpakTests(unittest.TestCase):
                     checks.verify_flatpak_manifest(
                         json.dumps(bad), product=product, source=source, commit=EXPECTED_COMMIT,
                         config=cfg, icon_path=icon, metainfo_path=meta,
+                        expect_vendor_sources=True,
                     )
+
+        # Reject vendor archive sha256 mismatch against actual archive digest.
+        good_doc = self.make_flatpak_manifest_dict(
+            source=source, config=cfg, icon_path=icon, metainfo_path=meta,
+            vendor_sha256="a" * 64,
+        )
+        with self.assertRaisesRegex(AssertionError, "sha256 mismatch"):
+            checks.verify_flatpak_manifest(
+                json.dumps(good_doc), product=product, source=source, commit=EXPECTED_COMMIT,
+                config=cfg, icon_path=icon, metainfo_path=meta,
+                expect_vendor_sources=True, expected_vendor_sha256="b" * 64,
+            )
+
+        # Manifest-only mode must omit vendor archive and cargo-config.toml.
+        mo_doc = self.make_flatpak_manifest_dict(
+            source=source, config=cfg, icon_path=icon, metainfo_path=meta, include_vendor=False,
+        )
+        checks.verify_flatpak_manifest(
+            json.dumps(mo_doc), product=product, source=source, commit=EXPECTED_COMMIT,
+            config=cfg, icon_path=icon, metainfo_path=meta, expect_vendor_sources=False,
+        )
+        with self.assertRaisesRegex(AssertionError, "omit vendor archive"):
+            checks.verify_flatpak_manifest(
+                json.dumps(good_doc), product=product, source=source, commit=EXPECTED_COMMIT,
+                config=cfg, icon_path=icon, metainfo_path=meta, expect_vendor_sources=False,
+            )
+
+    def test_verify_vendor_archive_and_cargo_config(self):
+        good_tar = self.root / "vendor-good.tar"
+        expected_sha = self.make_vendor_tar(good_tar)
+        sha, files, _dirs, _size = checks.verify_vendor_archive(good_tar)
+        self.assertEqual(sha, expected_sha)
+        self.assertEqual(files, 2)
+
+        gz_tar = self.root / "vendor.tar.gz"
+        self.make_vendor_tar(gz_tar, compressed=True)
+        with self.assertRaisesRegex(AssertionError, "uncompressed POSIX ustar"):
+            checks.verify_vendor_archive(gz_tar)
+
+        sym_tar = self.root / "vendor-sym.tar"
+        self.make_vendor_tar(sym_tar, include_symlink=True)
+        with self.assertRaisesRegex(AssertionError, "non-regular member"):
+            checks.verify_vendor_archive(sym_tar)
+
+        cfg_path = self.root / "cargo-config.toml"
+        cfg_path.write_text(self.make_vendor_cargo_config_text(), encoding="utf-8")
+        count, _text = checks.verify_vendor_cargo_config(cfg_path)
+        self.assertEqual(count, 2)
+
+        cfg_path.write_text("[source.vendored-sources]\ndirectory = \"other\"\n", encoding="utf-8")
+        with self.assertRaisesRegex(AssertionError, "directory='vendor'"):
+            checks.verify_vendor_cargo_config(cfg_path)
 
     def test_verify_flatpak_generation_happy_and_failure_modes(self):
         source = self.make_fake_source()
@@ -1006,7 +1115,7 @@ class LinuxFlatpakTests(unittest.TestCase):
         )
         out_dir = self.root / "fp-out"
         manifest_dict = self.make_flatpak_manifest_dict(
-            source=source, config=cfg, icon_path=icon, metainfo_path=meta,
+            source=source, config=cfg, icon_path=icon, metainfo_path=meta, include_vendor=True,
         )
         manifest_path = self.make_flatpak_out(out_dir, manifest_dict, manifest_only=False)
         res = self.valid_flatpak_gen_result(cfg, manifest_path, manifest_only=False)
@@ -1037,11 +1146,25 @@ class LinuxFlatpakTests(unittest.TestCase):
         self.assertEqual(got_path, manifest_path)
         self.assertIsNotNone(meta_bytes)
         self.assertEqual(called, ["desktop-file-validate", "appstreamcli"])
-        self.assertTrue(any("cargo_sources=1" in line for line in evidence))
+        self.assertTrue(any("vendor.tar=2 files" in line for line in evidence))
 
-        # Empty cargo-sources.json must fail.
+        # Tampering with vendor.tar after manifest creation must fail SHA-256 check.
+        self.make_vendor_tar(
+            out_dir / checks.FLATPAK_VENDOR_ARCHIVE,
+            files={"alpha-0.1.0/Cargo.toml": b"[package]\nname = \"changed\"\n"},
+        )
+        with self.assertRaisesRegex(AssertionError, "sha256 mismatch"):
+            checks.verify_flatpak_generation(
+                res,
+                product=product, source=source, commit=EXPECTED_COMMIT, config=cfg,
+                icon_path=icon, metainfo_path=meta, icon_width=1024, out_dir=out_dir,
+                allowed_config_paths=(str(cfg),), disallowed_markers=(),
+                planted_content_markers=(), validator_runner=ok_validator,
+            )
+
+        # Legacy cargo-sources.json in output must fail.
         (out_dir / "cargo-sources.json").write_text("[]", encoding="utf-8")
-        with self.assertRaisesRegex(AssertionError, "non-empty JSON array"):
+        with self.assertRaisesRegex(AssertionError, "cargo-sources.json"):
             checks.verify_flatpak_generation(
                 res,
                 product=product, source=source, commit=EXPECTED_COMMIT, config=cfg,
@@ -1053,7 +1176,8 @@ class LinuxFlatpakTests(unittest.TestCase):
         # --manifest-only with network = true.
         out_net = self.root / "fp-out-net"
         net_dict = self.make_flatpak_manifest_dict(
-            source=source, config=cfg, icon_path=icon, metainfo_path=meta, expect_network=True,
+            source=source, config=cfg, icon_path=icon, metainfo_path=meta,
+            expect_network=True, include_vendor=False,
         )
         net_path = self.make_flatpak_out(out_net, net_dict, manifest_only=True)
         net_res = self.valid_flatpak_gen_result(cfg, net_path, manifest_only=True)
@@ -1288,6 +1412,358 @@ class LinuxFlatpakTests(unittest.TestCase):
             checks.main(self.root / "yard", out)
         self.assertFalse(out.exists())
 
+    def make_extracted_package_tree(self, root, *, fmt, version="0.1.0", license_text=None):
+        root = Path(root)
+        desktop_text = "\n".join([
+            "[Desktop Entry]",
+            "Version=1.0",
+            "Type=Application",
+            "Name=yard",
+            "Exec=yard %U",
+            "TryExec=yard",
+            "Icon=vn.risotech.yard",
+            "StartupNotify=true",
+            "StartupWMClass=vn.risotech.yard",
+            f"MimeType=x-scheme-handler/yard;{checks.PACKAGE_FILE_TYPE_MIME};",
+            f"Comment={checks.EXPECTED_ESCAPED_COMMENT}",
+            f"Categories={checks.EXPECTED_CATEGORIES_VALUE}",
+        ]) + "\n"
+        mime_xml = (
+            '<?xml version="1.0" encoding="UTF-8"?>\n'
+            '<mime-info xmlns="http://www.freedesktop.org/standards/shared-mime-info">\n'
+            f'  <mime-type type="{checks.PACKAGE_FILE_TYPE_MIME}">\n'
+            f"    <comment>{checks.PACKAGE_FILE_TYPE_NAME}</comment>\n"
+            f'    <glob pattern="*.{checks.PACKAGE_FILE_TYPE_EXT}"/>\n'
+            "  </mime-type>\n"
+            "</mime-info>\n"
+        )
+        lic_rel = "usr/share/doc/yard/copyright" if fmt == "deb" else "usr/share/licenses/yard/LICENSE"
+        files = {
+            "usr/bin/yard": b"\x7fELF" + b"\x00" * 64,
+            "usr/share/applications/vn.risotech.yard.desktop": desktop_text.encode("utf-8"),
+            "usr/share/icons/hicolor/512x512/apps/vn.risotech.yard.png": make_png(512),
+            "usr/share/icons/hicolor/1024x1024/apps/vn.risotech.yard.png": make_png(1024),
+            "usr/share/mime/packages/vn.risotech.yard.xml": mime_xml.encode("utf-8"),
+            "usr/share/metainfo/vn.risotech.yard.metainfo.xml": rendered_metainfo(version=version).encode("utf-8"),
+            lic_rel: (checks.PACKAGE_LICENSE_TEXT if license_text is None else license_text).encode("utf-8"),
+            **{f"usr/share/doc/yard/{n}": f"notice {n}\n".encode("utf-8") for n in checks.NOTICES},
+        }
+        for rel, data in files.items():
+            p = root / rel
+            p.parent.mkdir(parents=True, exist_ok=True)
+            p.write_bytes(data)
+
+    def test_prepare_config_version_override_and_extra_files(self):
+        source = self.make_fake_source()
+        cfg, text, _icon, _meta = checks.prepare_config(
+            source,
+            self.root / "pkg-cfg-v2",
+            checks._package_extra_toml(),
+            metainfo_rel=checks.PLANTED_META_REL,
+            metainfo_xml=checks.render_metainfo_template("vn.risotech.yard"),
+            version_override="0.1.1",
+            extra_files={checks.PACKAGE_LICENSE_REL: checks.PACKAGE_LICENSE_TEXT},
+        )
+        self.assertIn('version = "0.1.1"', text)
+        lic_file = cfg.parent / checks.PACKAGE_LICENSE_REL
+        self.assertTrue(lic_file.is_file())
+        self.assertIn(checks.PACKAGE_LICENSE_SENTINEL, lic_file.read_text(encoding="utf-8"))
+
+    def test_verify_package_bundle_run_deb_and_rpm_happy_and_leaks(self):
+        source = self.make_fake_source()
+        product = checks.read_product_toml(source / "app/yard/product.toml")
+        for fmt, tool in (("deb", "cargo-deb"), ("rpm", "cargo-generate-rpm")):
+            with self.subTest(fmt=fmt):
+                cfg = (self.root / f"pkg-{fmt}/product.toml").resolve()
+                cfg.parent.mkdir(parents=True, exist_ok=True)
+                cfg.write_text("", encoding="utf-8")
+                out_dir = self.root / f"pkg-out-{fmt}"
+                out_dir.mkdir(parents=True, exist_ok=True)
+                pkg_name = checks.expected_package_filename(fmt, "yard", "0.1.0", "x86_64")
+                pkg_path = out_dir / pkg_name
+                pkg_path.write_bytes(b"fake-package-bytes-" + fmt.encode("ascii"))
+                digest = hashlib.sha256(pkg_path.read_bytes()).hexdigest()
+
+                records = [
+                    {"kind": "run-start", "t": 1, "name": "xtask", "version": "0.1.0", "os": "linux"},
+                    {"kind": "group-start", "t": 2, "id": 1, "parent": None, "name": "bundle-linux",
+                     "fields": {"config": str(cfg), "dev": False, "format": fmt}},
+                    {"kind": "group-start", "t": 3, "id": 2, "parent": 1, "name": "build-config-read",
+                     "fields": {"file": str(cfg)}},
+                    {"kind": "group-end", "t": 4, "id": 2, "outcome": "success"},
+                    {"kind": "line", "t": 5, "group": 1, "level": "DEBUG", "target": "xtask::dev::bundle::linux::packages",
+                     "message": "metadata", "fields": {}},
+                    {"kind": "line", "t": 6, "group": 1, "level": "DEBUG", "target": "xtask::dev::bundle::linux::packages",
+                     "message": "package tool finished", "fields": {"tool": tool, "status": 0}},
+                    {"kind": "line", "t": 7, "group": 1, "level": "DEBUG", "target": "xtask::dev::bundle::linux::packages",
+                     "message": "publish", "fields": {}},
+                    {"kind": "group-end", "t": 8, "id": 1, "outcome": "success"},
+                    {"kind": "run-end", "t": 9},
+                ]
+                res = {
+                    "returncode": 0,
+                    "stdout": "\n".join((*checks.PACKAGE_STEPS, f"sha256 {digest}", str(pkg_path))) + "\n",
+                    "stderr": "",
+                    "lifecycle": jsonl(records),
+                    "xtask_log": "2026-12-14T16:00:00Z INFO [yard_log] starting\n",
+                    "elapsed": 12.3,
+                }
+                evidence, got_pkg, got_sha = checks.verify_package_bundle_run(
+                    res,
+                    fmt=fmt,
+                    arch="x86_64",
+                    product=product,
+                    config=cfg,
+                    out_dir=out_dir,
+                    allowed_config_paths=(str(cfg),),
+                    disallowed_markers=(str(self.root), out_dir.name, checks.PACKAGE_LICENSE_FILE),
+                    planted_content_markers=checks._package_planted_content(),
+                )
+                self.assertEqual(got_pkg, pkg_path)
+                self.assertEqual(got_sha, digest)
+                self.assertIn(f"tool={tool} status=0", evidence[0])
+
+                # Reject maintainer leak into xtask.log.
+                leaked = dict(res, xtask_log=f"INFO {checks.PACKAGE_MAINTAINER_EMAIL}\n")
+                with self.assertRaisesRegex(AssertionError, "leaked"):
+                    checks.verify_package_bundle_run(
+                        leaked,
+                        fmt=fmt, arch="x86_64", product=product, config=cfg, out_dir=out_dir,
+                        allowed_config_paths=(str(cfg),), disallowed_markers=(),
+                        planted_content_markers=checks._package_planted_content(),
+                    )
+
+    def test_analyze_and_verify_package_dependencies(self):
+        deb_deps = (
+            "libc6 (>= 2.38), libfontconfig1 (>= 2.12.6), libfreetype6 (>= 2.2.1), "
+            "libgcc-s1 (>= 4.2), libxcb1, libxkbcommon-x11-0 (>= 0.5.0), libxkbcommon0 (>= 0.5.0)"
+        )
+        analysis = checks.verify_package_dependencies("deb", deb_deps)
+        self.assertEqual(analysis["missing_linked"], [])
+        self.assertEqual(analysis["missing_dlopen"], ["libwayland-client", "libvulkan"])
+        self.assertIsNotNone(analysis["yard_finding"])
+        self.assertIn("YARD finding:", analysis["yard_finding"])
+
+        rpm_reqs = "\n".join([
+            "libc.so.6(GLIBC_2.39)(64bit)",
+            "libfontconfig.so.1()(64bit)",
+            "libfreetype.so.6()(64bit)",
+            "libxcb.so.1()(64bit)",
+            "libxkbcommon.so.0()(64bit)",
+            "libxkbcommon-x11.so.0()(64bit)",
+        ])
+        rpm_analysis = checks.verify_package_dependencies("rpm", rpm_reqs)
+        self.assertEqual(rpm_analysis["missing_linked"], [])
+        self.assertEqual(rpm_analysis["missing_dlopen"], ["libwayland-client", "libvulkan"])
+        self.assertIn(".rpm Requires", rpm_analysis["yard_finding"])
+
+        # When both dlopen libs ARE declared, no finding is emitted.
+        rpm_with_dlopen = rpm_reqs + "\nlibwayland-client.so.0()(64bit)\nlibvulkan.so.1()(64bit)\n"
+        full_analysis = checks.verify_package_dependencies("rpm", rpm_with_dlopen)
+        self.assertEqual(full_analysis["missing_dlopen"], [])
+        self.assertIsNone(full_analysis["yard_finding"])
+
+        # Missing a required GPUI-linked library MUST fail.
+        with self.assertRaisesRegex(AssertionError, "missing expected GPUI-linked libraries"):
+            checks.verify_package_dependencies("deb", "libc6 (>= 2.38), libxcb1")
+
+    def test_verify_deb_and_rpm_packages_happy_and_failure_modes(self):
+        source = self.make_fake_source()
+        product = checks.read_product_toml(source / "app/yard/product.toml")
+        deb_path = self.root / "yard_0.1.0_amd64.deb"
+        deb_path.write_bytes(b"deb")
+        deb_info = (
+            " new Debian package, version 2.0.\n"
+            " size 1000 bytes: control archive=100 bytes.\n"
+            " Package: yard\n"
+            " Version: 0.1.0\n"
+            " Architecture: amd64\n"
+            f" Maintainer: {checks.PACKAGE_MAINTAINER}\n"
+            " Depends: libc6 (>= 2.38), libfontconfig1, libfreetype6, libxcb1, libxkbcommon0\n"
+            f" Description: {checks.PACKAGE_DESCRIPTION}\n"
+        )
+        deb_contents = "\n".join([
+            "drwxr-xr-x root/root 0 2026-12-14 00:00 ./usr/",
+            "-rwxr-xr-x root/root 68 2026-12-14 00:00 ./usr/bin/yard",
+            "-rw-r--r-- root/root 10 2026-12-14 00:00 ./usr/share/applications/vn.risotech.yard.desktop",
+            "-rw-r--r-- root/root 10 2026-12-14 00:00 ./usr/share/icons/hicolor/512x512/apps/vn.risotech.yard.png",
+            "-rw-r--r-- root/root 10 2026-12-14 00:00 ./usr/share/icons/hicolor/1024x1024/apps/vn.risotech.yard.png",
+            "-rw-r--r-- root/root 10 2026-12-14 00:00 ./usr/share/mime/packages/vn.risotech.yard.xml",
+            "-rw-r--r-- root/root 10 2026-12-14 00:00 ./usr/share/metainfo/vn.risotech.yard.metainfo.xml",
+            "-rw-r--r-- root/root 10 2026-12-14 00:00 ./usr/share/doc/yard/copyright",
+            *(f"-rw-r--r-- root/root 10 2026-12-14 00:00 ./usr/share/doc/yard/{n}" for n in checks.NOTICES),
+        ]) + "\n"
+
+        def deb_runner(cmd, **_kw):
+            if "-I" in cmd:
+                return 0, deb_info, ""
+            if "-c" in cmd:
+                return 0, deb_contents, ""
+            if "-x" in cmd:
+                self.make_extracted_package_tree(cmd[-1], fmt="deb")
+                return 0, "", ""
+            return 1, "", "unexpected"
+
+        ev, dep_analysis, artifacts = checks.verify_deb_package(
+            deb_path,
+            product=product,
+            arch="x86_64",
+            icon_width=1024,
+            extract_dir=self.root / "deb-ext",
+            runner=deb_runner,
+            validator_runner=lambda _t, _a: (0, "OK\n", ""),
+            which=lambda _: "/usr/bin/dpkg-deb",
+        )
+        self.assertTrue(any("YARD finding:" in line for line in ev))
+        self.assertIn("dependency-analysis.json", artifacts)
+        self.assertEqual(dep_analysis["missing_linked"], [])
+
+        # Reject install.sh in deb contents.
+        with self.assertRaisesRegex(AssertionError, "install.sh"):
+            checks.verify_deb_package(
+                deb_path,
+                product=product, arch="x86_64", icon_width=1024, extract_dir=self.root / "deb-ext-bad",
+                runner=lambda cmd, **_kw: (0, deb_info, "") if "-I" in cmd else (
+                    (0, deb_contents + "-rwxr-xr-x root/root 1 2026-12-14 00:00 ./usr/share/yard/install.sh\n", "")
+                    if "-c" in cmd else (0, "", "")
+                ),
+                validator_runner=lambda _t, _a: (0, "OK\n", ""),
+                which=lambda _: "/usr/bin/dpkg-deb",
+            )
+
+        # RPM happy path.
+        rpm_path = self.root / "yard-0.1.0-1.x86_64.rpm"
+        rpm_path.write_bytes(b"rpm")
+        rpm_info = (
+            "Name        : yard\n"
+            "Version     : 0.1.0\n"
+            "Release     : 1\n"
+            "Architecture: x86_64\n"
+            f"License     : {checks.PACKAGE_LICENSE}\n"
+            f"Summary     : {checks.PACKAGE_DESCRIPTION}\n"
+            "Description :\n"
+            f"{checks.PACKAGE_DESCRIPTION}\n"
+        )
+        rpm_contents = "\n".join([
+            "/usr/bin/yard",
+            "/usr/share/applications/vn.risotech.yard.desktop",
+            "/usr/share/icons/hicolor/512x512/apps/vn.risotech.yard.png",
+            "/usr/share/icons/hicolor/1024x1024/apps/vn.risotech.yard.png",
+            "/usr/share/mime/packages/vn.risotech.yard.xml",
+            "/usr/share/metainfo/vn.risotech.yard.metainfo.xml",
+            "/usr/share/licenses/yard/LICENSE",
+            *(f"/usr/share/doc/yard/{n}" for n in checks.NOTICES),
+        ]) + "\n"
+        rpm_requires = "\n".join([
+            "libc.so.6()(64bit)",
+            "libfontconfig.so.1()(64bit)",
+            "libfreetype.so.6()(64bit)",
+            "libxcb.so.1()(64bit)",
+            "libxkbcommon.so.0()(64bit)",
+        ]) + "\n"
+
+        def rpm_runner(cmd, **_kw):
+            if "-qip" in cmd:
+                return 0, rpm_info, ""
+            if "-qlp" in cmd:
+                return 0, rpm_contents, ""
+            if "-qRp" in cmd:
+                return 0, rpm_requires, ""
+            return 1, "", "unexpected"
+
+        r_ev, r_dep, r_art = checks.verify_rpm_package(
+            rpm_path,
+            product=product,
+            arch="x86_64",
+            icon_width=1024,
+            extract_dir=self.root / "rpm-ext",
+            runner=rpm_runner,
+            extractor=lambda _p, d: self.make_extracted_package_tree(d, fmt="rpm"),
+            validator_runner=lambda _t, _a: (0, "OK\n", ""),
+            which=lambda _: "/usr/bin/rpm",
+        )
+        self.assertTrue(any("YARD finding:" in line for line in r_ev))
+        self.assertIn("requires.txt", r_art)
+        self.assertEqual(r_dep["missing_linked"], [])
+
+        # Reject GPL text in extracted RPM LICENSE.
+        with self.assertRaisesRegex(AssertionError, "sentinel|GPL"):
+            checks.verify_rpm_package(
+                rpm_path,
+                product=product, arch="x86_64", icon_width=1024, extract_dir=self.root / "rpm-ext-gpl",
+                runner=rpm_runner,
+                extractor=lambda _p, d: self.make_extracted_package_tree(
+                    d, fmt="rpm", license_text="GNU GENERAL PUBLIC LICENSE\n",
+                ),
+                validator_runner=lambda _t, _a: (0, "OK\n", ""),
+                which=lambda _: "/usr/bin/rpm",
+            )
+
+    def test_container_lifecycle_scripts_and_output_verification(self):
+        import subprocess as _subprocess
+
+        for fmt in ("deb", "rpm"):
+            script = checks.build_container_lifecycle_script(fmt)
+            for shell in ("sh", "bash"):
+                proc = _subprocess.run([shell, "-n"], input=script, text=True, capture_output=True)
+                self.assertEqual(proc.returncode, 0, f"{fmt} {shell} -n failed: {proc.stderr}")
+            self.assertIn("xvfb-run", script)
+            if fmt == "deb":
+                self.assertIn("apt-get install", script)
+                self.assertIn("apt-get remove", script)
+            else:
+                self.assertIn("dnf install", script)
+                self.assertIn("dnf upgrade", script)
+                self.assertIn("dnf remove", script)
+
+        product = {"name": "yard", "version": "0.1.0", "identifier": "vn.risotech.yard"}
+        for scenario in ("declared-window", "vulkan-window", "run-start-only"):
+            with self.subTest(scenario=scenario):
+                out_dir = self.root / f"cont-{scenario}"
+                out_dir.mkdir(parents=True)
+                (out_dir / "v1-installed-version.txt").write_text("0.1.0\n", encoding="utf-8")
+                (out_dir / "v1-ldd.txt").write_text("\tlibc.so.6 => /lib/x86_64-linux-gnu/libc.so.6\n", encoding="utf-8")
+                v1_rows = [{"kind": "run-start", "t": 1, "name": "yard", "version": "0.1.0", "os": "linux"}]
+                if scenario == "declared-window":
+                    v1_rows.append({"kind": "group-start", "t": 2, "id": 1, "name": "window-open", "fields": {}})
+                    (out_dir / "v1-declared-deps-window-id.txt").write_text("12345\n", encoding="utf-8")
+                (out_dir / "v1-declared-deps-lifecycle.jsonl").write_text(jsonl(v1_rows), encoding="utf-8")
+                if scenario == "vulkan-window":
+                    vk_rows = [*v1_rows, {"kind": "group-start", "t": 2, "id": 1, "name": "window-open", "fields": {}}]
+                    (out_dir / "v1-with-vulkan-lifecycle.jsonl").write_text(jsonl(vk_rows), encoding="utf-8")
+                    (out_dir / "v1-with-vulkan-window-id.txt").write_text("67890\n", encoding="utf-8")
+                elif scenario == "run-start-only":
+                    (out_dir / "v1-with-vulkan-lifecycle.jsonl").write_text(jsonl(v1_rows), encoding="utf-8")
+                    (out_dir / "v1-with-vulkan-stderr.log").write_text("No Vulkan adapters\n", encoding="utf-8")
+                (out_dir / "v2-installed-version.txt").write_text("0.1.1\n", encoding="utf-8")
+                v2_rows = [{"kind": "run-start", "t": 1, "name": "yard", "version": "0.1.1", "os": "linux"}]
+                (out_dir / "v2-upgraded-lifecycle.jsonl").write_text(jsonl(v2_rows), encoding="utf-8")
+                (out_dir / "post-remove-status.txt").write_text("not-installed\n", encoding="utf-8")
+                (out_dir / "post-remove-verified.txt").write_text("all-files-gone\n", encoding="utf-8")
+
+                ev, summary, artifacts = checks.verify_container_lifecycle_outputs(
+                    out_dir, fmt="deb", product=product, v1_version="0.1.0", v2_version="0.1.1",
+                )
+                self.assertEqual(len(ev), 4)
+                self.assertIn("container-summary.json", artifacts)
+                if scenario == "declared-window":
+                    self.assertIn("declared deps alone", summary["run_note"])
+                elif scenario == "vulkan-window":
+                    self.assertIn("needed Vulkan/Mesa", summary["run_note"])
+                else:
+                    self.assertIn("no window opened under Xvfb", summary["run_note"])
+
+        # Reject wrong v2 run-start version (upgrade didn't replace binary).
+        bad_dir = self.root / "cont-declared-window"
+        (bad_dir / "v2-upgraded-lifecycle.jsonl").write_text(
+            jsonl([{"kind": "run-start", "t": 1, "name": "yard", "version": "0.1.0", "os": "linux"}]),
+            encoding="utf-8",
+        )
+        with self.assertRaisesRegex(AssertionError, "run-start mismatch"):
+            checks.verify_container_lifecycle_outputs(
+                bad_dir, fmt="deb", product=product, v1_version="0.1.0", v2_version="0.1.1",
+            )
+
     def test_report_rows_linux_and_empty_windows(self):
         feature = json.loads((FEATURE_DIR / "feature.json").read_text(encoding="utf-8"))
         statuses = {
@@ -1295,15 +1771,23 @@ class LinuxFlatpakTests(unittest.TestCase):
             "linux-metadata-refused": ("FAIL", "Original failure detail"),
             "linux-metadata-absent": ("PASS", "ok"),
             "flatpak-manifest": ("PASS", "ok"),
-            "flatpak-build-run": ("PASS", "ok"),
+            "flatpak-build-run": ("PASS", "Built vn.risotech.yard offline (42.5s)"),
+            "linux-package-deb": ("PASS", "ok"),
+            "linux-package-rpm": ("PASS", "ok"),
         }
+        report_root = self.root / "report-results"
+        (report_root / "linux-package-deb").mkdir(parents=True)
+        (report_root / "linux-package-deb/dependency-analysis.json").write_text(
+            json.dumps({"yard_finding": "YARD finding: .deb Depends omits libvulkan"}), encoding="utf-8",
+        )
         report = SimpleNamespace(
+            ROOT=report_root,
             read_case=lambda name, os_name: {
                 "case": name,
                 "status": statuses[name][0],
                 "detail": statuses[name][1],
                 "evidence": [],
-            }
+            },
         )
         linux_rows = report_mod.rows(report, feature, "linux")
         self.assertEqual([r["case"] for r in linux_rows], list(checks.LINUX_CASES))
@@ -1311,8 +1795,12 @@ class LinuxFlatpakTests(unittest.TestCase):
         self.assertIn("appstreamcli validate --no-net", linux_rows[0]["detail"])
         self.assertEqual(linux_rows[1]["detail"], "Original failure detail")
         self.assertIn("StartupWMClass", linux_rows[2]["detail"])
+        self.assertIn("vendor.tar", linux_rows[3]["detail"])
         self.assertIn("flatpak-builder-lint manifest", linux_rows[3]["detail"])
-        self.assertIn("flatpak info --show-permissions", linux_rows[4]["detail"])
+        self.assertIn("42.5s", linux_rows[4]["detail"])
+        self.assertIn("dpkg-deb", linux_rows[5]["detail"])
+        self.assertIn("YARD finding: .deb Depends omits libvulkan", linux_rows[5]["detail"])
+        self.assertIn("rpm -qip/-qlp/-qRp", linux_rows[6]["detail"])
         self.assertEqual(report_mod.rows(report, feature, "windows"), [])
 
     def test_feature_registration_workflow_provisioning_and_linux_only_results_render(self):
@@ -1332,14 +1820,19 @@ class LinuxFlatpakTests(unittest.TestCase):
         workflow = (REPO / ".github/workflows/runner-tests.yml").read_text(encoding="utf-8")
         self.assertIn(",linux-flatpak", workflow)
         self.assertIn('if [[ ",$YARD_FEATURES," == *,linux-flatpak,* ]]; then', workflow)
-        self.assertIn("desktop-file-utils appstream flatpak flatpak-builder", workflow)
-        self.assertIn("flatpak-cargo-generator", workflow)
+        self.assertIn("desktop-file-utils appstream flatpak flatpak-builder rpm cpio", workflow)
+        self.assertNotIn("flatpak-cargo-generator", workflow)
+        self.assertIn("cargo-deb --version 3.8.0", workflow)
+        self.assertIn("cargo-generate-rpm --version 0.21.1", workflow)
+        self.assertIn("cargo install --locked", workflow)
+        self.assertIn("~/.local/share/yard-linux-pkg-tools", workflow)
         self.assertIn("org.freedesktop.Platform//26.08", workflow)
         self.assertIn("org.freedesktop.Sdk//26.08", workflow)
         self.assertIn("org.freedesktop.Sdk.Extension.rust-stable//26.08", workflow)
         self.assertIn("org.flatpak.Builder", workflow)
         self.assertIn("~/.local/share/flatpak", workflow)
         self.assertIn("~/.cache/yard-flatpak-builder-state", workflow)
+        self.assertIn("flatpak-builder-vendor-", workflow)
 
         # Verify shared results.py handles Linux-only feature cleanly on Windows.
         win_results = self.root / "win-results"
