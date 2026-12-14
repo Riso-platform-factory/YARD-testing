@@ -1,0 +1,24 @@
+{
+  "commit": "2aa97f4ebf7fd0232fbcf255cdc10b0ec3228023",
+  "tour": null,
+  "build_log": "linux-flatpak",
+  "label": "linux-flatpak",
+  "issues": {
+    "linux": 0,
+    "windows": 0
+  },
+  "cases": {
+    "linux": [
+      "linux-metadata-bundle",
+      "linux-metadata-refused",
+      "linux-metadata-absent"
+    ],
+    "windows": []
+  },
+  "no_app_cases": [
+    "linux-metadata-bundle",
+    "linux-metadata-refused",
+    "linux-metadata-absent"
+  ],
+  "diagnostic_log": "xtask.log"
+}
