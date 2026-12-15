@@ -1,6 +1,6 @@
 # windows-forced-colors (#52) runner coverage
 
-YARD commit: `6d7f966d119d2215cf799c41194b2cb417a77a03`.
+YARD commit: `98dc677145c65184210b176cbe4d63b9a80cda9c`.
 Tour: `WINDOWS_FORCED_COLORS_TOUR` (`examples/windows_forced_colors_tour`, built in `yard --features dev`).
 No Linux or Windows hand-test issues are opened yet (`issues: {"linux": 0, "windows": 0}`).
 
