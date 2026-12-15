@@ -39,6 +39,7 @@ prompt_case() {
         # No focus movement between opening the prompt and pressing Return.
         timeout 5s xdotool key --clearmodifiers Return
         a11y absent 'Keep Draft' --pid "$app_pid"
+        trace window-close-request --field intent=CloseWindow --message cancelled --level INFO --event-field extension=tasks
         kill -0 "$app_pid"
         xdotool getwindowname "$yard_window" >/dev/null
         # YARD#25 prevents AT-SPI text verification on Linux; re-verify the kept draft via OCR.
@@ -66,6 +67,7 @@ prompt_case() {
             *wait) click 'Wait and Quit' ;;
             *keep)
                 click 'Keep Open'
+                trace app-quit --message cancelled --level INFO
                 trace pdf-export --message 'export finished' --level DEBUG --event-field result=saved
                 a11y name 'Saved, 9 pages' --pid "$app_pid"
                 shot saved

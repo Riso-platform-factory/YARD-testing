@@ -62,6 +62,7 @@ function Run-FeatureCase([string]$Name) {
                     $edit = Find-Element $script:yardWindow @{ Name = 'New task'; ControlType = [System.Windows.Automation.ControlType]::Edit }
                     $edit -and (Get-EditValue $edit) -ceq 'runner draft 81'
                 })
+                Trace window-close-request --field intent=CloseWindow --message cancelled --level INFO --event-field extension=tasks
                 Capture draft-kept
                 Focus-Window $script:yardHandle
                 [Windows.Forms.SendKeys]::SendWait('%{F4}')
@@ -93,6 +94,7 @@ function Run-FeatureCase([string]$Name) {
                 }
                 Invoke-GuardAnswer $dialog $answer
                 if ($Name -eq 'prompt-export-keep') {
+                    Trace app-quit --message cancelled --level INFO
                     Trace pdf-export --message 'export finished' --level DEBUG --event-field result=saved
                     $status = Wait-Observation "UIA StatusBar 'Saved, 9 pages'" {
                         $script:yardWindow = [System.Windows.Automation.AutomationElement]::FromHandle($script:yardHandle)

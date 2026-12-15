@@ -1,0 +1,37 @@
+{
+  "commit": "6d7f966d119d2215cf799c41194b2cb417a77a03",
+  "tour": "WINDOWS_FORCED_COLORS_TOUR",
+  "lifecycle": "windows_forced_colors_tour",
+  "lifecycle_targets": [
+    "yard_ui",
+    "yard_settings"
+  ],
+  "build_log": "windows-forced-colors",
+  "label": "windows-forced-colors",
+  "issues": {
+    "linux": 0,
+    "windows": 0
+  },
+  "cases": {
+    "linux": [
+      "forced-colors-aquatic",
+      "forced-colors-desert",
+      "forced-colors-dusk",
+      "forced-colors-night-sky",
+      "forced-colors-custom",
+      "forced-colors-unavailable",
+      "forced-colors-transition"
+    ],
+    "windows": [
+      "forced-colors-aquatic",
+      "forced-colors-desert",
+      "forced-colors-dusk",
+      "forced-colors-night-sky",
+      "forced-colors-custom",
+      "forced-colors-unavailable",
+      "forced-colors-transition",
+      "forced-colors-live"
+    ]
+  },
+  "check_trace_errors": true
+}
