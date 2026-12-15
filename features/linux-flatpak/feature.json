@@ -4,7 +4,7 @@
   "build_log": "linux-flatpak",
   "label": "linux-flatpak",
   "issues": {
-    "linux": 0,
+    "linux": 105,
     "windows": 0
   },
   "cases": {

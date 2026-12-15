@@ -174,7 +174,7 @@ class WindowsForcedColorsChecksTest(unittest.TestCase):
         self.assertIn("forced-colors-transition", feature["cases"]["linux"])
         self.assertNotIn("forced-colors-live", feature["cases"]["linux"])
         self.assertIn("forced-colors-live", feature["cases"]["windows"])
-        self.assertEqual(features_mod.issue_matrix([feature]), [])
+        self.assertEqual(features_mod.issue_matrix([feature]), [{'os': 'windows', 'issue': 106}])
 
     def test_parse_theme_file_encodings_and_colors(self):
         content = (

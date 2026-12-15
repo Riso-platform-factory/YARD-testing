@@ -10,7 +10,7 @@
   "label": "windows-forced-colors",
   "issues": {
     "linux": 0,
-    "windows": 0
+    "windows": 106
   },
   "cases": {
     "linux": [

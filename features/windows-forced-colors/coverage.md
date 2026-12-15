@@ -2,7 +2,7 @@
 
 YARD commit: `98dc677145c65184210b176cbe4d63b9a80cda9c`.
 Tour: `WINDOWS_FORCED_COLORS_TOUR` (`examples/windows_forced_colors_tour`, built in `yard --features dev`).
-No Linux or Windows hand-test issues are opened yet (`issues: {"linux": 0, "windows": 0}`).
+Hand tests: Windows [#106](../../issues/106); no Linux issue (the feature changes nothing on Linux, and the runner covers the fixed palettes there).
 
 Every case starts in a fresh `YARD_HOME` with `{"theme":{"mode":"dark"},"accessibility":{"high_contrast":"system"}}`, stops YARD cleanly before running full log/privacy verification, and checks `lifecycle.jsonl`, `yard.log*`, `stdout.log`, and `stderr.log`. ERROR checks route through `scripts/results.py::diagnostic_check` (`check_trace_errors=true`) with the shared `scripts/diagnostics.json` known-issue and runner-environment rules only.
 

@@ -2412,7 +2412,7 @@ class LinuxFlatpakTests(unittest.TestCase):
         self.assertEqual(feature["cases"]["linux"], list(checks.LINUX_CASES))
         self.assertEqual(feature["cases"]["windows"], [])
         self.assertEqual(feature["no_app_cases"], list(checks.NO_APP_CASES))
-        self.assertEqual(features_mod.issue_matrix(plan), [])
+        self.assertEqual(features_mod.issue_matrix(plan), [{'os': 'linux', 'issue': 105}])
 
         listed = (REPO / "features.txt").read_text(encoding="utf-8").strip().split(",")
         self.assertIn("linux-flatpak", listed)
