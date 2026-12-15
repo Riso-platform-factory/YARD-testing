@@ -5,6 +5,7 @@ if (-not ('ForcedColorsNative' -as [type])) {
 using System;
 using System.Drawing;
 using System.Runtime.InteropServices;
+using System.Threading;
 
 public static class ForcedColorsNative {
     [StructLayout(LayoutKind.Sequential)]
@@ -17,7 +18,23 @@ public static class ForcedColorsNative {
         public uint dwFlags;
         public IntPtr lpszDefaultScheme;
     }
+    [StructLayout(LayoutKind.Sequential)]
+    struct MouseInput { public int dx, dy; public uint mouseData, dwFlags, time; public UIntPtr dwExtraInfo; }
+    [StructLayout(LayoutKind.Sequential)]
+    struct KeybdInput { public ushort wVk, wScan; public uint dwFlags, time; public UIntPtr dwExtraInfo; }
+    [StructLayout(LayoutKind.Sequential)]
+    struct HardwareInput { public uint uMsg; public ushort wParamL, wParamH; }
+    [StructLayout(LayoutKind.Explicit)]
+    struct InputUnion {
+        [FieldOffset(0)] public MouseInput mi;
+        [FieldOffset(0)] public KeybdInput ki;
+        [FieldOffset(0)] public HardwareInput hi;
+    }
+    [StructLayout(LayoutKind.Sequential)]
+    struct Input { public uint type; public InputUnion u; }
 
+    const uint INPUT_MOUSE = 0;
+    const uint MOUSEEVENTF_WHEEL = 0x0800;
     const uint SPI_GETHIGHCONTRAST = 0x0042;
     const uint SPI_SETHIGHCONTRAST = 0x0043;
     const uint HCF_HIGHCONTRASTON = 0x00000001;
@@ -38,6 +55,31 @@ public static class ForcedColorsNative {
     static extern bool SystemParametersInfoW(uint action, uint param, ref HIGHCONTRASTW hc, uint winIni);
     [DllImport("user32.dll")]
     static extern uint GetSysColor(int nIndex);
+    [DllImport("user32.dll", SetLastError = true)]
+    static extern uint SendInput(uint count, Input[] inputs, int size);
+    [DllImport("user32.dll")]
+    static extern bool SetCursorPos(int x, int y);
+
+    public static void ScrollWheel(int x, int y, int delta, int repeats) {
+        if (!SetCursorPos(x, y)) throw new InvalidOperationException("SetCursorPos failed");
+        Thread.Sleep(40);
+        for (int i = 0; i < repeats; i++) {
+            var arr = new Input[] {
+                new Input {
+                    type = INPUT_MOUSE,
+                    u = new InputUnion {
+                        mi = new MouseInput {
+                            mouseData = unchecked((uint)delta),
+                            dwFlags = MOUSEEVENTF_WHEEL,
+                        }
+                    }
+                }
+            };
+            if (SendInput(1, arr, Marshal.SizeOf(typeof(Input))) != 1)
+                throw new System.ComponentModel.Win32Exception();
+            Thread.Sleep(35);
+        }
+    }
 
     public static Rectangle GetClientScreenRect(IntPtr hwnd) {
         RECT r;
@@ -150,6 +192,11 @@ function Wait-ForcedColorsStatus([string]$Expected) {
     Driver-Log "UI Automation exposed status '$Expected'."
 }
 
+function Format-UiaBounds($Rect) {
+    if ($null -eq $Rect -or $Rect.IsEmpty) { return 'empty' }
+    return "($([int]$Rect.Left),$([int]$Rect.Top),$([int]$Rect.Right),$([int]$Rect.Bottom))"
+}
+
 function Invoke-ForcedColorsButton([string]$Label) {
     Focus-Window $script:yardHandle
     $button = Wait-Observation "transition button '$Label'" {
@@ -159,20 +206,57 @@ function Invoke-ForcedColorsButton([string]$Label) {
     if ($scroll) {
         try { $scroll.ScrollIntoView() } catch {}
     }
-    $invoke = Get-Pattern $button ([System.Windows.Automation.InvokePattern]::Pattern)
-    if ($invoke) {
-        $invoke.Invoke()
-        Driver-Log "UI Automation invoked YARD button '$Label'"
-        return
+
+    # GPUI's default Action::Click handler dispatches synthetic mouse input at
+    # the node's unclipped layout center, so buttons scrolled outside CardScroll's
+    # viewport ignore InvokePattern unless scrolled into the visible client rect first.
+    $client = [ForcedColorsNative]::GetClientScreenRect($script:yardHandle)
+    $scale = [DesktopInput]::GetDpiForWindow($script:yardHandle) / 96.0
+    if ($scale -le 0) { $scale = 1.0 }
+    $visTop = $client.Top + [int][Math]::Ceiling(40 * $scale)
+    $visBottom = $client.Bottom - [int][Math]::Ceiling(6 * $scale)
+    $wheelX = $client.Left + [int]($client.Width * 0.75)
+    $wheelY = $client.Top + [int]($client.Height / 2)
+
+    $initialBounds = $null
+    try { $initialBounds = $button.Current.BoundingRectangle } catch [System.Windows.Automation.ElementNotAvailableException] {}
+    $scrolled = 0
+    for ($attempt = 0; $attempt -lt 12; $attempt++) {
+        $bounds = $null
+        try {
+            $bounds = $button.Current.BoundingRectangle
+        } catch [System.Windows.Automation.ElementNotAvailableException] {
+            $button = Wait-Observation "transition button '$Label'" {
+                Find-ForcedColorsNode $Label @($buttonType)
+            } 6
+            try { $bounds = $button.Current.BoundingRectangle } catch [System.Windows.Automation.ElementNotAvailableException] {}
+        }
+        if ($null -ne $bounds -and -not $bounds.IsEmpty -and $bounds.Top -ge $visTop -and $bounds.Bottom -le $visBottom) {
+            break
+        }
+        $delta = if ($null -eq $bounds -or $bounds.IsEmpty -or $bounds.Bottom -gt $visBottom) { -120 } else { 120 }
+        [ForcedColorsNative]::ScrollWheel($wheelX, $wheelY, $delta, 3)
+        $scrolled++
+        Start-Sleep -Milliseconds 150
+        $refreshed = Find-ForcedColorsNode $Label @($buttonType)
+        if ($refreshed) { $button = $refreshed }
     }
-    try { $button.SetFocus() } catch {}
-    Start-Sleep -Milliseconds 150
-    $button = Wait-Observation "visible transition button '$Label'" {
-        $node = Find-ForcedColorsNode $Label @($buttonType)
-        if ($node -and -not $node.Current.IsOffscreen -and -not $node.Current.BoundingRectangle.IsEmpty) { $node }
+
+    $button = Wait-Observation "transition button '$Label' after scroll" {
+        Find-ForcedColorsNode $Label @($buttonType)
     } 6
-    Click-Element $button
-    Driver-Log "Clicked YARD button '$Label' via UIA bounds after focus."
+    $finalBounds = $null
+    try { $finalBounds = $button.Current.BoundingRectangle } catch [System.Windows.Automation.ElementNotAvailableException] {}
+    if ($scrolled -gt 0) {
+        $clientText = "($($client.Left),$($client.Top),$($client.Right),$($client.Bottom))"
+        Driver-Log "Scrolled card ${scrolled}x to reveal '$Label' (client=$clientText, before=$(Format-UiaBounds $initialBounds), after=$(Format-UiaBounds $finalBounds))."
+    }
+    $invoke = Get-Pattern $button ([System.Windows.Automation.InvokePattern]::Pattern)
+    if (-not $invoke) {
+        throw "YARD button '$Label' did not expose UIA InvokePattern (bounds=$(Format-UiaBounds $finalBounds))."
+    }
+    $invoke.Invoke()
+    Driver-Log "UI Automation invoked YARD button '$Label' (bounds=$(Format-UiaBounds $finalBounds))"
 }
 
 function Get-SysColorsMap {

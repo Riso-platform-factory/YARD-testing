@@ -625,6 +625,7 @@ def check_logs(tour_case, home, os_name=None, extra_palette_paths=()):
 
     records = read_trace_records(trace_path)
     groups = {r["id"]: r for r in records if r.get("kind") == "group-start"}
+    record_index = {id(r): idx for idx, r in enumerate(records, 1)}
 
     def groups_named(name):
         return [r for r in records if r.get("kind") == "group-start" and r.get("name") == name]
@@ -633,6 +634,7 @@ def check_logs(tour_case, home, os_name=None, extra_palette_paths=()):
     inits = groups_named(INIT_GROUP)
     assert len(inits) == 1, f"{tour_case}: expected 1 {INIT_GROUP}, found {len(inits)}"
     init_group = inits[0]
+    init_idx = record_index[id(init_group)]
     assert set(init_group.get("fields", {}).keys()) == {"case"}, (
         f"{tour_case}: {INIT_GROUP} must carry only fixed `case` field: {init_group}"
     )
@@ -665,42 +667,56 @@ def check_logs(tour_case, home, os_name=None, extra_palette_paths=()):
 
     # 3. Case-specific group/count assertions.
     if tour_case in FIXED_CASES:
-        init_applies = [g for g in applies if is_descendant(groups, g["id"], init_group["id"])]
-        init_snapshots = [g for g in snapshots if is_descendant(groups, g["id"], init_group["id"])]
-        init_reads = [r for r in palette_reads if is_descendant(groups, r.get("group"), init_group["id"])]
-        assert init_reads and any(r["fields"]["available"] is True and r["fields"]["changed"] is True for r in init_reads), (
-            f"{tour_case}: missing available=True changed=True palette read inside {INIT_GROUP}: {init_reads}"
+        startup_reads = [
+            r for r in palette_reads
+            if record_index[id(groups[r["group"]])] > init_idx
+            and r["fields"] == {"trigger": "startup", "available": True, "changed": True}
+        ]
+        assert startup_reads, (
+            f"{tour_case}: missing startup palette read (available=True, changed=True) after {INIT_GROUP}: {palette_reads}"
         )
-        assert init_applies and init_applies[-1]["fields"].get("forced_colors") is True, (
-            f"{tour_case}: expected a11y-apply forced_colors=True inside {INIT_GROUP}: {init_applies}"
+        pref_id = startup_reads[-1]["group"]
+        pref_applies = [g for g in applies if is_descendant(groups, g["id"], pref_id)]
+        pref_snapshots = [g for g in snapshots if is_descendant(groups, g["id"], pref_id)]
+        assert pref_applies and pref_applies[-1]["fields"].get("forced_colors") is True, (
+            f"{tour_case}: expected a11y-apply forced_colors=True under startup a11y-preferences: {pref_applies}"
         )
-        assert init_snapshots and init_snapshots[-1]["fields"].get("forced_colors") is True, (
-            f"{tour_case}: expected color-snapshot forced_colors=True inside {INIT_GROUP}: {init_snapshots}"
+        assert pref_snapshots and pref_snapshots[-1]["fields"].get("forced_colors") is True, (
+            f"{tour_case}: expected color-snapshot forced_colors=True under startup a11y-preferences: {pref_snapshots}"
         )
         assert applies[-1]["fields"].get("forced_colors") is True, f"{tour_case}: last a11y-apply: {applies[-1]}"
         assert snapshots[-1]["fields"].get("forced_colors") is True, f"{tour_case}: last color-snapshot: {snapshots[-1]}"
 
     elif tour_case == "unavailable":
-        init_applies = [g for g in applies if is_descendant(groups, g["id"], init_group["id"])]
-        init_snapshots = [g for g in snapshots if is_descendant(groups, g["id"], init_group["id"])]
-        init_reads = [r for r in palette_reads if is_descendant(groups, r.get("group"), init_group["id"])]
-        assert init_reads and any(r["fields"]["available"] is False for r in init_reads), (
-            f"unavailable: missing available=False palette read inside {INIT_GROUP}: {init_reads}"
+        startup_reads = [
+            r for r in palette_reads
+            if record_index[id(groups[r["group"]])] > init_idx
+            and r["fields"] == {"trigger": "startup", "available": False, "changed": False}
+        ]
+        assert startup_reads, (
+            f"unavailable: missing startup palette read (available=False, changed=False) after {INIT_GROUP}: {palette_reads}"
         )
-        assert init_applies and init_applies[-1]["fields"].get("forced_colors") is False, (
-            f"unavailable: expected a11y-apply forced_colors=False: {init_applies}"
+        pref_id = startup_reads[-1]["group"]
+        pref_applies = [g for g in applies if is_descendant(groups, g["id"], pref_id)]
+        pref_snapshots = [g for g in snapshots if is_descendant(groups, g["id"], pref_id)]
+        assert pref_applies and pref_applies[-1]["fields"].get("forced_colors") is False, (
+            f"unavailable: expected a11y-apply forced_colors=False under startup a11y-preferences: {pref_applies}"
         )
-        assert init_applies[-1]["fields"].get("high_contrast") is True, (
-            f"unavailable: expected high_contrast=True fallback: {init_applies[-1]}"
+        assert pref_applies[-1]["fields"].get("high_contrast") is True, (
+            f"unavailable: expected high_contrast=True fallback under startup a11y-preferences: {pref_applies[-1]}"
         )
-        assert init_snapshots and init_snapshots[-1]["fields"].get("forced_colors") is False, (
-            f"unavailable: expected color-snapshot forced_colors=False: {init_snapshots}"
+        assert pref_snapshots and pref_snapshots[-1]["fields"].get("forced_colors") is False, (
+            f"unavailable: expected color-snapshot forced_colors=False under startup a11y-preferences: {pref_snapshots}"
         )
-        assert "high contrast" in str(init_snapshots[-1]["fields"].get("theme", "")).casefold(), (
-            f"unavailable: expected bundled high-contrast theme: {init_snapshots[-1]}"
+        assert "high contrast" in str(pref_snapshots[-1]["fields"].get("theme", "")).casefold(), (
+            f"unavailable: expected bundled high-contrast theme under startup a11y-preferences: {pref_snapshots[-1]}"
         )
-        assert applies[-1]["fields"].get("forced_colors") is False
-        assert snapshots[-1]["fields"].get("forced_colors") is False
+        assert applies[-1]["fields"].get("forced_colors") is False, f"unavailable: last a11y-apply: {applies[-1]}"
+        assert applies[-1]["fields"].get("high_contrast") is True, f"unavailable: last a11y-apply high_contrast: {applies[-1]}"
+        assert snapshots[-1]["fields"].get("forced_colors") is False, f"unavailable: last color-snapshot: {snapshots[-1]}"
+        assert "high contrast" in str(snapshots[-1]["fields"].get("theme", "")).casefold(), (
+            f"unavailable: last color-snapshot theme: {snapshots[-1]}"
+        )
 
     elif tour_case == "transition":
         step_groups = groups_named(STEP_GROUP)

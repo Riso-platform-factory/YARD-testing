@@ -122,33 +122,33 @@ def write_trace(home, records, yard_log="", stdout="", stderr=""):
         (home.parent / "stderr.log").write_text(stderr, encoding="utf-8")
 
 
-def base_fixed_records(tour_case, forced=True, theme="One Dark"):
+def base_fixed_records(tour_case, forced=True, theme="One Dark", high_contrast=True):
+    """Build a trace matching YARD's real startup shape: tour-init installs the fixed source,
+    then a11y-preferences starts afterwards under app-startup with trigger=startup."""
     return [
         dict(kind="run-start", t=10, name="yard", version="0.1.0", identifier="vn.risotech.yard", os="windows"),
         dict(kind="group-start", t=20, id=1, parent=None, name="app-startup", fields={}, thread="main"),
-        dict(kind="group-start", t=30, id=2, parent=1, name="a11y-preferences", fields={"source": "windows"}, thread="main"),
-        dict(kind="line", t=35, group=2, level="DEBUG", target="yard_ui::a11y_preferences", message="",
-             fields={"trigger": "startup", "available": False, "changed": False}),
-        dict(kind="group-start", t=36, id=3, parent=2, name="a11y-apply",
-             fields={"forced_colors": False, "high_contrast": False, "reduce_motion": False, "text_scale": 1.0}, thread="main"),
-        dict(kind="group-start", t=37, id=4, parent=3, name="color-snapshot",
+        dict(kind="group-start", t=25, id=2, parent=1, name="color-snapshot",
              fields={"theme": "One Dark", "forced_colors": False}, thread="main"),
-        dict(kind="group-end", t=38, id=4, outcome="success"),
-        dict(kind="group-end", t=39, id=3, outcome="success"),
-        dict(kind="group-end", t=40, id=2, outcome="success"),
-        dict(kind="group-start", t=50, id=5, parent=1, name="windows-forced-colors-tour-init",
+        dict(kind="group-end", t=26, id=2, outcome="success"),
+        dict(kind="group-start", t=30, id=5, parent=1, name="windows-forced-colors-tour-init",
              fields={"case": tour_case}, thread="main"),
-        dict(kind="group-start", t=51, id=6, parent=5, name="a11y-preferences", fields={"source": "test"}, thread="main"),
-        dict(kind="line", t=52, group=6, level="DEBUG", target="yard_ui::a11y_preferences", message="",
-             fields={"trigger": "notification", "available": forced, "changed": forced}),
-        dict(kind="group-start", t=53, id=7, parent=6, name="a11y-apply",
-             fields={"forced_colors": forced, "high_contrast": True, "reduce_motion": False, "text_scale": 1.0}, thread="main"),
-        dict(kind="group-start", t=54, id=8, parent=7, name="color-snapshot",
+        dict(kind="line", t=31, group=5, level="DEBUG", target="windows_forced_colors_tour",
+             message="placed tour card", fields={}),
+        dict(kind="group-end", t=32, id=5, outcome="success"),
+        dict(kind="group-start", t=40, id=6, parent=1, name="a11y-preferences", fields={"source": "test"}, thread="main"),
+        dict(kind="line", t=42, group=6, level="DEBUG", target="yard_ui::a11y_preferences", message="",
+             fields={"trigger": "startup", "available": forced, "changed": forced}),
+        dict(kind="group-start", t=43, id=7, parent=6, name="a11y-apply",
+             fields={"forced_colors": forced, "high_contrast": high_contrast, "reduce_motion": False, "text_scale": 1.0}, thread="main"),
+        dict(kind="group-start", t=44, id=8, parent=7, name="theme-apply",
+             fields={"mode": "dark", "theme": theme}, thread="main"),
+        dict(kind="group-start", t=45, id=9, parent=8, name="color-snapshot",
              fields={"theme": theme, "forced_colors": forced}, thread="main"),
-        dict(kind="group-end", t=55, id=8, outcome="success"),
-        dict(kind="group-end", t=56, id=7, outcome="success"),
-        dict(kind="group-end", t=57, id=6, outcome="success"),
-        dict(kind="group-end", t=58, id=5, outcome="success"),
+        dict(kind="group-end", t=46, id=9, outcome="success"),
+        dict(kind="group-end", t=47, id=8, outcome="success"),
+        dict(kind="group-end", t=48, id=7, outcome="success"),
+        dict(kind="group-end", t=49, id=6, outcome="success"),
         dict(kind="group-end", t=59, id=1, outcome="success"),
         dict(kind="run-end", t=60),
     ]
@@ -268,15 +268,53 @@ class WindowsForcedColorsChecksTest(unittest.TestCase):
         with self.assertRaises(AssertionError):
             checks.check_logs("aquatic", home, os_name="linux")
 
+        # Startup palette read occurring before tour-init fails.
+        home = self.root / "forced-colors-aquatic-order" / "home"
+        bad_order = [
+            dict(kind="run-start", t=10, name="yard", version="0.1.0", identifier="vn.risotech.yard", os="linux"),
+            dict(kind="group-start", t=20, id=1, parent=None, name="app-startup", fields={}, thread="main"),
+            dict(kind="group-start", t=25, id=6, parent=1, name="a11y-preferences", fields={"source": "test"}, thread="main"),
+            dict(kind="line", t=26, group=6, level="DEBUG", target="yard_ui::a11y_preferences", message="",
+                 fields={"trigger": "startup", "available": True, "changed": True}),
+            dict(kind="group-start", t=27, id=7, parent=6, name="a11y-apply",
+                 fields={"forced_colors": True, "high_contrast": True, "reduce_motion": False, "text_scale": 1.0}, thread="main"),
+            dict(kind="group-start", t=28, id=8, parent=7, name="color-snapshot",
+                 fields={"theme": "One Dark", "forced_colors": True}, thread="main"),
+            dict(kind="group-end", t=29, id=8, outcome="success"),
+            dict(kind="group-end", t=30, id=7, outcome="success"),
+            dict(kind="group-end", t=31, id=6, outcome="success"),
+            dict(kind="group-start", t=40, id=5, parent=1, name="windows-forced-colors-tour-init",
+                 fields={"case": "aquatic"}, thread="main"),
+            dict(kind="group-end", t=41, id=5, outcome="success"),
+            dict(kind="group-end", t=42, id=1, outcome="success"),
+            dict(kind="run-end", t=43),
+        ]
+        write_trace(home, bad_order)
+        with self.assertRaises(AssertionError):
+            checks.check_logs("aquatic", home, os_name="linux")
+
+        # Wrong forced_colors flag fails.
+        home = self.root / "forced-colors-aquatic-flag" / "home"
+        write_trace(home, base_fixed_records("aquatic", forced=False))
+        with self.assertRaises(AssertionError):
+            checks.check_logs("aquatic", home, os_name="linux")
+
     def test_logs_unavailable_requires_exact_single_handled_warn_and_fallback(self):
         home = self.root / "forced-colors-unavailable" / "home"
-        records = base_fixed_records("unavailable", forced=False, theme="Dark High Contrast")
-        warn_row = dict(kind="line", t=52, group=6, level="WARN", target="yard_ui::a11y_preferences",
+        records = base_fixed_records("unavailable", forced=False, theme="Dark High Contrast", high_contrast=True)
+        warn_row = dict(kind="line", t=41, group=6, level="WARN", target="yard_ui::a11y_preferences",
                         message=checks.UNAVAILABLE_WARN, fields={})
-        records.insert(11, warn_row)
+        records.insert(8, warn_row)
         warn_diag = f"2026-12-15T00:00:01Z WARN  [yard_ui::a11y_preferences] {checks.UNAVAILABLE_WARN}\n"
         write_trace(home, records, yard_log=warn_diag)
         checks.check_logs("unavailable", home, os_name="linux")
+
+        # Missing high_contrast=True fallback fails.
+        bad_hc = base_fixed_records("unavailable", forced=False, theme="Dark High Contrast", high_contrast=False)
+        bad_hc.insert(8, warn_row)
+        write_trace(home, bad_hc, yard_log=warn_diag)
+        with self.assertRaises(AssertionError):
+            checks.check_logs("unavailable", home, os_name="linux")
 
         # Duplicate WARN in yard.log fails.
         write_trace(home, records, yard_log=warn_diag * 2)
