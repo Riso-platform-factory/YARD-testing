@@ -1,13 +1,13 @@
 function Run-FeatureCase([string]$Name) {
     [void](Run-Case $Name {
-        if ($Name -match '(shell-tests|sample-tests)$') {
+        if ($Name -match '(shell-tests|sample-tests|profile-lock)$') {
             # Windows PowerShell 5.1 projects native stderr (including Cargo
             # progress) as ErrorRecord; only the command's exit status decides.
             $ErrorActionPreference = 'Continue'
             & python (Join-Path $PSScriptRoot sample-checks.py) $Matches[1] $source *>> (Join-Path $caseDir checks.txt)
             $testExit = $LASTEXITCODE
             $ErrorActionPreference = 'Stop'
-            if ($testExit -ne 0) { throw "Headless tests failed (exit $testExit)" }
+            if ($testExit -ne 0) { throw "Cargo tests failed (exit $testExit)" }
             return
         }
         Start-Yard $feature.tour ''

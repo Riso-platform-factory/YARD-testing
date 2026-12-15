@@ -376,6 +376,67 @@ class RunnerEvidence(unittest.TestCase):
             with self.assertRaises(subprocess.CalledProcessError):
                 sample.main()
 
+    def test_profile_lock_runs_the_platform_acceptance_tests(self):
+        paths = ['cargo', 'test', '--locked', '-p', 'yard_paths',
+                 '--test', 'profile_lock', '--test', 'profile_lock_logging']
+        process = ['cargo', 'test', '--locked', '-p', 'yard',
+                   '--test', 'profile_lock_process', '--', '--include-ignored']
+        for platform, expected in (
+                ('linux', [paths + ['--test', 'profile_lock_fifo'], process]),
+                ('win32', [paths])):
+            with self.subTest(platform=platform), \
+                 patch('sys.argv', ['sample-checks.py', 'profile-lock', str(self.home)]), \
+                 patch.object(sample.sys, 'platform', platform), \
+                 patch.object(sample.subprocess, 'run') as run:
+                sample.main()
+                self.assertEqual([call.args[0] for call in run.call_args_list], expected)
+                for call in run.call_args_list:
+                    self.assertEqual(call.kwargs, dict(cwd=self.home, check=True, timeout=1800))
+
+    def test_profile_lock_failure_in_either_linux_command_fails_the_case(self):
+        failure = subprocess.CalledProcessError(101, ['cargo', 'test'])
+        for outcomes in ([failure], [None, failure]):
+            with self.subTest(command=len(outcomes)), \
+                 patch('sys.argv', ['sample-checks.py', 'profile-lock', str(self.home)]), \
+                 patch.object(sample.sys, 'platform', 'linux'), \
+                 patch.object(sample.subprocess, 'run', side_effect=outcomes):
+                with self.assertRaises(subprocess.CalledProcessError):
+                    sample.main()
+
+    def test_profile_lock_is_a_no_app_case_with_test_output_evidence(self):
+        root = Path(__file__).parents[1]
+        feature = json.loads((root / 'features/three-system-checks/feature.json').read_text())
+        name = 'three-system-checks-profile-lock'
+        for platform in ('linux', 'windows'):
+            self.assertIn(name, feature['cases'][platform])
+        self.assertNotIn(name, feature['cases']['macos'])
+        self.assertIn(name, feature['no_app_cases'])
+        directory = self.home / name
+        directory.mkdir()
+        (directory / 'result.txt').write_text('PASS\nAll checks passed.\n')
+        (directory / 'checks.txt').write_text('test result: ok\n')
+        report = module('results')
+        with patch.object(report, 'report_features', return_value=[feature]):
+            for platform in ('linux', 'windows'):
+                result = report.read_case(name, platform)
+                self.assertEqual(result['status'], 'PASS', result)
+                self.assertIn(name + '/checks.txt', result['evidence'])
+
+    def test_profile_lock_linux_dispatch_does_not_start_the_sample(self):
+        script = Path(__file__).with_name('sample-case.sh')
+        command = "set -euo pipefail; feature_root=. slug=fixture; source " + shlex.quote(str(script)) + "\n"
+        command += """case_name=three-system-checks-profile-lock
+case_dir=$PWD
+source_dir=$PWD
+scripts=/runner/scripts
+python() { [[ $* == '/runner/scripts/sample-checks.py profile-lock .' ]]; }
+python=python
+start_app() { exit 90; }
+mktemp() { exit 91; }
+sample_case
+"""
+        subprocess.run(['bash', '-c', command], cwd=self.home, check=True)
+
     def test_sample_short_home_preserves_artifacts_and_stays_below_socket_limit(self):
         script = Path(__file__).with_name('sample-case.sh')
         long_directory = self.home / ('artifacts-' * 15)

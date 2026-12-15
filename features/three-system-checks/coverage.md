@@ -2,6 +2,15 @@
 
 Builds the unchanged `pocket_tasks` package at the manifest commit. The tests case runs real headless Cargo tests. Desktop cases start the sample, read its Tasks card, inspect native caption nodes (AT-SPI and X11 on Linux, UIA on Windows), open a second window by the production shortcut, close it, then close the original native window. If the real tray keeps the process resident, require the keep-alive lifecycle outcome and no visible windows, forward a new activation to reopen the same process, and invoke the production Quit shortcut. The case always requires clean process exit; a hang or nonzero exit still fails.
 
+## S10 data-folder-lock
+
+`three-system-checks-profile-lock` is a no-app case on Linux and Windows: the frame does not start a tour or require a tour lifecycle trace. It records Cargo output in the case's `checks.txt` and passes only when every command succeeds.
+
+- Linux runs `cargo test --locked -p yard_paths --test profile_lock --test profile_lock_logging --test profile_lock_fifo`, then `cargo test --locked -p yard --test profile_lock_process -- --include-ignored`. The runner's existing X server supports the ignored desktop test; the no-display tests remove or override DISPLAY themselves. These check refusal before profile writes, exit code 1 without a display, and release after the owner exits. The desktop test terminates the prompt rather than checking its OK button or natural exit code.
+- Windows runs `cargo test --locked -p yard_paths --test profile_lock --test profile_lock_logging`. The process test is Unix-only, and FIFO coverage is Linux-only here. This covers lock ownership, release, unavailable locks, and logging without profile paths; it does not claim Windows process-refusal or prompt coverage.
+
+The profile-lock case is not selected on macOS.
+
 The two-process case first reads actual application-created saved JSON files, then starts a second process with the same home. Linux and Windows must forward and exit successfully, leave the first process alive, and leave saved JSON bytes unchanged. This checks forwarding preserves saved files; it does not claim concurrent writable processes cannot lose updates.
 
 macOS is intentionally run by the lead, matching stability roadmap S17, rather than a hosted Actions job. See `macos.sh`; do not run it on the worker Mac. It requires Accessibility permission for System Events and reports the missing cross-process writer lock as an open hand-test concern.

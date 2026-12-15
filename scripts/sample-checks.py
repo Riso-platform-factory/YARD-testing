@@ -4,6 +4,7 @@ import hashlib
 import json
 from pathlib import Path
 import subprocess
+import sys
 import time
 
 
@@ -40,17 +41,29 @@ def close_policy(home, after):
 
 def main():
     parser = argparse.ArgumentParser()
-    parser.add_argument('mode', choices=['build', 'shell-tests', 'sample-tests', 'snapshot', 'unchanged', 'close-policy'])
+    parser.add_argument('mode', choices=['build', 'shell-tests', 'sample-tests', 'profile-lock', 'snapshot', 'unchanged', 'close-policy'])
     parser.add_argument('path', type=Path)
     parser.add_argument('--evidence', type=Path)
     parser.add_argument('--after', type=int, default=0)
     args = parser.parse_args()
-    if args.mode in ('build', 'shell-tests', 'sample-tests'):
+    if args.mode in ('build', 'shell-tests', 'sample-tests', 'profile-lock'):
         commands = {
             'build': [['cargo', 'build', '--locked', '-p', 'pocket_tasks']],
             'shell-tests': [['cargo', 'test', '--locked', '-p', 'yard_shell']],
             'sample-tests': [['cargo', 'test', '--locked', '-p', 'pocket_tasks', '-p', 'pocket_tasks_extension']],
         }
+        if args.mode == 'profile-lock':
+            if sys.platform not in ('linux', 'win32'):
+                parser.error('profile-lock runs only on Linux and Windows runners')
+            commands['profile-lock'] = [
+                ['cargo', 'test', '--locked', '-p', 'yard_paths',
+                 '--test', 'profile_lock', '--test', 'profile_lock_logging'],
+            ]
+            if sys.platform == 'linux':
+                commands['profile-lock'][0] += ['--test', 'profile_lock_fifo']
+                commands['profile-lock'].append(
+                    ['cargo', 'test', '--locked', '-p', 'yard',
+                     '--test', 'profile_lock_process', '--', '--include-ignored'])
         for command in commands[args.mode]:
             subprocess.run(command, cwd=args.path, check=True, timeout=1800)
         return

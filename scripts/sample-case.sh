@@ -4,7 +4,7 @@ yard_no_dev=yes
 feature_build_script="$feature_root/$slug/build.py"
 
 sample_prepare_home() {
-    if [[ $case_name != *shell-tests && $case_name != *sample-tests ]]; then
+    if [[ $case_name != *shell-tests && $case_name != *sample-tests && $case_name != *profile-lock ]]; then
         # Linux Unix sockets have a bounded pathname; artifact directory names
         # are longer than sun_path. Keep the real home short, then archive it.
         case_home=$(mktemp -d /tmp/yard-sample.XXXXXXXX)
@@ -20,6 +20,7 @@ sample_case() {
     case "$case_name" in
         *shell-tests) (cd "$source_dir" && "$python" "$scripts/sample-checks.py" shell-tests .) ;;
         *sample-tests) (cd "$source_dir" && "$python" "$scripts/sample-checks.py" sample-tests .) ;;
+        *profile-lock) (cd "$source_dir" && "$python" "$scripts/sample-checks.py" profile-lock .) ;;
         *)
             start_app
             card sample 'Pocket Tasks'

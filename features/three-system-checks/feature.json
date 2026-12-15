@@ -1,5 +1,5 @@
 {
-  "commit": "f55df928effa668abc33eda60518653d1ce43959",
+  "commit": "ddae38c6a8504d94c5546252b4ce7fd9cc8befc6",
   "tour": "WAVE7_SAMPLE",
   "lifecycle": "yard_shell",
   "lifecycle_targets": [
@@ -16,11 +16,13 @@
   "cases": {
     "linux": [
       "three-system-checks-shell-tests",
+      "three-system-checks-profile-lock",
       "three-system-checks-sample-window",
       "three-system-checks-two-process"
     ],
     "windows": [
       "three-system-checks-shell-tests",
+      "three-system-checks-profile-lock",
       "three-system-checks-sample-window",
       "three-system-checks-two-process"
     ],
@@ -32,7 +34,8 @@
     ]
   },
   "no_app_cases": [
-    "three-system-checks-shell-tests"
+    "three-system-checks-shell-tests",
+    "three-system-checks-profile-lock"
   ],
   "check_trace_errors": true,
   "diagnostic_log": "Pocket Tasks.log"
