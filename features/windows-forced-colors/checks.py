@@ -7,6 +7,7 @@ from pathlib import Path
 import re
 import statistics
 import struct
+import subprocess
 import sys
 import time
 import zlib
@@ -184,7 +185,7 @@ def read_png(path):
             if color_type == 3:
                 if bit_depth not in (1, 2, 4, 8):
                     raise AssertionError(f"{path}: unsupported indexed PNG bit_depth={bit_depth}")
-            elif bit_depth != 8:
+            elif bit_depth not in (8, 16):
                 raise AssertionError(f"{path}: unsupported PNG bit_depth={bit_depth}")
         elif kind == b"PLTE":
             plte = [chunk[i:i + 3] for i in range(0, len(chunk), 3)]
@@ -238,6 +239,8 @@ def read_png(path):
                 ci = (row[x // ppb] >> (8 - bit_depth * (1 + (x % ppb)))) & mask
                 rgb[x * 3:x * 3 + 3] = plte[ci]
             rows.append(rgb)
+        elif bit_depth == 16:
+            rows.append(bytearray(row[0::2]))
         else:
             rows.append(row)
     out_channels = 3 if color_type == 3 else samples_per_pixel
@@ -259,6 +262,21 @@ def color_diff(a, b):
 
 def rgb_hex(rgb):
     return f"#{rgb[0]:02x}{rgb[1]:02x}{rgb[2]:02x}"
+
+
+def fixed_palette(slug):
+    if slug not in FIXED_PALETTES:
+        raise AssertionError(f"Unknown fixed palette {slug!r}; expected one of {sorted(FIXED_PALETTES)}")
+    return {
+        role: ((val >> 16) & 0xFF, (val >> 8) & 0xFF, val & 0xFF)
+        for role, val in zip(ROLES, FIXED_PALETTES[slug])
+    }
+
+
+def load_palette(palette_spec):
+    if isinstance(palette_spec, str) and palette_spec in FIXED_PALETTES:
+        return fixed_palette(palette_spec)
+    return load_palette_json(palette_spec)
 
 
 def load_palette_json(path):
@@ -393,7 +411,7 @@ def sample_box_interior(rows, channels, box, scale=1.0):
 
 
 def check_swatches(image_path, palette_path, scale=1.0, band_top=0, band_bottom=None, tol=8):
-    palette = load_palette_json(palette_path)
+    palette = load_palette(palette_path)
     width, height, channels, rows = read_png(image_path)
     min_border_tol = max(12, min(36, color_diff(palette["Window"], palette["WindowText"]) // 3))
     boxes = find_swatch_boxes(
@@ -442,7 +460,7 @@ def check_swatches(image_path, palette_path, scale=1.0, band_top=0, band_bottom=
 
 
 def check_region_colors(image_path, palette_path, rect, expected_roles, min_pixels=8, tol=12):
-    palette = load_palette_json(palette_path)
+    palette = load_palette(palette_path)
     width, height, channels, rows = read_png(image_path)
     rx, ry, rw, rh = rect
     x0 = max(0, rx)
@@ -468,6 +486,660 @@ def check_region_colors(image_path, palette_path, rect, expected_roles, min_pixe
         )
     detail = ", ".join(f"{role}={counts[role]}px" for role in expected_roles)
     return f"{Path(image_path).name} region {rect} matched roles: {detail}"
+
+
+CARD_FOOTER_TEXT = "Compare selection, disabled states, and unchanged image pixels."
+CARD_REQUIRED_TEXT_BOXES = (
+    "System palette",
+    "Control fixtures",
+    "Active system palette",
+    "Checkbox",
+    CARD_FOOTER_TEXT,
+)
+
+ATSPI_CARD_NODE_ROLES = (
+    ("Windows forced colors", ("heading",)),
+    ("System palette", ("heading",)),
+    ("Active system palette", ("status bar", "label", "static")),
+    ("Control fixtures", ("heading",)),
+    ("Filled", ("push button",)),
+    ("Switch", None),
+    ("Checkbox", ("check box",)),
+    (CARD_FOOTER_TEXT, ("status bar", "label", "static")),
+    ("File", ("menu item",)),
+)
+
+
+def color_l2_sq(a, b):
+    return (a[0] - b[0]) ** 2 + (a[1] - b[1]) ** 2 + (a[2] - b[2]) ** 2
+
+
+def inspect_text_rect(
+    rows,
+    channels,
+    width,
+    height,
+    rect,
+    fg_rgb,
+    bg_rgb,
+    *,
+    label="text",
+    expected_fg="WindowText",
+    expected_bg="Window",
+    inset=0,
+    trim_left=0,
+    trim_bottom=0,
+    tol=24,
+    bg_tol=16,
+    min_glyph_pixels=8,
+    min_bg_dist=24,
+    min_bg_ratio=0.25,
+):
+    rx, ry, rw, rh = rect
+    x0 = max(0, int(rx) + int(inset) + int(trim_left))
+    y0 = max(0, int(ry) + int(inset))
+    x1 = min(width, int(rx) + int(rw) - int(inset))
+    y1 = min(height, int(ry) + int(rh) - int(inset) - int(trim_bottom))
+    if x1 <= x0 or y1 <= y0:
+        raise AssertionError(
+            f"{label}: empty text box after clip/trim from {rect} "
+            f"(inset={inset}, trim_left={trim_left}, trim_bottom={trim_bottom}) in {width}x{height} image"
+        )
+
+    clipped = (x0, y0, x1 - x0, y1 - y0)
+    pixels = [pixel_rgb(rows, channels, x, y) for y in range(y0, y1) for x in range(x0, x1)]
+    total = len(pixels)
+    bg_count = sum(1 for p in pixels if color_diff(p, bg_rgb) <= bg_tol)
+    bg_ratio = bg_count / float(total)
+    if bg_ratio < min_bg_ratio:
+        raise AssertionError(
+            f"{label} box {clipped}: background does not match {expected_bg} {rgb_hex(bg_rgb)} "
+            f"(bg_ratio={bg_ratio:.2f} < {min_bg_ratio:.2f} within tol {bg_tol})"
+        )
+
+    non_bg = [p for p in pixels if color_diff(p, bg_rgb) > bg_tol]
+    if len(non_bg) < min_glyph_pixels:
+        raise AssertionError(
+            f"{label} box {clipped}: glyphs missing or too close to {expected_bg} {rgb_hex(bg_rgb)} "
+            f"(only {len(non_bg)}px > tol {bg_tol}, need >= {min_glyph_pixels}; "
+            f"expected {expected_fg} {rgb_hex(fg_rgb)})"
+        )
+
+    # Sort non-background pixels by Euclidean distance from background so ClearType/subpixel
+    # fringes do not tie with solid glyph cores, then take the component-wise median of the top k.
+    by_dist = sorted(non_bg, key=lambda p: color_l2_sq(p, bg_rgb), reverse=True)
+    top_k = by_dist[:min(5, len(by_dist))]
+    glyph_rgb = (
+        int(statistics.median(p[0] for p in top_k)),
+        int(statistics.median(p[1] for p in top_k)),
+        int(statistics.median(p[2] for p in top_k)),
+    )
+
+    bg_dist = color_diff(glyph_rgb, bg_rgb)
+    if bg_dist <= min_bg_dist:
+        raise AssertionError(
+            f"{label} box {clipped}: glyph color {rgb_hex(glyph_rgb)} is within {bg_dist} <= {min_bg_dist} "
+            f"of {expected_bg} {rgb_hex(bg_rgb)} (expected {expected_fg} {rgb_hex(fg_rgb)})"
+        )
+
+    fg_dist = color_diff(glyph_rgb, fg_rgb)
+    if fg_dist > tol:
+        raise AssertionError(
+            f"{label} box {clipped}: expected {expected_fg} {rgb_hex(fg_rgb)} +/-{tol}, "
+            f"got glyph color {rgb_hex(glyph_rgb)} (diff={fg_dist}, bg={rgb_hex(bg_rgb)})"
+        )
+
+    return (
+        f"{label}={rgb_hex(glyph_rgb)}"
+        f"(exp {expected_fg} {rgb_hex(fg_rgb)},d={fg_dist},px={len(non_bg)},bg={bg_ratio:.2f})"
+    )
+
+
+def check_text_box(
+    image_path,
+    palette_spec,
+    rect,
+    *,
+    label="text",
+    expected_fg="WindowText",
+    expected_bg="Window",
+    inset=0,
+    trim_left=0,
+    trim_bottom=0,
+    tol=24,
+    bg_tol=16,
+    min_glyph_pixels=8,
+    min_bg_dist=24,
+    min_bg_ratio=0.25,
+):
+    palette = load_palette(palette_spec)
+    width, height, channels, rows = read_png(image_path)
+    summary = inspect_text_rect(
+        rows,
+        channels,
+        width,
+        height,
+        rect,
+        palette[expected_fg],
+        palette[expected_bg],
+        label=label,
+        expected_fg=expected_fg,
+        expected_bg=expected_bg,
+        inset=inset,
+        trim_left=trim_left,
+        trim_bottom=trim_bottom,
+        tol=tol,
+        bg_tol=bg_tol,
+        min_glyph_pixels=min_glyph_pixels,
+        min_bg_dist=min_bg_dist,
+        min_bg_ratio=min_bg_ratio,
+    )
+    return f"{Path(image_path).name}: verified text {summary}"
+
+
+def swatch_label_boxes(swatch_boxes, width, height, scale=1.0, band_bottom=None):
+    """Derive the 8 swatch label rectangles directly below the located swatch boxes."""
+    grouped_rows = []
+    for box in swatch_boxes:
+        if grouped_rows and abs(box[1] - grouped_rows[-1][0][1]) <= max(10, box[3] // 2):
+            grouped_rows[-1].append(box)
+        else:
+            grouped_rows.append([box])
+
+    label_boxes = []
+    gap_y = max(2, int(round(3 * scale)))
+    label_h = max(22, int(round(28 * scale)))
+    pad_x = max(2, int(round(2 * scale)))
+    fallback_w = int(round(92 * scale))
+    for r_idx, row_group in enumerate(grouped_rows):
+        next_row_top = (
+            min(b[1] for b in grouped_rows[r_idx + 1])
+            if r_idx + 1 < len(grouped_rows)
+            else None
+        )
+        for c_idx, (sx, sy, sw, sh) in enumerate(row_group):
+            ly0 = sy + sh + gap_y
+            ly1 = sy + sh + label_h
+            if next_row_top is not None:
+                ly1 = min(ly1, next_row_top - pad_x)
+            if band_bottom is not None:
+                ly1 = min(ly1, int(band_bottom))
+            ly1 = min(ly1, height)
+            lx0 = sx
+            if c_idx + 1 < len(row_group):
+                lx1 = row_group[c_idx + 1][0] - pad_x
+            else:
+                lx1 = min(width, sx + max(sw, fallback_w))
+            label_boxes.append((lx0, ly0, max(0, lx1 - lx0), max(0, ly1 - ly0)))
+    return label_boxes
+
+
+def check_swatch_labels(
+    image_path,
+    palette_spec,
+    *,
+    scale=1.0,
+    band_top=0,
+    band_bottom=None,
+    tol=24,
+    bg_tol=16,
+    min_glyph_pixels=8,
+):
+    palette = load_palette(palette_spec)
+    width, height, channels, rows = read_png(image_path)
+    min_border_tol = max(12, min(36, color_diff(palette["Window"], palette["WindowText"]) // 3))
+    boxes = find_swatch_boxes(
+        width,
+        height,
+        channels,
+        rows,
+        border_rgb=palette["WindowText"],
+        scale=scale,
+        band_top=band_top,
+        band_bottom=band_bottom,
+        border_tol=min_border_tol,
+    )
+    if len(boxes) != 8:
+        raise AssertionError(
+            f"{Path(image_path).name}: expected 8 bordered swatches matching WindowText "
+            f"{rgb_hex(palette['WindowText'])}, found {len(boxes)}: {boxes}"
+        )
+
+    label_rects = swatch_label_boxes(boxes, width, height, scale=scale, band_bottom=band_bottom)
+    failures = []
+    summaries = []
+    for role, rect in zip(ROLES, label_rects):
+        try:
+            summaries.append(
+                inspect_text_rect(
+                    rows,
+                    channels,
+                    width,
+                    height,
+                    rect,
+                    palette["WindowText"],
+                    palette["Window"],
+                    label=f"swatch-label:{role}",
+                    tol=tol,
+                    bg_tol=bg_tol,
+                    min_glyph_pixels=min_glyph_pixels,
+                )
+            )
+        except AssertionError as err:
+            failures.append(str(err))
+    if failures:
+        raise AssertionError(
+            f"{Path(image_path).name} swatch label check failed: " + "; ".join(failures)
+        )
+    return f"{Path(image_path).name}: verified 8 swatch labels: " + ", ".join(summaries)
+
+
+def load_boxes_map(boxes_path):
+    raw = json.loads(Path(boxes_path).read_text(encoding="utf-8-sig"))
+    boxes = raw["boxes"] if isinstance(raw, dict) and "boxes" in raw else raw
+    if not isinstance(boxes, dict):
+        raise AssertionError(f"{boxes_path}: expected JSON object of label -> [x, y, w, h]")
+    parsed = {}
+    for name, value in boxes.items():
+        if isinstance(value, (list, tuple)) and len(value) == 4:
+            parsed[name] = tuple(int(round(v)) for v in value)
+        elif isinstance(value, dict) and all(k in value for k in ("x", "y", "w", "h")):
+            parsed[name] = (
+                int(round(value["x"])),
+                int(round(value["y"])),
+                int(round(value["w"])),
+                int(round(value["h"])),
+            )
+    return parsed
+
+
+def check_card_text(
+    image_path,
+    palette_spec,
+    boxes_path,
+    *,
+    scale=1.0,
+    tol=24,
+    bg_tol=16,
+    min_glyph_pixels=8,
+):
+    palette = load_palette(palette_spec)
+    boxes_map = load_boxes_map(boxes_path)
+    missing = [name for name in CARD_REQUIRED_TEXT_BOXES if name not in boxes_map]
+    if missing:
+        raise AssertionError(f"{boxes_path}: missing required card label boxes: {missing}")
+
+    width, height, channels, rows = read_png(image_path)
+    band_top = 0
+    band_bottom = None
+    if "Windows forced colors" in boxes_map and "Active system palette" in boxes_map:
+        title_box = boxes_map["Windows forced colors"]
+        status_box = boxes_map["Active system palette"]
+        top_cand = max(0, title_box[1] + title_box[3])
+        bot_cand = min(height, status_box[1])
+        if bot_cand > top_cand + 20:
+            band_top, band_bottom = top_cand, bot_cand
+
+    min_border_tol = max(12, min(36, color_diff(palette["Window"], palette["WindowText"]) // 3))
+    swatches = find_swatch_boxes(
+        width,
+        height,
+        channels,
+        rows,
+        border_rgb=palette["WindowText"],
+        scale=scale,
+        band_top=band_top,
+        band_bottom=band_bottom,
+        border_tol=min_border_tol,
+    )
+    if len(swatches) != 8:
+        raise AssertionError(
+            f"{Path(image_path).name}: expected 8 bordered swatches for label lookup, "
+            f"found {len(swatches)}: {swatches}"
+        )
+
+    failures = []
+    summaries = []
+
+    for role, rect in zip(ROLES, swatch_label_boxes(swatches, width, height, scale=scale, band_bottom=band_bottom)):
+        try:
+            summaries.append(
+                inspect_text_rect(
+                    rows,
+                    channels,
+                    width,
+                    height,
+                    rect,
+                    palette["WindowText"],
+                    palette["Window"],
+                    label=f"swatch:{role}",
+                    tol=tol,
+                    bg_tol=bg_tol,
+                    min_glyph_pixels=min_glyph_pixels,
+                )
+            )
+        except AssertionError as err:
+            failures.append(str(err))
+
+    # SectionHeader includes a 1px WindowText Divider at the bottom; trim it off so only the
+    # heading label glyphs are tested. Checkbox includes a 16px indicator + 6px gap on the left.
+    heading_trim_bottom = max(5, int(round(5 * scale)))
+    checkbox_trim_left = max(18, int(round(20 * scale)))
+    specs = (
+        ("System palette", 0, heading_trim_bottom),
+        ("Control fixtures", 0, heading_trim_bottom),
+        ("Active system palette", 0, 0),
+        ("Checkbox", checkbox_trim_left, 0),
+        (CARD_FOOTER_TEXT, 0, 0),
+    )
+    for name, trim_left, trim_bottom in specs:
+        try:
+            summaries.append(
+                inspect_text_rect(
+                    rows,
+                    channels,
+                    width,
+                    height,
+                    boxes_map[name],
+                    palette["WindowText"],
+                    palette["Window"],
+                    label=name,
+                    trim_left=trim_left,
+                    trim_bottom=trim_bottom,
+                    tol=tol,
+                    bg_tol=bg_tol,
+                    min_glyph_pixels=min_glyph_pixels,
+                )
+            )
+        except AssertionError as err:
+            failures.append(str(err))
+
+    if failures:
+        raise AssertionError(
+            f"{Path(image_path).name} card text check failed ({len(failures)} labels): "
+            + "; ".join(failures)
+        )
+    return f"{Path(image_path).name}: verified {len(summaries)} card text labels as WindowText: " + ", ".join(summaries)
+
+
+def find_resting_row(image_path, palette_spec, top, bottom, *, scale=1.0, tol=16):
+    """Locate 'Resting row' directly beneath the Highlight-filled 'Selected row' in [top, bottom)."""
+    palette = load_palette(palette_spec)
+    width, height, channels, rows = read_png(image_path)
+    y0 = max(0, int(round(top)))
+    y1 = min(height, int(round(bottom)))
+    x_limit = min(width, int(round(800 * scale)))
+    if y1 <= y0 or x_limit <= 0:
+        raise AssertionError(
+            f"{Path(image_path).name}: empty row search band y=[{y0}, {y1}) in {width}x{height} image"
+        )
+
+    hl = palette["Highlight"]
+    min_run = max(100, int(round(140 * scale)))
+    min_h = max(10, int(round(12 * scale)))
+
+    sel_band = None
+    in_band = False
+    band_y0 = 0
+    band_x0 = x_limit
+    band_x1 = 0
+    for y in range(y0, y1):
+        xs = [x for x in range(x_limit) if color_diff(pixel_rgb(rows, channels, x, y), hl) <= tol]
+        if len(xs) >= min_run:
+            if not in_band:
+                in_band = True
+                band_y0 = y
+                band_x0 = xs[0]
+                band_x1 = xs[-1]
+            else:
+                band_x0 = min(band_x0, xs[0])
+                band_x1 = max(band_x1, xs[-1])
+        elif in_band:
+            if y - band_y0 >= min_h:
+                sel_band = (band_x0, band_y0, band_x1 - band_x0 + 1, y - band_y0)
+                break
+            in_band = False
+    if sel_band is None and in_band and (y1 - band_y0) >= min_h:
+        sel_band = (band_x0, band_y0, band_x1 - band_x0 + 1, y1 - band_y0)
+    if sel_band is None:
+        raise AssertionError(
+            f"{Path(image_path).name}: could not locate Highlight-filled Selected row "
+            f"({rgb_hex(hl)}) in y=[{y0}, {y1})"
+        )
+
+    sx, sy, sw, sh = sel_band
+    after_sel = sy + sh
+    avail_h = y1 - after_sel
+    if avail_h < min_h:
+        raise AssertionError(
+            f"{Path(image_path).name}: no room for Resting row below Selected row {sel_band} "
+            f"before y={y1}"
+        )
+    mid_y = (after_sel + y1) // 2
+    rest_y = max(after_sel + max(2, int(round(2 * scale))), mid_y - sh // 2)
+    rest_h = min(sh, y1 - rest_y)
+    if rest_h < min_h:
+        rest_y = after_sel + 1
+        rest_h = max(min_h, y1 - rest_y - 1)
+    rest_rect = [sx, rest_y, sw, rest_h]
+    hover_point = [sx + sw // 2, rest_y + rest_h // 2]
+    return {
+        "selected_rect": list(sel_band),
+        "resting_rect": rest_rect,
+        "hover_point": hover_point,
+    }
+
+
+def check_resting_row(
+    image_path,
+    palette_spec,
+    rect,
+    *,
+    scale=1.0,
+    tol=16,
+    text_tol=24,
+    min_window_ratio=0.70,
+    max_highlight_ratio=0.10,
+):
+    """Verify hovered 'Resting row' keeps Window background (never Highlight) and WindowText glyphs."""
+    palette = load_palette(palette_spec)
+    width, height, channels, rows = read_png(image_path)
+    rx, ry, rw, rh = rect
+    inset = max(3, int(round(3 * scale)))
+    x0 = max(0, int(rx) + inset)
+    y0 = max(0, int(ry) + inset)
+    x1 = min(width, int(rx) + int(rw) - inset)
+    y1 = min(height, int(ry) + int(rh) - inset)
+    if x1 <= x0 or y1 <= y0:
+        raise AssertionError(f"{Path(image_path).name}: empty Resting row interior for {rect} (inset={inset})")
+
+    win_rgb = palette["Window"]
+    hl_rgb = palette["Highlight"]
+    wt_rgb = palette["WindowText"]
+    pixels = [pixel_rgb(rows, channels, x, y) for y in range(y0, y1) for x in range(x0, x1)]
+    total = float(len(pixels))
+    win_ratio = sum(1 for p in pixels if color_diff(p, win_rgb) <= tol) / total
+    hl_ratio = sum(1 for p in pixels if color_diff(p, hl_rgb) <= tol) / total
+
+    errors = []
+    if hl_ratio > max_highlight_ratio:
+        errors.append(
+            f"filled with Highlight {rgb_hex(hl_rgb)} ({hl_ratio:.2f} > {max_highlight_ratio:.2f})"
+        )
+    if win_ratio < min_window_ratio:
+        errors.append(
+            f"background did not stay Window {rgb_hex(win_rgb)} ({win_ratio:.2f} < {min_window_ratio:.2f})"
+        )
+    try:
+        text_summary = inspect_text_rect(
+            rows,
+            channels,
+            width,
+            height,
+            rect,
+            wt_rgb,
+            win_rgb,
+            label="Resting row",
+            inset=inset,
+            tol=text_tol,
+            bg_tol=tol,
+        )
+    except AssertionError as err:
+        errors.append(str(err))
+        text_summary = ""
+
+    if errors:
+        raise AssertionError(
+            f"{Path(image_path).name} hovered Resting row {rect} failed: " + "; ".join(errors)
+        )
+    return (
+        f"{Path(image_path).name}: hovered Resting row {rect} kept Window background "
+        f"(Window={win_ratio:.2f}, Highlight={hl_ratio:.2f}; {text_summary})"
+    )
+
+
+def x11_window_box(wid):
+    try:
+        out = subprocess.check_output(
+            ["xwininfo", "-id", str(wid)],
+            encoding="utf-8",
+            stderr=subprocess.DEVNULL,
+            timeout=4,
+        )
+        vals = {}
+        for line in out.splitlines():
+            s = line.strip()
+            if s.startswith("Absolute upper-left X:"):
+                vals["x"] = int(s.split(":", 1)[1].strip())
+            elif s.startswith("Absolute upper-left Y:"):
+                vals["y"] = int(s.split(":", 1)[1].strip())
+            elif s.startswith("Width:"):
+                vals["w"] = int(s.split(":", 1)[1].strip())
+            elif s.startswith("Height:"):
+                vals["h"] = int(s.split(":", 1)[1].strip())
+        if len(vals) == 4 and vals["w"] > 0 and vals["h"] > 0:
+            return vals
+    except (OSError, ValueError, subprocess.SubprocessError):
+        pass
+    out = subprocess.check_output(
+        ["xdotool", "getwindowgeometry", "--shell", str(wid)],
+        encoding="utf-8",
+        stderr=subprocess.DEVNULL,
+        timeout=4,
+    )
+    vals = {}
+    for line in out.splitlines():
+        if "=" in line:
+            k, v = line.split("=", 1)
+            if k in ("X", "Y", "WIDTH", "HEIGHT"):
+                vals[k] = int(v.strip())
+    if len(vals) != 4 or vals["WIDTH"] <= 0 or vals["HEIGHT"] <= 0:
+        raise AssertionError(f"Could not read X11 window geometry for wid={wid}")
+    return {"x": vals["X"], "y": vals["Y"], "w": vals["WIDTH"], "h": vals["HEIGHT"]}
+
+
+def atspi_card_boxes(pid, wid, timeout=10.0):
+    import gi
+
+    gi.require_version("Atspi", "2.0")
+    from gi.repository import Atspi, GLib
+
+    Atspi.init()
+    win_box = x11_window_box(wid)
+    deadline = time.monotonic() + timeout
+    last_found = {}
+    seen = set()
+    while time.monotonic() < deadline:
+        found = {}
+        desktop = Atspi.get_desktop(0)
+        if desktop is not None:
+            for i in range(desktop.get_child_count()):
+                app = desktop.get_child_at_index(i)
+                if app is None:
+                    continue
+                try:
+                    if app.get_process_id() != pid:
+                        continue
+                except GLib.Error:
+                    continue
+                stack = [app]
+                while stack:
+                    node = stack.pop()
+                    try:
+                        name = node.get_name() or ""
+                        role = node.get_role_name() or ""
+                        if name:
+                            seen.add((role, name))
+                        comp = node.get_component_iface()
+                        if comp is not None and name:
+                            ext = comp.get_extents(Atspi.CoordType.WINDOW)
+                            if ext.width > 0 and ext.height > 0:
+                                for want_name, want_roles in ATSPI_CARD_NODE_ROLES:
+                                    if name == want_name and want_name not in found:
+                                        if want_roles is None or role in want_roles:
+                                            found[want_name] = [ext.x, ext.y, ext.width, ext.height]
+                        count = node.get_child_count()
+                        for idx in range(count - 1, -1, -1):
+                            child = node.get_child_at_index(idx)
+                            if child is not None:
+                                stack.append(child)
+                    except GLib.Error:
+                        continue
+        last_found = found
+        if all(name in found for name, _ in ATSPI_CARD_NODE_ROLES):
+            return {"window": win_box, "boxes": found}
+        time.sleep(0.15)
+    missing = [name for name, _ in ATSPI_CARD_NODE_ROLES if name not in last_found]
+    raise AssertionError(
+        f"Timed out waiting for AT-SPI card boxes for pid={pid}; missing={missing}; "
+        f"seen={sorted(seen)[:60]}"
+    )
+
+
+def atspi_wait_menu(pid, state, timeout=8.0):
+    import gi
+
+    gi.require_version("Atspi", "2.0")
+    from gi.repository import Atspi, GLib
+
+    Atspi.init()
+    want_open = state == "open"
+    deadline = time.monotonic() + timeout
+    while time.monotonic() < deadline:
+        any_nodes = False
+        menu_found = False
+        desktop = Atspi.get_desktop(0)
+        if desktop is not None:
+            for i in range(desktop.get_child_count()):
+                app = desktop.get_child_at_index(i)
+                if app is None:
+                    continue
+                try:
+                    if app.get_process_id() != pid:
+                        continue
+                except GLib.Error:
+                    continue
+                stack = [app]
+                while stack:
+                    node = stack.pop()
+                    try:
+                        any_nodes = True
+                        if (node.get_role_name() or "") == "menu":
+                            menu_found = True
+                            break
+                        count = node.get_child_count()
+                        for idx in range(count - 1, -1, -1):
+                            child = node.get_child_at_index(idx)
+                            if child is not None:
+                                stack.append(child)
+                    except GLib.Error:
+                        continue
+                if menu_found:
+                    break
+        if any_nodes and menu_found == want_open:
+            return f"AT-SPI menu state is {state} for pid={pid}"
+        time.sleep(0.1)
+    raise AssertionError(f"Timed out waiting for AT-SPI menu state={state!r} for pid={pid}")
 
 
 def read_trace_records(trace_path):
@@ -964,7 +1636,7 @@ def main():
 
     cs = sub.add_parser("check-swatches")
     cs.add_argument("image", type=Path)
-    cs.add_argument("palette", type=Path)
+    cs.add_argument("palette")
     cs.add_argument("--scale", type=float, default=1.0)
     cs.add_argument("--band-top", type=int, default=0)
     cs.add_argument("--band-bottom", type=int, default=None)
@@ -972,11 +1644,66 @@ def main():
 
     cr = sub.add_parser("check-region")
     cr.add_argument("image", type=Path)
-    cr.add_argument("palette", type=Path)
+    cr.add_argument("palette")
     cr.add_argument("--rect", required=True, help="x,y,w,h in client pixels")
     cr.add_argument("--expect", action="append", required=True, choices=ROLES)
     cr.add_argument("--min-pixels", type=int, default=8)
     cr.add_argument("--tol", type=int, default=12)
+
+    ct = sub.add_parser("check-text")
+    ct.add_argument("image", type=Path)
+    ct.add_argument("palette")
+    ct.add_argument("--rect", required=True, help="x,y,w,h in image pixels")
+    ct.add_argument("--label", default="text")
+    ct.add_argument("--fg", default="WindowText", choices=ROLES)
+    ct.add_argument("--bg", default="Window", choices=ROLES)
+    ct.add_argument("--inset", type=int, default=0)
+    ct.add_argument("--trim-left", type=int, default=0)
+    ct.add_argument("--trim-bottom", type=int, default=0)
+    ct.add_argument("--tol", type=int, default=24)
+    ct.add_argument("--bg-tol", type=int, default=16)
+    ct.add_argument("--min-glyph-pixels", type=int, default=8)
+
+    csl = sub.add_parser("check-swatch-labels")
+    csl.add_argument("image", type=Path)
+    csl.add_argument("palette")
+    csl.add_argument("--scale", type=float, default=1.0)
+    csl.add_argument("--band-top", type=int, default=0)
+    csl.add_argument("--band-bottom", type=int, default=None)
+    csl.add_argument("--tol", type=int, default=24)
+
+    cct = sub.add_parser("check-card-text")
+    cct.add_argument("image", type=Path)
+    cct.add_argument("palette")
+    cct.add_argument("--boxes", type=Path, required=True)
+    cct.add_argument("--scale", type=float, default=1.0)
+    cct.add_argument("--tol", type=int, default=24)
+
+    frr = sub.add_parser("find-resting-row")
+    frr.add_argument("image", type=Path)
+    frr.add_argument("palette")
+    frr.add_argument("--top", type=int, required=True)
+    frr.add_argument("--bottom", type=int, required=True)
+    frr.add_argument("--scale", type=float, default=1.0)
+    frr.add_argument("--tol", type=int, default=16)
+
+    crr = sub.add_parser("check-resting-row")
+    crr.add_argument("image", type=Path)
+    crr.add_argument("palette")
+    crr.add_argument("--rect", required=True, help="x,y,w,h in image pixels")
+    crr.add_argument("--scale", type=float, default=1.0)
+    crr.add_argument("--tol", type=int, default=16)
+    crr.add_argument("--text-tol", type=int, default=24)
+
+    acb = sub.add_parser("atspi-card-boxes")
+    acb.add_argument("--pid", type=int, required=True)
+    acb.add_argument("--wid", required=True)
+    acb.add_argument("--timeout", type=float, default=10.0)
+
+    awm = sub.add_parser("atspi-wait-menu")
+    awm.add_argument("--pid", type=int, required=True)
+    awm.add_argument("--state", choices=["open", "closed"], required=True)
+    awm.add_argument("--timeout", type=float, default=8.0)
 
     lg = sub.add_parser("logs")
     lg.add_argument("tour_case")
@@ -1021,6 +1748,72 @@ def main():
                 min_pixels=args.min_pixels,
                 tol=args.tol,
             ))
+        elif args.cmd == "check-text":
+            rect = tuple(int(part) for part in args.rect.split(","))
+            if len(rect) != 4:
+                raise AssertionError(f"Expected x,y,w,h for --rect, got {args.rect!r}")
+            print(check_text_box(
+                args.image,
+                args.palette,
+                rect,
+                label=args.label,
+                expected_fg=args.fg,
+                expected_bg=args.bg,
+                inset=args.inset,
+                trim_left=args.trim_left,
+                trim_bottom=args.trim_bottom,
+                tol=args.tol,
+                bg_tol=args.bg_tol,
+                min_glyph_pixels=args.min_glyph_pixels,
+            ))
+        elif args.cmd == "check-swatch-labels":
+            print(check_swatch_labels(
+                args.image,
+                args.palette,
+                scale=args.scale,
+                band_top=args.band_top,
+                band_bottom=args.band_bottom,
+                tol=args.tol,
+            ))
+        elif args.cmd == "check-card-text":
+            print(check_card_text(
+                args.image,
+                args.palette,
+                args.boxes,
+                scale=args.scale,
+                tol=args.tol,
+            ))
+        elif args.cmd == "find-resting-row":
+            print(json.dumps(
+                find_resting_row(
+                    args.image,
+                    args.palette,
+                    args.top,
+                    args.bottom,
+                    scale=args.scale,
+                    tol=args.tol,
+                ),
+                separators=(",", ":"),
+            ))
+        elif args.cmd == "check-resting-row":
+            rect = tuple(int(part) for part in args.rect.split(","))
+            if len(rect) != 4:
+                raise AssertionError(f"Expected x,y,w,h for --rect, got {args.rect!r}")
+            print(check_resting_row(
+                args.image,
+                args.palette,
+                rect,
+                scale=args.scale,
+                tol=args.tol,
+                text_tol=args.text_tol,
+            ))
+        elif args.cmd == "atspi-card-boxes":
+            print(json.dumps(
+                atspi_card_boxes(args.pid, args.wid, timeout=args.timeout),
+                separators=(",", ":"),
+            ))
+        elif args.cmd == "atspi-wait-menu":
+            print(atspi_wait_menu(args.pid, args.state, timeout=args.timeout))
         elif args.cmd == "logs":
             print(check_logs(
                 args.tour_case,

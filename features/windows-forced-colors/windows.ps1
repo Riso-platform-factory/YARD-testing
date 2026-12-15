@@ -398,7 +398,193 @@ function Disable-WindowsContrastTheme([string]$OrigTheme, [int[]]$ExistingSettin
     }
 }
 
+function Move-ForcedColorsPointerAway {
+    $client = [ForcedColorsNative]::GetClientScreenRect($script:yardHandle)
+    $px = $client.Left + [Math]::Max(40, $client.Width - 40)
+    $py = $client.Top + [Math]::Min(80, [Math]::Max(40, [int]($client.Height / 8)))
+    [void][DesktopInput]::SetCursorPos($px, $py)
+    Start-Sleep -Milliseconds 150
+}
+
+function Get-ForcedColorsCardBoxes([Drawing.Rectangle]$Client, [string]$OutPath) {
+    $textType = [System.Windows.Automation.ControlType]::Text
+    $statusType = [System.Windows.Automation.ControlType]::StatusBar
+    $checkBoxType = [System.Windows.Automation.ControlType]::CheckBox
+    $menuItemType = [System.Windows.Automation.ControlType]::MenuItem
+    $btnType = [System.Windows.Automation.ControlType]::Button
+    $footerText = 'Compare selection, disabled states, and unchanged image pixels.'
+    $specs = @(
+        @{ Name = 'Windows forced colors'; Types = @($textType) },
+        @{ Name = 'System palette'; Types = @($textType) },
+        @{ Name = 'Active system palette'; Types = @($statusType, $textType) },
+        @{ Name = 'Control fixtures'; Types = @($textType) },
+        @{ Name = 'Filled'; Types = @($btnType) },
+        @{ Name = 'Switch'; Types = @() },
+        @{ Name = 'Checkbox'; Types = @($checkBoxType) },
+        @{ Name = $footerText; Types = @($statusType, $textType) },
+        @{ Name = 'File'; Types = @($menuItemType) }
+    )
+    $boxes = Wait-Observation 'forced-colors card UIA boxes' {
+        $script:yardWindow = [System.Windows.Automation.AutomationElement]::FromHandle($script:yardHandle)
+        $nodes = @(Get-RawUiaDescendants $script:yardWindow)
+        $map = [ordered]@{}
+        foreach ($spec in $specs) {
+            $types = $spec.Types
+            $candidates = @($nodes | Where-Object {
+                try {
+                    $cur = $_.Current
+                    $cur.Name -ceq $spec.Name -and ($types.Count -eq 0 -or $types -contains $cur.ControlType)
+                } catch [System.Windows.Automation.ElementNotAvailableException] { $false }
+            })
+            $chosen = $candidates | Where-Object {
+                try { -not $_.Current.IsOffscreen -and -not $_.Current.BoundingRectangle.IsEmpty }
+                catch [System.Windows.Automation.ElementNotAvailableException] { $false }
+            } | Select-Object -First 1
+            if (-not $chosen) {
+                $chosen = $candidates | Where-Object {
+                    try { -not $_.Current.BoundingRectangle.IsEmpty }
+                    catch [System.Windows.Automation.ElementNotAvailableException] { $false }
+                } | Select-Object -First 1
+            }
+            if (-not $chosen) { return $null }
+            $b = $chosen.Current.BoundingRectangle
+            if ($b.IsEmpty -or $b.Width -le 0 -or $b.Height -le 0) { return $null }
+            $map[$spec.Name] = @(
+                [int][Math]::Round($b.Left - $Client.Left),
+                [int][Math]::Round($b.Top - $Client.Top),
+                [int][Math]::Round($b.Width),
+                [int][Math]::Round($b.Height)
+            )
+        }
+        return $map
+    } 10
+    ($boxes | ConvertTo-Json -Depth 4) | Set-Content -LiteralPath $OutPath -Encoding UTF8
+    return $boxes
+}
+
+function Verify-ForcedColorsHoverRestingRow([string]$Prefix, [string]$PaletteSpec, [string]$CardPngPath, [Drawing.Rectangle]$Client, $Boxes, [double]$Scale) {
+    $filled = $Boxes['Filled']
+    $switch = $Boxes['Switch']
+    $rowTop = [int]$filled[1] + [int]$filled[3]
+    $rowBottom = [int]$switch[1]
+    $rowJson = Invoke-ForcedColorsCheck find-resting-row $CardPngPath $PaletteSpec --top "$rowTop" --bottom "$rowBottom" --scale "$Scale"
+    $rr = $rowJson | ConvertFrom-Json
+    $hx = $Client.Left + [int]$rr.hover_point[0]
+    $hy = $Client.Top + [int]$rr.hover_point[1]
+    $rectArg = (@($rr.resting_rect) -join ',')
+
+    Focus-Window $script:yardHandle
+    [void][DesktopInput]::SetCursorPos($hx - 2, $hy)
+    Start-Sleep -Milliseconds 60
+    [void][DesktopInput]::SetCursorPos($hx, $hy)
+    Start-Sleep -Milliseconds 220
+    $hoverName = if ($Prefix) { "$Prefix-hover-row" } else { 'hover-row' }
+    [void](Capture-ForcedColorsClient $hoverName)
+    try {
+        [void](Invoke-ForcedColorsCheck check-resting-row (Join-Path $caseDir "$hoverName.png") $PaletteSpec --rect $rectArg --scale "$Scale")
+    } finally {
+        Move-ForcedColorsPointerAway
+    }
+}
+
+function Verify-ForcedColorsFileAfterClose([string]$ImageName, [string]$PaletteSpec, [double]$Scale) {
+    $menuItemType = [System.Windows.Automation.ControlType]::MenuItem
+    Move-ForcedColorsPointerAway
+    Start-Sleep -Milliseconds 100
+    Focus-Window $script:yardHandle
+    $fileItem = Wait-Observation 'File menu bar item after close' {
+        Find-ForcedColorsNode 'File' @($menuItemType)
+    } 8
+    $client = Capture-ForcedColorsClient $ImageName
+    $fb = $fileItem.Current.BoundingRectangle
+    if ($fb.IsEmpty -or $fb.Width -le 0 -or $fb.Height -le 0) {
+        throw "Empty UIA bounds for File menu item after close"
+    }
+    $fx = [Math]::Max(0, [int][Math]::Round($fb.Left - $client.Left))
+    $fy = [Math]::Max(0, [int][Math]::Round($fb.Top - $client.Top))
+    $fw = [Math]::Min($client.Width - $fx, [int][Math]::Round($fb.Width))
+    $fh = [Math]::Min($client.Height - $fy, [int][Math]::Round($fb.Height))
+    $inset = [Math]::Max(4, [int][Math]::Round(4 * $Scale))
+    [void](Invoke-ForcedColorsCheck check-text (Join-Path $caseDir "$ImageName.png") $PaletteSpec --label File --rect "$fx,$fy,$fw,$fh" --inset "$inset" --fg WindowText --bg Window)
+}
+
+function Verify-ForcedColorsFixedVisuals([string]$Slug) {
+    $scale = [DesktopInput]::GetDpiForWindow($script:yardHandle) / 96.0
+    if ($scale -le 0) { $scale = 1.0 }
+
+    Focus-Window $script:yardHandle
+    Move-ForcedColorsPointerAway
+    $client = Capture-ForcedColorsClient 'card'
+    $boxesPath = Join-Path $caseDir 'card-boxes.json'
+    $boxes = Get-ForcedColorsCardBoxes $client $boxesPath
+
+    # 1. Hover "Resting row" and verify its background stays Window (not Highlight),
+    # then move pointer away before checking the rest of the card.
+    Verify-ForcedColorsHoverRestingRow '' $Slug (Join-Path $caseDir 'card.png') $client $boxes $scale
+
+    # 2. Re-capture clean unhovered card and verify all 8 swatches + all card text labels.
+    $client = Capture-ForcedColorsClient 'card'
+    $boxes = Get-ForcedColorsCardBoxes $client $boxesPath
+    $titleBox = $boxes['Windows forced colors']
+    $statusBox = $boxes['Active system palette']
+    $bandArgs = @('--scale', "$scale")
+    $bTop = [Math]::Max(0, [int]$titleBox[1] + [int]$titleBox[3])
+    $bBot = [Math]::Min($client.Height, [int]$statusBox[1])
+    if ($bBot -gt $bTop + 20) {
+        $bandArgs += @('--band-top', "$bTop", '--band-bottom', "$bBot")
+    }
+    [void](Invoke-ForcedColorsCheck check-swatches (Join-Path $caseDir 'card.png') $Slug @bandArgs)
+    [void](Invoke-ForcedColorsCheck check-card-text (Join-Path $caseDir 'card.png') $Slug --boxes $boxesPath --scale "$scale")
+
+    # 3. Open and close the File menu, then verify "File" glyphs stay WindowText on Window.
+    $menuItemType = [System.Windows.Automation.ControlType]::MenuItem
+    $menuType = [System.Windows.Automation.ControlType]::Menu
+    Focus-Window $script:yardHandle
+    $fileItem = Wait-Observation 'File menu bar item' {
+        Find-ForcedColorsNode 'File' @($menuItemType)
+    } 8
+    Click-Element $fileItem
+    [void](Wait-Observation 'opened File popup menu' {
+        $script:yardWindow = [System.Windows.Automation.AutomationElement]::FromHandle($script:yardHandle)
+        $m = Find-Element $script:yardWindow @{ ControlType = $menuType; IsOffscreen = $false }
+        if ($m -and -not $m.Current.BoundingRectangle.IsEmpty) { return $m }
+        Get-RawUiaDescendants $script:yardWindow | Where-Object {
+            try {
+                $_.Current.ControlType -eq $menuType -and -not $_.Current.IsOffscreen -and -not $_.Current.BoundingRectangle.IsEmpty
+            } catch [System.Windows.Automation.ElementNotAvailableException] { $false }
+        } | Select-Object -First 1
+    } 8)
+    [Windows.Forms.SendKeys]::SendWait('{ESC}')
+    [void](Wait-Observation 'File menu closed' {
+        $script:yardWindow = [System.Windows.Automation.AutomationElement]::FromHandle($script:yardHandle)
+        $open = Get-RawUiaDescendants $script:yardWindow | Where-Object {
+            try { $_.Current.ControlType -eq $menuType -and -not $_.Current.IsOffscreen }
+            catch [System.Windows.Automation.ElementNotAvailableException] { $false }
+        } | Select-Object -First 1
+        -not $open
+    } 6)
+    Verify-ForcedColorsFileAfterClose 'file-after-close' $Slug $scale
+}
+
+function Verify-LiveHoverAndCardText([string]$Slug, [string]$SysColorsPath) {
+    $scale = [DesktopInput]::GetDpiForWindow($script:yardHandle) / 96.0
+    if ($scale -le 0) { $scale = 1.0 }
+
+    Focus-Window $script:yardHandle
+    Move-ForcedColorsPointerAway
+    $client = Capture-ForcedColorsClient "live-$Slug-card"
+    $boxesPath = Join-Path $caseDir "live-$Slug-boxes.json"
+    $boxes = Get-ForcedColorsCardBoxes $client $boxesPath
+
+    Verify-ForcedColorsHoverRestingRow "live-$Slug" $SysColorsPath (Join-Path $caseDir "live-$Slug-card.png") $client $boxes $scale
+
+    $client = Capture-ForcedColorsClient "live-$Slug-card"
+    $boxes = Get-ForcedColorsCardBoxes $client $boxesPath
+    [void](Invoke-ForcedColorsCheck check-card-text (Join-Path $caseDir "live-$Slug-card.png") $SysColorsPath --boxes $boxesPath --scale "$scale")
+}
+
 function Verify-LiveSwatches([string]$Slug, [string]$SysColorsPath) {
+    Move-ForcedColorsPointerAway
     $scale = [DesktopInput]::GetDpiForWindow($script:yardHandle) / 96.0
     $statusType = [System.Windows.Automation.ControlType]::StatusBar
     $textType = [System.Windows.Automation.ControlType]::Text
@@ -473,6 +659,9 @@ function Verify-LiveMenuAndRow([string]$Slug, [string]$SysColorsPath) {
         } | Select-Object -First 1
         -not $open
     } 6)
+    $scale = [DesktopInput]::GetDpiForWindow($script:yardHandle) / 96.0
+    if ($scale -le 0) { $scale = 1.0 }
+    Verify-ForcedColorsFileAfterClose "live-$Slug-file-after-close" $SysColorsPath $scale
 
     # 2. Open Settings (Ctrl+,), keyboard-focus and select a section row, capture and check colors.
     Focus-Window $script:yardHandle
@@ -508,6 +697,7 @@ function Verify-LiveMenuAndRow([string]$Slug, [string]$SysColorsPath) {
     [void](Wait-Observation 'Settings closed and tour card visible' {
         -not (Find-ForcedColorsNode 'Theme' @($listItemType))
     } 6)
+    Move-ForcedColorsPointerAway
 }
 
 function Run-ForcedColorsCase([string]$Name) {
@@ -559,6 +749,7 @@ function Run-ForcedColorsCase([string]$Name) {
                 [void](Invoke-ForcedColorsCheck wait-live-step $homePath --after $beforeLine --available true --forced-colors true)
                 Wait-ForcedColorsStatus 'Active system palette'
                 Verify-LiveSwatches $theme.Slug $sysPath
+                Verify-LiveHoverAndCardText $theme.Slug $sysPath
                 Verify-LiveMenuAndRow $theme.Slug $sysPath
                 $prevColors = $actualColors
             }
@@ -606,6 +797,7 @@ function Run-ForcedColorsCase([string]$Name) {
     [void](Invoke-ForcedColorsCheck write-settings $homePath $baseSettings)
     Start-Yard $feature.tour $tourCase
     Set-ForcedColorsWindowFull
+    Move-ForcedColorsPointerAway
     Trace windows-forced-colors-tour-init --field "case=$tourCase"
     if ($tourCase -eq 'unavailable') {
         Trace a11y-apply --field forced_colors=False --field high_contrast=True
@@ -617,6 +809,10 @@ function Run-ForcedColorsCase([string]$Name) {
         Trace color-snapshot --field forced_colors=True
         Read-Card initial @('Windows forced colors') -Phrase
         Wait-ForcedColorsStatus 'Active system palette'
+    }
+
+    if (@('aquatic', 'desert', 'dusk', 'night-sky', 'custom') -contains $tourCase) {
+        Verify-ForcedColorsFixedVisuals $tourCase
     }
 
     if ($tourCase -eq 'transition') {

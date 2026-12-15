@@ -1,6 +1,6 @@
 # managed-config runner coverage
 
-YARD commit: `98dc677145c65184210b176cbe4d63b9a80cda9c` (lead must replace with a full SHA before selection).
+YARD commit: `4b4a602b08645a40f4717df1cc2b9eed82a21068` (lead must replace with a full SHA before selection).
 Tour: `MANAGED_CONFIG_TOUR`; each case starts with a fresh frame-provided
 `YARD_HOME` and `YARD_POLICY_FILE` pointing to the matching upstream tour policy.
 The file source exists only in dev builds. No settings file, policy result,
@@ -70,7 +70,7 @@ the native description with the managed snapshot node; name and control type
 must agree, and a changing/missing node fails observation rather than inventing
 an empty successful result.
 
-YARD#39 at `98dc677145c65184210b176cbe4d63b9a80cda9c` exposes the card title
+YARD#39 at `4b4a602b08645a40f4717df1cc2b9eed82a21068` exposes the card title
 as a heading and the status as a named status node. The shared checks require
 the title by exact name and AT-SPI heading / UIA Text role (AccessKit maps
 Heading to Text), and announcements by **name** on AT-SPI `status bar` /

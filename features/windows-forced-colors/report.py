@@ -15,8 +15,9 @@ def rows(report, feature, os_name):
         if case == "forced-colors-live":
             note = (
                 "Switched Windows contrast themes live (Aquatic, Desert, Dusk, Night sky, and off) "
-                "without restarting YARD, verified 8 swatch pixels against independent GetSysColor reads, "
-                "checked open menu and focused/selected row, verified notification palette reads and log privacy, "
+                "without restarting YARD, verified 8 swatch pixels, card text/swatch labels, hovered "
+                "Resting row, open menu, post-close File item, and focused/selected Settings row against "
+                "independent GetSysColor reads, verified notification palette reads and log privacy, "
                 "and restored the original theme. See coverage.md for hand tests."
             )
         elif case == "forced-colors-transition":
@@ -31,7 +32,8 @@ def rows(report, feature, os_name):
             )
         else:
             note = (
-                "Fixed-palette smoke verified card title/status, init/a11y-apply/color-snapshot groups, "
+                "Fixed-palette smoke verified card title/status, 8 swatches, card text/swatch labels, "
+                "hovered Resting row, post-close File item, init/a11y-apply/color-snapshot groups, "
                 "and log privacy. See coverage.md for hand tests."
             )
         row["detail"] = f"{row['detail']} {note}"

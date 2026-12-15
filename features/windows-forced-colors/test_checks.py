@@ -460,6 +460,226 @@ class WindowsForcedColorsChecksTest(unittest.TestCase):
         self.assertIn("GetSysColor", rows[1]["detail"])
         self.assertIn("forced-colors-live/live-aquatic-syscolors.json", rows[1]["evidence"])
 
+    def test_check_text_box_passes_windowtext_and_rejects_defects(self):
+        for slug, roles in checks.FIXED_PALETTES.items():
+            pal = [rgb_tuple(v) for v in roles]
+            win_rgb, wt_rgb, _, _, hl_rgb, hlt_rgb, _, _ = pal
+            with self.subTest(slug=slug):
+                w, h = 120, 40
+                # 1. Good WindowText glyphs with simulated ClearType subpixel fringe.
+                pixels = bytearray(w * h * 3)
+                draw_rect(pixels, w, h, 0, 0, w, h, win_rgb)
+                draw_rect(pixels, w, h, 20, 12, 16, 4, wt_rgb)
+                fringe = (wt_rgb[0], win_rgb[1], win_rgb[2])
+                draw_rect(pixels, w, h, 19, 12, 1, 4, fringe)
+                good_png = self.root / f"text-good-{slug}.png"
+                good_png.write_bytes(encode_png_rgb(w, h, pixels))
+                msg = checks.check_text_box(good_png, slug, (10, 6, 80, 24), label="sample")
+                self.assertIn("verified text sample=", msg)
+
+                # 2. Run 35 defect #1: near-black (#000000) glyphs fail in EVERY palette (including Desert).
+                pixels = bytearray(w * h * 3)
+                draw_rect(pixels, w, h, 0, 0, w, h, win_rgb)
+                draw_rect(pixels, w, h, 20, 12, 16, 4, (0, 0, 0))
+                black_png = self.root / f"text-black-{slug}.png"
+                black_png.write_bytes(encode_png_rgb(w, h, pixels))
+                with self.assertRaises(AssertionError):
+                    checks.check_text_box(black_png, slug, (10, 6, 80, 24), label="secondary")
+
+                # 3. Glyphs within a small distance of Window fail.
+                near_win = tuple(max(0, c - 8) if c > 128 else min(255, c + 8) for c in win_rgb)
+                pixels = bytearray(w * h * 3)
+                draw_rect(pixels, w, h, 0, 0, w, h, win_rgb)
+                draw_rect(pixels, w, h, 20, 12, 16, 4, near_win)
+                near_png = self.root / f"text-near-{slug}.png"
+                near_png.write_bytes(encode_png_rgb(w, h, pixels))
+                with self.assertRaises(AssertionError):
+                    checks.check_text_box(near_png, slug, (10, 6, 80, 24), label="faint")
+
+                # 4. Run 35 defect #2: outlined File menu item whose interior glyphs are HighlightText/Window.
+                fx, fy, fw, fh = 20, 6, 32, 22
+                for mode in ("good", "invisible-fill", "highlight-text", "highlight-bg"):
+                    pixels = bytearray(w * h * 3)
+                    draw_rect(pixels, w, h, 0, 0, w, h, win_rgb)
+                    # Draw WindowText focus outline at outer 1px edge of File box.
+                    draw_rect(pixels, w, h, fx, fy, fw, fh, wt_rgb)
+                    inner_bg = hl_rgb if mode == "highlight-bg" else win_rgb
+                    draw_rect(pixels, w, h, fx + 1, fy + 1, fw - 2, fh - 2, inner_bg)
+                    if mode == "good":
+                        draw_rect(pixels, w, h, fx + 6, fy + 7, 16, 6, wt_rgb)
+                    elif mode == "highlight-text":
+                        draw_rect(pixels, w, h, fx + 6, fy + 7, 16, 6, hlt_rgb)
+                    elif mode == "highlight-bg":
+                        draw_rect(pixels, w, h, fx + 6, fy + 7, 16, 6, wt_rgb)
+                    file_png = self.root / f"file-{slug}-{mode}.png"
+                    file_png.write_bytes(encode_png_rgb(w, h, pixels))
+                    if mode == "good":
+                        checks.check_text_box(file_png, slug, (fx, fy, fw, fh), label="File", inset=4)
+                    else:
+                        with self.assertRaises(AssertionError):
+                            checks.check_text_box(file_png, slug, (fx, fy, fw, fh), label="File", inset=4)
+
+    def test_check_card_text_checks_all_secondary_labels_and_trims_dividers_and_indicator(self):
+        def render_full_card(roles_ints, *, scale=1.0, bad_target=None, bad_color=(0, 0, 0)):
+            s = lambda v: int(round(v * scale))
+            w, h = s(700), s(420)
+            pal = [rgb_tuple(v) for v in roles_ints]
+            win_rgb, wt_rgb, _, bt_rgb, hl_rgb, hlt_rgb, _, _ = pal
+            pixels = bytearray(w * h * 3)
+            draw_rect(pixels, w, h, 0, 0, w, h, win_rgb)
+
+            def fg(name):
+                return bad_color if bad_target == name else wt_rgb
+
+            # Title
+            title_box = [s(16), s(12), s(160), s(20)]
+            draw_rect(pixels, w, h, title_box[0] + s(2), title_box[1] + s(4), s(80), s(8), wt_rgb)
+
+            # SectionHeader "System palette" with 1px WindowText bottom divider!
+            sys_box = [s(16), s(40), s(400), s(24)]
+            draw_rect(pixels, w, h, sys_box[0], sys_box[1] + s(4), s(80), s(8), fg("System palette"))
+            draw_rect(pixels, w, h, sys_box[0], sys_box[1] + sys_box[3] - 1, sys_box[2], max(1, s(1)), wt_rgb)
+
+            # 8 swatches (7 on row 1, 1 on row 2) + labels directly below each swatch.
+            sw, sh, bw = s(32), s(24), max(1, s(1))
+            positions = [
+                (s(16) + i * s(84), s(74)) for i in range(7)
+            ] + [(s(16), s(134))]
+            for idx, (role, (sx, sy)) in enumerate(zip(checks.ROLES, positions)):
+                draw_rect(pixels, w, h, sx, sy, sw, sh, wt_rgb)
+                draw_rect(pixels, w, h, sx + bw, sy + bw, sw - 2 * bw, sh - 2 * bw, pal[idx])
+                draw_rect(pixels, w, h, sx + s(2), sy + sh + s(8), s(40), s(8), fg(f"swatch:{role}"))
+
+            # Status "Active system palette"
+            status_box = [s(16), s(194), s(160), s(20)]
+            draw_rect(pixels, w, h, status_box[0], status_box[1] + s(4), s(90), s(8), fg("Active system palette"))
+
+            # SectionHeader "Control fixtures" with 1px WindowText bottom divider!
+            ctrl_box = [s(16), s(224), s(400), s(24)]
+            draw_rect(pixels, w, h, ctrl_box[0], ctrl_box[1] + s(4), s(80), s(8), fg("Control fixtures"))
+            draw_rect(pixels, w, h, ctrl_box[0], ctrl_box[1] + ctrl_box[3] - 1, ctrl_box[2], max(1, s(1)), wt_rgb)
+
+            # Checkbox with 16x16 indicator (Highlight fill + ButtonText border) + 6px gap + label.
+            cb_box = [s(16), s(264), s(110), s(20)]
+            ind = s(16)
+            draw_rect(pixels, w, h, cb_box[0], cb_box[1] + s(2), ind, ind, bt_rgb)
+            draw_rect(pixels, w, h, cb_box[0] + bw, cb_box[1] + s(2) + bw, ind - 2 * bw, ind - 2 * bw, hl_rgb)
+            draw_rect(pixels, w, h, cb_box[0] + s(6), cb_box[1] + s(6), s(4), s(4), hlt_rgb)
+            draw_rect(pixels, w, h, cb_box[0] + s(24), cb_box[1] + s(6), s(56), s(8), fg("Checkbox"))
+
+            # Footer StatusLine
+            footer_box = [s(16), s(310), s(340), s(20)]
+            draw_rect(pixels, w, h, footer_box[0], footer_box[1] + s(4), s(200), s(8), fg(checks.CARD_FOOTER_TEXT))
+
+            boxes = {
+                "Windows forced colors": title_box,
+                "System palette": sys_box,
+                "Active system palette": status_box,
+                "Control fixtures": ctrl_box,
+                "Checkbox": cb_box,
+                checks.CARD_FOOTER_TEXT: footer_box,
+            }
+            return encode_png_rgb(w, h, pixels), boxes
+
+        # Passes on all palettes and scales (1.0 and 1.5).
+        for slug in ("aquatic", "desert", "dusk", "night-sky", "custom"):
+            for scale in (1.0, 1.5):
+                with self.subTest(pass_slug=slug, scale=scale):
+                    png_bytes, boxes = render_full_card(checks.FIXED_PALETTES[slug], scale=scale)
+                    png = self.root / f"card-{slug}-{scale}.png"
+                    boxes_json = self.root / f"boxes-{slug}-{scale}.json"
+                    png.write_bytes(png_bytes)
+                    boxes_json.write_text(json.dumps(boxes), encoding="utf-8")
+                    msg = checks.check_card_text(png, slug, boxes_json, scale=scale)
+                    self.assertIn("verified 13 card text labels", msg)
+
+        # Fails when ANY single secondary text label is near-black (even with WindowText divider/indicator!).
+        for slug in ("aquatic", "desert", "night-sky"):
+            for target in (
+                "swatch:Window",
+                "swatch:Hotlight",
+                "System palette",
+                "Control fixtures",
+                "Active system palette",
+                "Checkbox",
+                checks.CARD_FOOTER_TEXT,
+            ):
+                with self.subTest(fail_slug=slug, target=target):
+                    png_bytes, boxes = render_full_card(
+                        checks.FIXED_PALETTES[slug], scale=1.0, bad_target=target, bad_color=(0, 0, 0)
+                    )
+                    png = self.root / f"card-fail-{slug}-{target[:8]}.png"
+                    boxes_json = self.root / f"boxes-fail-{slug}.json"
+                    png.write_bytes(png_bytes)
+                    boxes_json.write_text(json.dumps(boxes), encoding="utf-8")
+                    with self.assertRaises(AssertionError):
+                        checks.check_card_text(png, slug, boxes_json, scale=1.0)
+
+    def test_find_and_check_resting_row_detects_highlight_hover_defect(self):
+        for slug in ("aquatic", "desert", "dusk", "night-sky", "custom"):
+            pal = [rgb_tuple(v) for v in checks.FIXED_PALETTES[slug]]
+            win_rgb, wt_rgb, _, _, hl_rgb, hlt_rgb, _, _ = pal
+            for scale in (1.0, 1.5):
+                s = lambda v: int(round(v * scale))
+                w, h = s(600), s(200)
+                filled_bottom = s(30)
+                switch_top = s(106)
+                sel_rect = (s(16), s(40), s(400), s(24))
+                rest_rect = (s(16), s(72), s(400), s(24))
+
+                with self.subTest(slug=slug, scale=scale):
+                    # Good hovered Resting row: Window background + 1px WindowText outline + WindowText glyphs.
+                    pixels = bytearray(w * h * 3)
+                    draw_rect(pixels, w, h, 0, 0, w, h, win_rgb)
+                    draw_rect(pixels, w, h, *sel_rect, hl_rgb)
+                    draw_rect(pixels, w, h, sel_rect[0] + s(8), sel_rect[1] + s(8), s(60), s(8), hlt_rgb)
+                    # Hover outline around Resting row
+                    rx, ry, rw, rh = rest_rect
+                    draw_rect(pixels, w, h, rx, ry, rw, rh, wt_rgb)
+                    bw = max(1, s(1))
+                    draw_rect(pixels, w, h, rx + bw, ry + bw, rw - 2 * bw, rh - 2 * bw, win_rgb)
+                    draw_rect(pixels, w, h, rx + s(8), ry + s(8), s(60), s(8), wt_rgb)
+
+                    good_png = self.root / f"row-good-{slug}-{scale}.png"
+                    good_png.write_bytes(encode_png_rgb(w, h, pixels))
+                    found = checks.find_resting_row(good_png, slug, filled_bottom, switch_top, scale=scale)
+                    self.assertEqual(found["selected_rect"], list(sel_rect))
+                    hx, hy = found["hover_point"]
+                    self.assertTrue(rx <= hx < rx + rw and ry <= hy < ry + rh)
+                    msg = checks.check_resting_row(good_png, slug, found["resting_rect"], scale=scale)
+                    self.assertIn("kept Window background", msg)
+
+                    # Run 35 defect #3: hovered Resting row filled with Highlight + HighlightText!
+                    draw_rect(pixels, w, h, rx, ry, rw, rh, hl_rgb)
+                    draw_rect(pixels, w, h, rx + s(8), ry + s(8), s(60), s(8), hlt_rgb)
+                    bad_png = self.root / f"row-bad-{slug}-{scale}.png"
+                    bad_png.write_bytes(encode_png_rgb(w, h, pixels))
+                    with self.assertRaisesRegex(AssertionError, "filled with Highlight"):
+                        checks.check_resting_row(bad_png, slug, found["resting_rect"], scale=scale)
+
+    def test_read_png_supports_16bit_rgb_and_fixed_palette_slugs(self):
+        # Minimal 2x2 16-bit RGB PNG where high byte encodes (0x2D, 0x32, 0x36).
+        w, h = 2, 2
+        raw = bytearray()
+        for _ in range(h):
+            raw.append(0)
+            for _ in range(w):
+                raw.extend(struct.pack(">HHH", 0x2D2D, 0x3232, 0x3636))
+
+        def chunk(kind, payload):
+            crc = zlib.crc32(kind + payload) & 0xFFFFFFFF
+            return struct.pack(">I", len(payload)) + kind + payload + struct.pack(">I", crc)
+
+        ihdr = struct.pack(">IIBBBBB", w, h, 16, 2, 0, 0, 0)
+        png = self.root / "rgb16.png"
+        png.write_bytes(
+            b"\x89PNG\r\n\x1a\n" + chunk(b"IHDR", ihdr) + chunk(b"IDAT", zlib.compress(bytes(raw))) + chunk(b"IEND", b"")
+        )
+        rw, rh, ch, rows = checks.read_png(png)
+        self.assertEqual((rw, rh, ch), (2, 2, 3))
+        self.assertEqual(checks.pixel_rgb(rows, ch, 1, 1), (0x2D, 0x32, 0x36))
+        self.assertEqual(checks.load_palette("dusk")["Window"], (0x2D, 0x32, 0x36))
+
 
 if __name__ == "__main__":
     unittest.main()
