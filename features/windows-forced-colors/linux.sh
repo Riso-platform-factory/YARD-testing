@@ -22,7 +22,7 @@ fc_park_pointer() {
 d = json.load(open(sys.argv[1], encoding="utf-8"))
 w = d["window"]
 print(w["x"] + max(40, w["w"] - 40), w["y"] + min(80, max(40, w["h"] // 8)))' "$boxes_json")
-    timeout 5s xdotool mousemove --sync "$px" "$py"
+    timeout 5s xdotool mousemove --sync "$((px - 2))" "$py" mousemove --sync "$px" "$py"
     sleep 0.15
 }
 
@@ -71,7 +71,7 @@ d = json.load(open(sys.argv[1], encoding="utf-8"))
 w = d["window"]
 fx, fy, fw, fh = d["boxes"]["File"]
 print(w["x"] + fx + fw // 2, w["y"] + fy + fh // 2, f"{fx},{fy},{fw},{fh}")' "$boxes_json")
-    timeout 5s xdotool mousemove --sync "$file_sx" "$file_sy" click 1
+    timeout 5s xdotool mousemove --sync "$((file_sx - 2))" "$file_sy" mousemove --sync "$file_sx" "$file_sy" click 1
     fc_checks atspi-wait-menu --pid "$app_pid" --state open
     timeout 5s xdotool key --clearmodifiers Escape
     fc_checks atspi-wait-menu --pid "$app_pid" --state closed
