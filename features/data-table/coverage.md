@@ -1,6 +1,6 @@
 # data-table runner coverage
 
-YARD `32300594229d852ede2185af4acc90d262e6a5e6`; `DATA_TABLE_TOUR`; target `data_table_tour`.
+YARD `2bf63368e45312ebd9e0982ea23e2998a1b30c92`; `DATA_TABLE_TOUR`; target `data_table_tour`.
 
 Each named smoke case checks the rendered title by OCR and its init lifecycle group; captures a screenshot; checks operation fields for private data; the frame checks diagnostic ERRORs. No application evidence is staged.
 
