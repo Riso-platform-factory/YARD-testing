@@ -1,6 +1,6 @@
 # windows-forced-colors (#52) runner coverage
 
-YARD commit: `9f266e499523e414590b05ac2821b79e0b857f74`.
+YARD commit: `d91209313d519c8952675d8a5173f0c85afa9cbf`.
 Tour: `WINDOWS_FORCED_COLORS_TOUR` (`examples/windows_forced_colors_tour`, built in `yard --features dev`).
 Hand tests: Windows [#106](../../issues/106); no Linux issue (the feature changes nothing on Linux, and the runner covers the fixed palettes there).
 

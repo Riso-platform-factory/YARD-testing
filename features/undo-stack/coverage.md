@@ -1,6 +1,6 @@
 # undo-stack runner coverage
 
-YARD `9f266e499523e414590b05ac2821b79e0b857f74`; `UNDO_STACK_TOUR`; target `undo_stack_tour`.
+YARD `d91209313d519c8952675d8a5173f0c85afa9cbf`; `UNDO_STACK_TOUR`; target `undo_stack_tour`.
 
 Each named smoke case checks the rendered title by OCR and its init lifecycle group; captures a screenshot; checks operation fields for private data; the frame checks diagnostic ERRORs. No application evidence is staged.
 
