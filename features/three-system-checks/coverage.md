@@ -28,3 +28,12 @@ After the second window-open lifecycle group, wait for an actual distinct visibl
 ## Native observation and forwarding
 
 On Windows, wait for all three native caption buttons after accessibility activation, preserve the forwarded process handle, and require exit code zero and an instance-request trace in the first process. Cargo progress on stderr is recorded; a nonzero test exit still fails the case. On Linux, desktop cases use a short temporary product home so the real Unix socket fits its native path limit, and archive that home into the case evidence after stopping the processes. The saved-file comparison still checks every observed JSON file byte for byte.
+
+## Wave 2 batch 4b: portal shortcuts and Windows printing
+
+`three-system-checks-shell-tests` runs `cargo test --locked -p yard_shell` as before.
+
+- On Linux it sets `YARD_REQUIRE_DBUS=1`, so the D-Bus suites must run against a private `dbus-daemon` and can never skip. These are the `GlobalShortcuts` portal suites (YARD#62) and the system-events suites.
+- On Windows it also runs the ignored native print test, `printing_print_windows -- --ignored`. That test prints to a file through "Microsoft Print to PDF" and checks the page count and size. It says "not run" when the runner has no such printer.
+
+A real desktop's consent dialog and a printed page stay hand tests.

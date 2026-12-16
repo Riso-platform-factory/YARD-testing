@@ -1,5 +1,6 @@
 """Headless sample checks and saved-file observations, never seed expected state."""
 import argparse
+import os
 import hashlib
 import json
 from pathlib import Path
@@ -64,8 +65,19 @@ def main():
                 commands['profile-lock'].append(
                     ['cargo', 'test', '--locked', '-p', 'yard',
                      '--test', 'profile_lock_process', '--', '--include-ignored'])
+        env = None
+        if args.mode == 'shell-tests':
+            if sys.platform == 'linux':
+                # The portal and system-events suites must find dbus-daemon, never skip.
+                env = dict(os.environ, YARD_REQUIRE_DBUS='1')
+            elif sys.platform == 'win32':
+                # The native print-to-file test is ignored by default; it says "not run"
+                # when the runner has no Microsoft Print to PDF printer.
+                commands['shell-tests'].append(
+                    ['cargo', 'test', '--locked', '-p', 'yard_shell',
+                     '--test', 'printing_print_windows', '--', '--ignored', '--nocapture'])
         for command in commands[args.mode]:
-            subprocess.run(command, cwd=args.path, check=True, timeout=1800)
+            subprocess.run(command, cwd=args.path, check=True, timeout=1800, env=env)
         return
     deadline = time.monotonic() + 12
     while True:
