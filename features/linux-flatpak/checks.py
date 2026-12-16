@@ -304,10 +304,10 @@ REFUSAL_FIXTURES = (
         expect_config_refusal=True,
         extra_toml=(
             "[release.linux]\n"
-            'comment = "Planted refused audio comment 5101"\n'
+            'comment = "Planted refused audio comment planted-refused-audio-q7z4"\n'
             'categories = ["Audio"]\n'
         ),
-        planted_markers=("Planted refused audio comment 5101", "5101"),
+        planted_markers=("Planted refused audio comment planted-refused-audio-q7z4", "planted-refused-audio-q7z4"),
     ),
     RefusalFixture(
         label="unregistered-category",
@@ -315,10 +315,10 @@ REFUSAL_FIXTURES = (
         expect_config_refusal=True,
         extra_toml=(
             "[release.linux]\n"
-            'comment = "Planted refused unregistered comment 5102"\n'
+            'comment = "Planted refused unregistered comment planted-refused-unregistered-r8y5"\n'
             'categories = ["Utility", "NotACategory"]\n'
         ),
-        planted_markers=("Planted refused unregistered comment 5102", "5102"),
+        planted_markers=("Planted refused unregistered comment planted-refused-unregistered-r8y5", "planted-refused-unregistered-r8y5"),
     ),
     RefusalFixture(
         label="no-main-category",
@@ -326,10 +326,10 @@ REFUSAL_FIXTURES = (
         expect_config_refusal=True,
         extra_toml=(
             "[release.linux]\n"
-            'comment = "Planted refused nomain comment 5103"\n'
+            'comment = "Planted refused nomain comment planted-refused-nomain-s9x6"\n'
             'categories = ["TextEditor"]\n'
         ),
-        planted_markers=("Planted refused nomain comment 5103", "5103"),
+        planted_markers=("Planted refused nomain comment planted-refused-nomain-s9x6", "planted-refused-nomain-s9x6"),
     ),
     RefusalFixture(
         label="mismatched-metainfo-id",

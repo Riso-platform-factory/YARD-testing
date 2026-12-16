@@ -621,6 +621,9 @@ class LinuxFlatpakTests(unittest.TestCase):
                     cfg,
                     fixture.expected_field,
                     config_refusal=fixture.expect_config_refusal,
+                    extra_records=({"kind": "line", "t": 4510251015103, "group": 1,
+                                    "level": "INFO", "target": "xtask",
+                                    "message": "refused", "fields": {}},),
                 )
                 lines = checks.verify_refusal(
                     res,
@@ -634,6 +637,20 @@ class LinuxFlatpakTests(unittest.TestCase):
                 )
                 self.assertEqual(len(lines), 1)
                 self.assertIn(f"`{fixture.expected_field}`", lines[0])
+                for marker in fixture.planted_markers:
+                    with self.subTest(marker=marker):
+                        leaked = dict(res, stderr=res["stderr"] + marker + "\n")
+                        with self.assertRaisesRegex(AssertionError, "leaked"):
+                            checks.verify_refusal(
+                                leaked,
+                                config=cfg,
+                                out_dir=out_dir,
+                                expected_field=fixture.expected_field,
+                                expect_config_refusal=fixture.expect_config_refusal,
+                                allowed_config_paths=(str(cfg),),
+                                disallowed_markers=(),
+                                planted_content_markers=fixture.planted_markers,
+                            )
 
         # Verify refusal catches violations.
         cfg = (self.root / "refuse-bad/product.toml").resolve()
@@ -694,12 +711,12 @@ class LinuxFlatpakTests(unittest.TestCase):
             )
         # Planted comment leak in stderr
         r = base()
-        r["stderr"] += "Planted refused audio comment 5101\n"
+        r["stderr"] += "Planted refused audio comment planted-refused-audio-q7z4\n"
         with self.assertRaisesRegex(AssertionError, "leaked"):
             checks.verify_refusal(
                 r, config=cfg, out_dir=out_missing, expected_field="release.linux.categories",
                 expect_config_refusal=True, allowed_config_paths=(str(cfg),),
-                disallowed_markers=(), planted_content_markers=("Planted refused audio comment 5101",),
+                disallowed_markers=(), planted_content_markers=checks.REFUSAL_FIXTURES[0].planted_markers,
             )
 
     def make_vendor_tar(self, path, *, compressed=False, files=None, include_symlink=False):
