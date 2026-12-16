@@ -38,6 +38,15 @@ def check(home, spec, after=0):
                 if completed and starts[group['id']] <= after:
                     continue
                 fields = row.get('fields', {})
+                if any(k not in fields for k in spec.get('required_fields', [])):
+                    continue
+                if spec.get('closed') and not any(
+                    end['kind'] == 'group-end' and end.get('id') == group['id']
+                    and end.get('outcome') == 'success' for end in records
+                ):
+                    continue
+                if spec.get('closed') and starts[group['id']] <= after:
+                    continue
                 if all(str(fields.get(k)) == str(v) for k, v in spec.get('fields', {}).items()):
                     matches.append(row)
         if len(matches) >= spec.get('minimum', 1):

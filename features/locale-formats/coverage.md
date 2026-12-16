@@ -1,6 +1,6 @@
 # locale-formats runner coverage
 
-YARD `052e33f795c01ba7c00c83ace795da6a37f76633`; `LOCALE_FORMATS_TOUR`; target `locale_formats_tour`.
+YARD `648a5bc9263c92d6220bcf5bb633983196227803`; `LOCALE_FORMATS_TOUR`; target `locale_formats_tour`.
 
 Each named smoke case checks the rendered title by OCR and its init lifecycle group; captures a screenshot; checks operation fields for private data; the frame checks diagnostic ERRORs. No application evidence is staged.
 

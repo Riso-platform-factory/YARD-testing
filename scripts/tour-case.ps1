@@ -20,7 +20,7 @@ function Run-FeatureCase([string]$Name) {
             switch ($kind) {
                 click { Click-Yard $value }
                 pointer {
-                    $element = Wait-Observation "tree item $value" { Find-Element $script:yardWindow @{ Name = $value; ControlType = [System.Windows.Automation.ControlType]::TreeItem } }
+                    $element = Wait-TourElement "tree item $value" @{ Name = $value; ControlType = [System.Windows.Automation.ControlType]::TreeItem; IsOffscreen = $false }
                     Click-Element $element
                 }
                 content_click {
@@ -33,14 +33,7 @@ function Run-FeatureCase([string]$Name) {
                     Invoke-Element $element
                 }
                 focus {
-                    $element = Wait-Observation "named focusable control $value" {
-                        $script:yardWindow = [System.Windows.Automation.AutomationElement]::FromHandle($script:yardHandle)
-                        $found = Find-Element $script:yardWindow @{ Name = $value; IsKeyboardFocusable = $true; IsOffscreen = $false }
-                        if ($found) { return $found }
-                        Get-RawUiaDescendants $script:yardWindow | Where-Object {
-                            $_.Current.Name -ceq $value -and $_.Current.IsKeyboardFocusable -and -not $_.Current.IsOffscreen
-                        } | Select-Object -First 1
-                    } 20
+                    $element = Wait-TourElement "named focusable control $value" @{ Name = $value; IsKeyboardFocusable = $true; IsOffscreen = $false }
                     $element.SetFocus()
                     [void](Wait-Observation "focus on $value" {
                         $focused = [System.Windows.Automation.AutomationElement]::FocusedElement
@@ -53,6 +46,7 @@ function Run-FeatureCase([string]$Name) {
                     [Windows.Forms.SendKeys]::SendWait($keys[$value])
                 }
                 type { [Windows.Forms.SendKeys]::SendWait($value) }
+                cancel_print_dialog { Cancel-TourPrintDialog $value }
                 screen { Read-Card "step-$index" @($value) -Phrase }
                 trace {
                     $manifest = Join-Path $PSScriptRoot "../features/$($feature.slug)/feature.json"

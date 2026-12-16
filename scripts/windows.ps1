@@ -22,6 +22,7 @@ public static class DesktopInput {
     [DllImport("user32.dll")] static extern void keybd_event(byte key, byte scan, uint flags, UIntPtr extra);
     [DllImport("user32.dll")] public static extern bool SetForegroundWindow(IntPtr window);
     [DllImport("user32.dll")] public static extern IntPtr GetForegroundWindow();
+    [DllImport("user32.dll")] public static extern IntPtr GetWindow(IntPtr window, uint command);
     [DllImport("user32.dll")] public static extern uint GetDpiForWindow(IntPtr window);
     [DllImport("kernel32.dll")] static extern uint GetCurrentThreadId();
     [DllImport("user32.dll")] static extern bool AttachThreadInput(uint from, uint to, bool attach);
@@ -156,7 +157,7 @@ public static class LegacyUia {
         void CompareElements();
         void CompareRuntimeIds();
         void GetRootElement();
-        void ElementFromHandle();
+        IElement ElementFromHandle(IntPtr window);
         IElement ElementFromPoint(Point point);
     }
     [ComImport, Guid("d22108aa-8ac5-49a5-837b-37bbb3d7591e"), InterfaceType(ComInterfaceType.InterfaceIsIUnknown)]
@@ -182,6 +183,18 @@ public static class LegacyUia {
     interface ILegacyPattern {
         void Select(int flags);
         void DoDefaultAction();
+    }
+    public static void ProbeWindow(IntPtr window) {
+        // Use a fresh native UIA client to discover the provider before the
+        // older managed client walks it. A cached HWND host proxy can have no
+        // descendants even though the application's window is already drawn.
+        var type = Type.GetTypeFromCLSID(new Guid("ff48dba4-60ef-4201-aa87-54103eef594e"));
+        var client = (IAutomation)Activator.CreateInstance(type);
+        try {
+            var element = client.ElementFromHandle(window);
+            try { element.GetCurrentPropertyValue(30003); }
+            finally { Marshal.ReleaseComObject(element); }
+        } finally { Marshal.ReleaseComObject(client); }
     }
     public static bool TryDefaultAction(int x, int y, int processId, string automationId) {
         var type = Type.GetTypeFromCLSID(new Guid("ff48dba4-60ef-4201-aa87-54103eef594e"));
@@ -664,6 +677,52 @@ function Native-Dialog([string]$Title) {
     }
 }
 
+function Cancel-TourPrintDialog([string]$Title) {
+    if ($Title -cne 'Print') { throw 'Only the system Print dialog may be cancelled here' }
+    $dialog = Wait-Observation 'system Print dialog owned by the tour window' {
+        $candidate = Native-Dialog $Title
+        if ($candidate -and [DesktopInput]::GetWindow([IntPtr]$candidate.Current.NativeWindowHandle, 4) -eq $script:yardHandle) {
+            $candidate
+        }
+    } 20
+    Write-UiaTree $dialog print-dialog-uia.csv
+    # IDCANCEL is 2. Never invoke a default action or any printer control.
+    $cancel = Wait-Observation 'Print dialog Cancel button (IDCANCEL)' {
+        Find-Element $dialog @{ AutomationId = '2'; Name = 'Cancel'; ControlType = $buttonType; IsEnabled = $true; IsOffscreen = $false }
+    }
+    Invoke-DialogButton $cancel
+    [void](Wait-Observation 'Print dialog closed after Cancel' { -not (Native-Dialog $Title) })
+    Focus-Window $script:yardHandle
+}
+
+function Wait-TourElement([string]$Description, [hashtable]$Properties) {
+    try {
+        $element = Wait-Observation $Description {
+            [LegacyUia]::ProbeWindow($script:yardHandle)
+            $script:yardWindow = [System.Windows.Automation.AutomationElement]::FromHandle($script:yardHandle)
+            $found = Find-Element $script:yardWindow $Properties
+            if ($found) { return $found }
+            # RawView can reach a provider omitted by the managed FindAll view;
+            # apply every original property, including name, role and focusability.
+            Get-RawUiaDescendants $script:yardWindow | Where-Object {
+                $current = $_.Current
+                $matches = $true
+                foreach ($key in $Properties.Keys) {
+                    if ($current.$key -cne $Properties[$key]) { $matches = $false; break }
+                }
+                $matches
+            } | Select-Object -First 1
+        } 20
+        Write-UiaTree $script:yardWindow tour-control-uia.csv -Raw
+        return $element
+    } catch {
+        $failure = $_
+        try { Write-UiaTree $script:yardWindow tour-control-failure-uia.csv -Raw }
+        catch { Driver-Log "Could not capture tour control UIA tree: $_" }
+        throw $failure
+    }
+}
+
 function Write-UiaTree($Window, [string]$FileName, [switch]$Raw) {
     $path = Join-Path $caseDir $FileName
     $all = [System.Windows.Automation.Condition]::TrueCondition
@@ -678,6 +737,8 @@ function Write-UiaTree($Window, [string]$FileName, [switch]$Raw) {
                 AutomationId = $current.AutomationId
                 ClassName = $current.ClassName
                 IsOffscreen = $current.IsOffscreen
+                IsKeyboardFocusable = $current.IsKeyboardFocusable
+                IsEnabled = $current.IsEnabled
             }
         } catch [System.Windows.Automation.ElementNotAvailableException] {
             # Explorer can replace controls while populating the view.

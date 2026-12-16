@@ -412,7 +412,7 @@ class RunnerEvidence(unittest.TestCase):
                 sample.main()
                 self.assertEqual([call.args[0] for call in run.call_args_list], expected)
                 for call in run.call_args_list:
-                    self.assertEqual(call.kwargs, dict(cwd=self.home, check=True, timeout=1800))
+                    self.assertEqual(call.kwargs, dict(cwd=self.home, check=True, timeout=1800, env=None))
 
     def test_profile_lock_failure_in_either_linux_command_fails_the_case(self):
         failure = subprocess.CalledProcessError(101, ['cargo', 'test'])

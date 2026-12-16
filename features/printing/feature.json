@@ -1,5 +1,5 @@
 {
-  "commit": "052e33f795c01ba7c00c83ace795da6a37f76633",
+  "commit": "648a5bc9263c92d6220bcf5bb633983196227803",
   "tour": "PRINTING_TOUR",
   "lifecycle": "printing_tour",
   "lifecycle_targets": [
@@ -83,15 +83,25 @@
           "click": "Print"
         },
         {
+          "cancel_print_dialog": "Print"
+        },
+        {
           "trace": {
             "group": "print",
+            "group_fields": {
+              "backend": "windows"
+            },
             "fields": {
-              "result": "unavailable"
-            }
+              "result": "cancelled"
+            },
+            "required_fields": [
+              "pages"
+            ],
+            "closed": true
           }
         },
         {
-          "screen": "Unavailable"
+          "screen": "Cancelled"
         }
       ]
     }
@@ -105,6 +115,6 @@
   "check_trace_errors": true,
   "private_markers": [
     "A morning at the market",
-    "Một buổi sáng ở chợ"
+    "M\u1ed9t bu\u1ed5i s\u00e1ng \u1edf ch\u1ee3"
   ]
 }
