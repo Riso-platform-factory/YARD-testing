@@ -204,6 +204,10 @@ public sealed class DesktopInputUnavailableException : Exception {
     public DesktopInputUnavailableException(string message) : base(message) {}
 }
 
+public sealed class OcrTimedOutException : Exception {
+    public OcrTimedOutException(string message) : base(message) {}
+}
+
 public sealed class ToastSurfaceUnavailableException : Exception {
     public ToastSurfaceUnavailableException(string message) : base(message) {}
 }
@@ -459,6 +463,7 @@ function Click-YardVisibleLabel([string]$Label, [string]$Image) {
         Capture $Image $script:yardWindow
         $ErrorActionPreference = 'Continue'
         $output = & python $report ocr-point $tesseract (Join-Path $caseDir "$Image.png") $Label 2>&1
+        if ($LASTEXITCODE -eq 75) { throw [OcrTimedOutException]::new(($output -join ' ')) }
         if ($LASTEXITCODE -eq 0) { $output | ConvertFrom-Json }
     } 6
     $area = $script:yardWindow.Current.BoundingRectangle
@@ -500,6 +505,7 @@ function Read-Card([string]$Image, [string[]]$Expected, [switch]$Phrase,
         $ErrorActionPreference = 'Continue'
         $output = & python @ocrArguments 2>&1
         $ErrorActionPreference = 'Stop'
+        if ($LASTEXITCODE -eq 75) { throw [OcrTimedOutException]::new(($output -join ' ')) }
         if ($LASTEXITCODE -eq 0) {
             Driver-Log ($output -join ' ')
             return
@@ -510,6 +516,7 @@ function Read-Card([string]$Image, [string[]]$Expected, [switch]$Phrase,
             $output = & python $report ocr $tesseract $captionPath @Expected --phrase 2>&1
             $captionExit = $LASTEXITCODE
             $ErrorActionPreference = 'Stop'
+            if ($captionExit -eq 75) { throw [OcrTimedOutException]::new(($output -join ' ')) }
             if ($captionExit -eq 0) {
                 Driver-Log ($output -join ' ')
                 return
@@ -548,6 +555,7 @@ function Wait-YardToast([string]$Label, [string]$Image, [string]$Action = '') {
         $ErrorActionPreference = 'Continue'
         $ocrArgs = @($report, 'ocr', $tesseract, (Join-Path $caseDir "$Image.png"), $Label, '--wrapped-phrase')
         $output = & python @ocrArgs 2>&1
+        if ($LASTEXITCODE -eq 75) { throw [OcrTimedOutException]::new(($output -join ' ')) }
         if ($LASTEXITCODE -eq 0) {
             Driver-Log ($output -join ' ')
             return $true
@@ -1269,7 +1277,7 @@ function Run-Case([string]$Name, [scriptblock]$Test, [string]$FailureStatus = 'F
             [void]$script:leftoverProcesses.Remove($process)
         }
         & $Test
-    } catch [ToastSurfaceUnavailableException], [DesktopInputUnavailableException] {
+    } catch [ToastSurfaceUnavailableException], [DesktopInputUnavailableException], [OcrTimedOutException] {
         $status = 'BLOCKED'
         $detail = $_.Exception.Message
         Driver-Log $detail

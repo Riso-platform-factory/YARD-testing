@@ -353,6 +353,27 @@ class RunnerEvidence(unittest.TestCase):
         self.assertFalse(observe.contains('Unsaved', 'Saved'))
         self.assertFalse(observe.contains('Not registered', 'Registered'))
 
+    def test_ocr_retries_timeout_once_and_reports_infrastructure_block(self):
+        report = module('results')
+        args = SimpleNamespace(engine='tesseract', image=str(self.home/'caption.png'),
+                               text=['Ready'], phrase=True, wrapped_phrase=False)
+        timeout = subprocess.TimeoutExpired(['tesseract'], 30)
+        with patch.object(report.subprocess, 'check_output', side_effect=[timeout, 'Ready\n']) as read:
+            report.ocr(args)
+            self.assertEqual(read.call_count, 2)
+            self.assertTrue(all(call.kwargs['timeout'] == 30 for call in read.call_args_list))
+        with patch.object(report.subprocess, 'check_output', side_effect=timeout) as read, \
+             patch('sys.stderr') as stderr:
+            with self.assertRaises(SystemExit) as failure:
+                report.ocr(args)
+            self.assertEqual(failure.exception.code, report.OCR_TIMEOUT_EXIT)
+            self.assertEqual(read.call_count, 2)
+            self.assertIn('OCR timed out', stderr.write.call_args_list[0].args[0])
+        with patch.object(report.subprocess, 'check_output', return_value='Wrong\n'):
+            with self.assertRaises(SystemExit) as failure:
+                report.ocr(args)
+            self.assertNotEqual(failure.exception.code, report.OCR_TIMEOUT_EXIT)
+
     def test_count_ocr_reads_pixels_again_and_requires_the_exact_number(self):
         with patch.dict(os.environ, RESULTS=str(self.home)):
             report = module('results')

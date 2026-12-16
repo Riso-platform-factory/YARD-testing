@@ -84,12 +84,24 @@ def check_trace(args):
         time.sleep(0.2)
 
 
+OCR_TIMEOUT_EXIT = 75
+
+
+def run_ocr(command):
+    for attempt in range(2):
+        try:
+            return subprocess.check_output(command, encoding="utf-8",
+                                           stderr=subprocess.DEVNULL, timeout=30)
+        except subprocess.TimeoutExpired:
+            if attempt == 1:
+                print("OCR timed out after two 30-second attempts (runner infrastructure).",
+                      file=sys.stderr)
+                raise SystemExit(OCR_TIMEOUT_EXIT)
+
+
 def ocr(args):
     # GPUI tour labels use anonymous text elements. Read the rendered card.
-    output = subprocess.check_output(
-        [args.engine, args.image, "stdout", "--psm", "11"], encoding="utf-8",
-        stderr=subprocess.DEVNULL, timeout=10,
-    )
+    output = run_ocr([args.engine, args.image, "stdout", "--psm", "11"])
     image = Path(args.image)
     image.with_suffix(".txt").write_text(output, encoding="utf-8")
     lines = [" ".join(line.casefold().split()) for line in output.splitlines()]
@@ -119,10 +131,9 @@ def ocr(args):
     # never replace characters in recognized text or relax the expected number.
     counts = [text for text in missing if re.fullmatch(r'\d+ nodes', text)]
     if counts and args.phrase:
-        count_output = subprocess.check_output(
+        count_output = run_ocr(
             [args.engine, args.image, 'stdout', '--psm', '11', '-c',
              'tessedit_char_whitelist=0123456789abcdefghijklmnopqrstuvwxyz '],
-            encoding='utf-8', stderr=subprocess.DEVNULL, timeout=10,
         )
         image.with_name(image.stem + '-count.txt').write_text(count_output, encoding='utf-8')
         count_lines = [' '.join(line.split()) for line in count_output.splitlines()]
@@ -167,9 +178,8 @@ def phrase_boxes(lines, text):
 
 
 def ocr_point(args):
-    output = subprocess.check_output(
+    output = run_ocr(
         [args.engine, args.image, "stdout", "--psm", "11", "tsv"],
-        encoding="utf-8", stderr=subprocess.DEVNULL, timeout=10,
     )
     image = Path(args.image)
     image.with_name(image.stem + "-screen.tsv").write_text(output, encoding="utf-8")

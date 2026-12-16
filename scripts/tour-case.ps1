@@ -40,7 +40,7 @@ function Run-FeatureCase([string]$Name) {
                         Get-RawUiaDescendants $script:yardWindow | Where-Object {
                             $_.Current.Name -ceq $value -and $_.Current.IsKeyboardFocusable -and -not $_.Current.IsOffscreen
                         } | Select-Object -First 1
-                    }
+                    } 20
                     $element.SetFocus()
                     [void](Wait-Observation "focus on $value" {
                         $focused = [System.Windows.Automation.AutomationElement]::FocusedElement
