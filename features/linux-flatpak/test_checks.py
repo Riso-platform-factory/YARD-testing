@@ -15,7 +15,7 @@ from unittest.mock import patch
 
 FEATURE_DIR = Path(__file__).resolve().parent
 REPO = FEATURE_DIR.parents[1]
-EXPECTED_COMMIT = "370c70851a01309b1f046100724cbf08fa0a3f39"
+EXPECTED_COMMIT = "9f266e499523e414590b05ac2821b79e0b857f74"
 
 
 def load_module(name, path):

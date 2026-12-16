@@ -1,6 +1,6 @@
 # tree-view runner coverage
 
-YARD `370c70851a01309b1f046100724cbf08fa0a3f39`; `TREE_VIEW_TOUR`; target `tree_view_tour`.
+YARD `9f266e499523e414590b05ac2821b79e0b857f74`; `TREE_VIEW_TOUR`; target `tree_view_tour`.
 
 Each named smoke case checks the rendered title by OCR and its init lifecycle group; captures a screenshot; checks operation fields for private data; the frame checks diagnostic ERRORs. No application evidence is staged.
 
