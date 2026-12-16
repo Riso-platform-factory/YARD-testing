@@ -1,3 +1,4 @@
+﻿. (Join-Path $PSScriptRoot '../settings-page/common.ps1')
 $kbnavChecks = Join-Path $PSScriptRoot checks.py
 
 if (-not ('KbNavInput' -as [type])) {
@@ -377,6 +378,7 @@ function Run-KbNavCase([string]$Name) {
 
                 Send-KbNavKey Comma @('Ctrl')
                 Trace settings-editor-open --message opened
+                Assert-SettingsPage
                 $seen = [System.Collections.Generic.HashSet[string]]::new()
                 for ($step = 1; $step -le 6; $step++) {
                     Send-KbNavKey Tab

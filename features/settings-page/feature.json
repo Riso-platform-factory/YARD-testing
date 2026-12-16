@@ -1,0 +1,50 @@
+{
+  "commit": "97a8ae7fcf583f1bf495ca2fad5f5b52c74633e5",
+  "tour": "A11Y_TOUR",
+  "lifecycle": "a11y_tour",
+  "lifecycle_targets": [
+    "settings_editor_tour",
+    "settings_editor",
+    "yard_shell",
+    "yard_ui"
+  ],
+  "build_log": "settings-page",
+  "label": "settings-page",
+  "issues": {
+    "linux": 0,
+    "windows": 0
+  },
+  "cases": {
+    "linux": [
+      "settings-page-open",
+      "settings-page-search",
+      "settings-page-escape"
+    ],
+    "windows": [
+      "settings-page-open",
+      "settings-page-search",
+      "settings-page-escape"
+    ]
+  },
+  "runner": {
+    "settings-page-open": {
+      "value": "1"
+    },
+    "settings-page-search": {
+      "value": "1"
+    },
+    "settings-page-escape": {
+      "value": "1"
+    }
+  },
+  "privacy_groups": [
+    "settings-editor",
+    "settings-repair",
+    "text-input",
+    "a11y-tour-init"
+  ],
+  "private_markers": [
+    "zzzyardsettingsnomatchzzz"
+  ],
+  "check_trace_errors": true
+}

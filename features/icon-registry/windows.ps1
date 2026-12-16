@@ -1,3 +1,4 @@
+﻿. (Join-Path $PSScriptRoot '../settings-page/common.ps1')
 $iconsChecks = Join-Path $PSScriptRoot checks.py
 
 if (-not ('IconsClientCapture' -as [type])) {
@@ -167,6 +168,7 @@ function Run-IconsCase([string]$Name) {
             Focus-Window $script:yardHandle
             [System.Windows.Forms.SendKeys]::SendWait('^,')
             Trace settings-editor-open --message opened
+            Assert-SettingsPage
             Click-IconsControl Theme
             Click-IconsControl 'Product icon theme'
             foreach ($label in @('Default', 'Tour Outline')) {

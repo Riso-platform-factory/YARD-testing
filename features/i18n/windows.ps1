@@ -1,5 +1,7 @@
 ﻿$i18nChecks = Join-Path $PSScriptRoot checks.py
 
+. (Join-Path $PSScriptRoot '../settings-page/common.ps1')
+
 function Invoke-I18nCheck {
     $ErrorActionPreference = 'Continue'
     $output = & python -X utf8 $i18nChecks @args 2>&1
@@ -128,12 +130,13 @@ function Run-I18nCase([string]$Name) {
         i18n-editor {
             Send-I18nKey '^,'
             Trace settings-editor-open --message opened
+            Assert-SettingsPage open 'Tìm cài đặt'
             Click-I18nControl 'Ngôn ngữ'
             Read-I18nCard settings-vi screen @('vie', 'Cài đặt', 'Ngôn ngữ')
             $null = Find-I18nControl 'Mã ngôn ngữ'
             Driver-Log 'UI Automation verified the Vietnamese locale field name.'
             Click-I18nControl 'Mã ngôn ngữ'
-            Send-I18nKey '^aen{ENTER}'
+            Click-I18nControl English
             Trace settings-editor-change --field section=language --field field=locale
             Trace-I18nLocale en
             Invoke-I18nCheck verify $homePath en

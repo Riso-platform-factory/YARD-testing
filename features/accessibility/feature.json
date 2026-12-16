@@ -1,13 +1,44 @@
 {
-  "commit": "11dd352fa586976ae4f06f3dbf0f961dc25ae833",
+  "commit": "97a8ae7fcf583f1bf495ca2fad5f5b52c74633e5",
   "tour": "A11Y_TOUR",
   "lifecycle": "a11y_tour",
   "build_log": "accessibility",
   "label": "accessibility",
   "check_trace_errors": true,
-  "issues": {"linux": 21, "windows": 22},
+  "issues": {
+    "linux": 21,
+    "windows": 22
+  },
   "cases": {
-    "linux": ["tree", "dialog-and-alerts", "set-value", "palette", "dump-and-errors"],
-    "windows": ["tree", "dialog-and-alerts", "set-value", "palette", "dump-and-errors"]
-  }
+    "linux": [
+      "tree",
+      "dialog-and-alerts",
+      "set-value",
+      "palette",
+      "dump-and-errors",
+      "text-editable"
+    ],
+    "windows": [
+      "tree",
+      "dialog-and-alerts",
+      "set-value",
+      "palette",
+      "dump-and-errors"
+    ]
+  },
+  "privacy_groups": [
+    "text-input",
+    "a11y-tour-init"
+  ],
+  "private_markers": [
+    "yarXd"
+  ],
+  "runner": {
+    "text-editable": {
+      "value": "1"
+    }
+  },
+  "lifecycle_targets": [
+    "yard_ui"
+  ]
 }

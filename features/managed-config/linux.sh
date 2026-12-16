@@ -15,6 +15,7 @@ managed_case_run() {
         if [[ $managed_case == locked ]]; then click 'Open settings'
         else timeout 5s xdotool key --clearmodifiers ctrl+comma; fi
         trace settings-editor-open
+        "$python" "$feature_root/settings-page/linux-a11y.py" "$app_pid" open "$case_dir/settings-open-atspi.json"
         local sections=(Theme Network)
         if [[ $managed_case == updates ]]; then sections=(Updates); fi
         for section in "${sections[@]}"; do

@@ -111,44 +111,44 @@ Wave 7's newest selection is in `features.txt`. Its new cases are explicitly nam
 
 ## How to run a feature's cases
 
-A feature's test extension is part of the application only while its part is under review. So run each tour from the commit where it was under review. The part's code at that commit is byte for byte the code now in production.
+All executable feature manifests are pinned to YARD `97a8ae7fcf583f1bf495ca2fad5f5b52c74633e5`. This includes the Settings page and screen-reader work and the subsequent #62 fix. Runner evidence must be collected again at this pin.
 
 | Feature | Commit | Variable |
 |---|---|---|
-| `file-dialogs` | `88c04e5` | `FILE_DIALOG_TOUR` |
-| `os-notifications` | `28800b3` | `NOTIFICATION_TOUR` |
-| `extension-toggle` | `23fa1d7` | `TOGGLE_TOUR` (`on`; the cases are settings, not values) |
-| `data-store` | `9451f27` | `DATA_TOUR` (`on`, `old`, `peek`) |
-| `close-guard` | `b791242` | `CLOSE_TOUR` (`on`, `cancel`) |
-| `http-client` | `d3a2a10` | `HTTP_TOUR` (a URL) |
-| `external-open` | `1c073ac` | `EXTERNAL_OPEN_TOUR` (`1`) |
+| `file-dialogs` | `97a8ae7` | `FILE_DIALOG_TOUR` |
+| `os-notifications` | `97a8ae7` | `NOTIFICATION_TOUR` |
+| `extension-toggle` | `97a8ae7` | `TOGGLE_TOUR` (`on`; the cases are settings, not values) |
+| `data-store` | `97a8ae7` | `DATA_TOUR` (`on`, `old`, `peek`) |
+| `close-guard` | `97a8ae7` | `CLOSE_TOUR` (`on`, `cancel`) |
+| `http-client` | `97a8ae7` | `HTTP_TOUR` (a URL) |
+| `external-open` | `97a8ae7` | `EXTERNAL_OPEN_TOUR` (`1`) |
 | `extension-test-kit` | `856a7ac` | none: runs `cargo test -p yard_test -p command_palette` |
-| `secrets` | `d17d7af` | `SECRETS_TOUR` (`1`) |
+| `secrets` | `97a8ae7` | `SECRETS_TOUR` (`1`) |
 | `tray` | `2177511` | `TRAY_TOUR` (`1`) |
-| `settings-ui` | `0796fb6` | `SETTINGS_EDITOR_TOUR` (`1`) |
-| `i18n` | `02a2f58` | `I18N_TOUR` (`1`) |
-| `file-associations` | `db92f63` | `FILE_OPEN_TOUR` (`on`), with file paths after `dev` |
-| `app-lifecycle` | `75a5dac` | `LIFECYCLE_TOUR` (`keep-alive`, `quit`) |
-| `data-migrations` | `f4561de` | `MIGRATE_TOUR` (`newer`, `corrupt`, `old`, `clean`) |
-| `cache-dir` | `a2d18cb` | `CACHE_TOUR` (`1`) |
-| `keyboard-navigation` | `a0cb1d3` | `KEYBOARD_NAV_TOUR` (`controls`, `modal`, `composites`) |
-| `a11y-preferences` | `2b2319c` | `A11Y_PREFS_TOUR` (`on`) |
-| `keyboard-layouts` | `7746d82` | `KEYBOARD_LAYOUT_TOUR` (`1`) |
-| `theme-color-registry` | `c335274` | `COLORS_TOUR` (`on`) |
-| `vscode-themes` | `510c9f9` | `THEMES_TOUR` (`on`) |
-| `icon-registry` | `8bd8ba2` | `ICONS_TOUR` (`on`) |
-| `window-bars` | `09a8a6c` | `WINDOW_BARS_TOUR` (`plain`, `joined`) |
-| `text-area` | `e785a89` | `TEXT_AREA_TOUR` (`1`) |
-| `form-controls` | `8d701df` | `FORM_CONTROLS_TOUR` (`1`) |
-| `context-menu` | `b9830bb` | `CONTEXT_MENU_TOUR` (`1`) |
-| `app-menu-bar` | `c40524b` | `APP_MENU_BAR_TOUR` (`1`) |
-| `ui-design-rules` | `c40524b` | `CONTEXT_MENU_TOUR`, `FORM_CONTROLS_TOUR`, `APP_MENU_BAR_TOUR`, `TEXT_AREA_TOUR` (`1`) |
+| `settings-ui` | `97a8ae7` | `SETTINGS_EDITOR_TOUR` (`1`) |
+| `i18n` | `97a8ae7` | `I18N_TOUR` (`1`) |
+| `file-associations` | `97a8ae7` | `FILE_OPEN_TOUR` (`on`), with file paths after `dev` |
+| `app-lifecycle` | `97a8ae7` | `LIFECYCLE_TOUR` (`keep-alive`, `quit`) |
+| `data-migrations` | `97a8ae7` | `MIGRATE_TOUR` (`newer`, `corrupt`, `old`, `clean`) |
+| `cache-dir` | `97a8ae7` | `CACHE_TOUR` (`1`) |
+| `keyboard-navigation` | `97a8ae7` | `KEYBOARD_NAV_TOUR` (`controls`, `modal`, `composites`) |
+| `a11y-preferences` | `97a8ae7` | `A11Y_PREFS_TOUR` (`on`) |
+| `keyboard-layouts` | `97a8ae7` | `KEYBOARD_LAYOUT_TOUR` (`1`) |
+| `theme-color-registry` | `97a8ae7` | `COLORS_TOUR` (`on`) |
+| `vscode-themes` | `97a8ae7` | `THEMES_TOUR` (`on`) |
+| `icon-registry` | `97a8ae7` | `ICONS_TOUR` (`on`) |
+| `window-bars` | `97a8ae7` | `WINDOW_BARS_TOUR` (`plain`, `joined`) |
+| `text-area` | `97a8ae7` | `TEXT_AREA_TOUR` (`1`) |
+| `form-controls` | `97a8ae7` | `FORM_CONTROLS_TOUR` (`1`) |
+| `context-menu` | `97a8ae7` | `CONTEXT_MENU_TOUR` (`1`) |
+| `app-menu-bar` | `97a8ae7` | `APP_MENU_BAR_TOUR` (`1`) |
+| `ui-design-rules` | `97a8ae7` | `CONTEXT_MENU_TOUR`, `FORM_CONTROLS_TOUR`, `APP_MENU_BAR_TOUR`, `TEXT_AREA_TOUR` (`1`) |
 
 Linux (bash):
 
 ```sh
 git clone https://github.com/Riso-platform-factory/YARD.git && cd YARD
-git checkout 28800b3
+git checkout 97a8ae7fcf583f1bf495ca2fad5f5b52c74633e5
 NOTIFICATION_TOUR=simple cargo run dev
 ```
 
@@ -156,7 +156,7 @@ Windows (PowerShell):
 
 ```powershell
 git clone https://github.com/Riso-platform-factory/YARD.git; cd YARD
-git checkout 28800b3
+git checkout 97a8ae7fcf583f1bf495ca2fad5f5b52c74633e5
 $env:NOTIFICATION_TOUR = "simple"; cargo run dev
 ```
 
@@ -176,3 +176,5 @@ In the system's issue:
 3. For a failure, attach a screenshot and the trace lines of its group, for example `notification{…}` or `file-dialog{…}`.
 
 A failure becomes an issue in the YARD repository, linked from here. A system's issue is closed when every case is ticked.
+
+Settings page smoke coverage is in `features/settings-page/coverage.md`. Its Linux and Windows cases open with Ctrl+comma, check native search focus and filtering, and return with Escape. The accessibility feature adds Linux `text-editable` under Xvfb with an AT-SPI bus. These cases are included in the default plan.

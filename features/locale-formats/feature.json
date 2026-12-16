@@ -1,11 +1,13 @@
 {
-  "commit": "2bf63368e45312ebd9e0982ea23e2998a1b30c92",
+  "commit": "97a8ae7fcf583f1bf495ca2fad5f5b52c74633e5",
   "tour": "LOCALE_FORMATS_TOUR",
   "lifecycle": "locale_formats_tour",
   "lifecycle_targets": [
     "yard_shell",
     "yard_ui",
-    "yard_http"
+    "yard_http",
+    "settings_editor",
+    "yard_i18n"
   ],
   "build_log": "locale-formats",
   "label": "locale-formats",
@@ -60,13 +62,100 @@
     },
     "locale-formats-settings-smoke": {
       "value": "settings",
-      "steps": []
+      "steps": [
+        {
+          "key": "ctrl+comma"
+        },
+        {
+          "trace": {
+            "group": "page-open",
+            "completed": true,
+            "group_fields": {
+              "page": "settings_editor.settings"
+            }
+          }
+        },
+        {
+          "focus": "Search settings"
+        },
+        {
+          "type": "language.locale"
+        },
+        {
+          "screen": "Locale"
+        },
+        {
+          "select": "Locale"
+        },
+        {
+          "select": "Tiếng Việt"
+        },
+        {
+          "trace": {
+            "group": "settings-editor-change",
+            "completed": true,
+            "group_fields": {
+              "section": "language",
+              "field": "locale"
+            }
+          }
+        },
+        {
+          "select": "Mã ngôn ngữ"
+        },
+        {
+          "select": "English"
+        },
+        {
+          "trace": {
+            "group": "settings-editor-change",
+            "completed": true,
+            "group_fields": {
+              "section": "language",
+              "field": "locale"
+            }
+          }
+        },
+        {
+          "select": "Locale"
+        },
+        {
+          "select": "Follow system"
+        },
+        {
+          "trace": {
+            "group": "settings-reset",
+            "completed": true,
+            "group_fields": {
+              "section": "language",
+              "field": "locale"
+            }
+          }
+        },
+        {
+          "key": "Escape"
+        },
+        {
+          "trace": {
+            "group": "page-close",
+            "completed": true,
+            "group_fields": {
+              "page": "settings_editor.settings"
+            }
+          }
+        },
+        {
+          "screen": "Locale formats"
+        }
+      ]
     }
   },
   "title": "Locale formats",
   "init": "locale-formats-tour-init",
   "privacy_groups": [
-    "locale-formatter-init"
+    "locale-formatter-init",
+    "settings-editor",
+    "settings-reset"
   ],
   "check_trace_errors": true,
   "private_markers": []

@@ -1,0 +1,30 @@
+"""Judge normalized native observations of the Settings page."""
+import json
+from pathlib import Path
+import sys
+
+
+def check(rows, phase, search="Search settings", value=None):
+    fields = [r for r in rows if r['name'] == search and r['role'] in
+              ('entry', 'text', 'ControlType.Edit')]
+    if phase == 'closed':
+        assert not fields, 'Settings search remains after Escape'
+        assert any(r['name'] == 'Name' and r['focused'] for r in rows), 'Previous Name focus was not restored'
+        return
+    assert len(fields) == 1, 'Expected one Settings search input'
+    assert any(r['name'] in ('Settings', 'Cài đặt') and r['role'] in
+               ('panel', 'pane', 'ControlType.Pane') for r in rows), 'Settings is not a page pane'
+    assert not any(r['role'] == 'dialog' for r in rows), 'Settings opened a dialog'
+    assert fields[0]['focused'], 'Settings search is not focused'
+    if value is not None:
+        assert fields[0]['value'] == value, 'Search input did not receive typing'
+    if phase == 'filtered':
+        assert any(r['name'] == 'Page size' for r in rows), 'Matching field absent'
+        assert not any(r['name'] == 'Greeting' for r in rows), 'Unmatched field remains'
+    if phase == 'empty':
+        assert any(r['name'] == 'No settings match' for r in rows), 'Empty search message absent'
+        assert not any(r['name'] in ('Page size', 'Greeting') for r in rows), 'Fields remain in empty search'
+
+
+if __name__ == '__main__':
+    check(json.loads(Path(sys.argv[1]).read_text(encoding='utf-8-sig')), *sys.argv[2:])

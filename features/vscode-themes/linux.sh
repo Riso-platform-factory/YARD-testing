@@ -51,6 +51,7 @@ themes_case() {
             start_app
             timeout 5s xdotool key --clearmodifiers ctrl+comma
             trace settings-editor-open --message opened
+            "$python" "$feature_root/settings-page/linux-a11y.py" "$app_pid" open "$case_dir/settings-open-atspi.json"
             a11y select Theme --pid "$app_pid"
 
             a11y select Dark --pid "$app_pid"

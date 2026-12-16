@@ -101,12 +101,11 @@ i18n_case() {
         i18n-editor)
             i18n_key ctrl+comma
             trace settings-editor-open --message opened
+            "$python" "$feature_root/settings-page/linux-a11y.py" "$app_pid" open "$case_dir/settings-open-atspi.json" 'Tìm cài đặt'
             a11y select 'Ngôn ngữ' --pid "$app_pid"
             wait_until 8 i18n_capture settings-vi screen vie 'Cài đặt' 'Ngôn ngữ' 'Mã ngôn ngữ'
             a11y select 'Mã ngôn ngữ' --pid "$app_pid"
-            i18n_key ctrl+a
-            timeout 5s xdotool type --clearmodifiers en
-            i18n_key Return
+            a11y select English --pid "$app_pid"
             trace settings-editor-change --field section=language --field field=locale
             i18n_locale en
             i18n_check verify "$home" en

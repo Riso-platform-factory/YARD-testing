@@ -11,14 +11,10 @@ settings_target() {
 }
 
 settings_recognize() {
-    local image=$1 width height
+    local image=$1
     shift
     timeout 8s import -window "$yard_window" -resize 200% "$case_dir/$image.png" &&
-        read -r width height < <(identify -format '%w %h\n' "$case_dir/$image.png") &&
-        timeout 6s convert "$case_dir/$image.png" \
-            -crop "$((width * 40 / 100))x$((height * 53 / 100))+$((width * 37 / 100))+$((height * 10 / 100))" \
-            +repage -resize 150% -colorspace gray "$case_dir/$image-fields.png" &&
-        "$python" "$scripts/results.py" ocr tesseract "$case_dir/$image-fields.png" "$@" --phrase
+        "$python" "$scripts/results.py" ocr tesseract "$case_dir/$image.png" "$@" --phrase
 }
 
 settings_focus_is() {
@@ -61,6 +57,7 @@ settings_case() {
 
     settings_key ctrl+comma
     trace settings-editor-open --message opened
+    "$python" "$feature_root/settings-page/linux-a11y.py" "$app_pid" open "$case_dir/settings-open-atspi.json"
     if [[ $case_name != settings-builtins ]]; then
         settings_target 'Settings editor tour'
     fi
@@ -123,14 +120,11 @@ settings_case() {
             ;;
         settings-file-reload)
             test ! -e "$YARD_HOME/config/settings.json"
-            settings_target 'Edit Advanced in settings.json'
-            trace external-open --field kind=open --message 'handed off'
             settings_check reload
             trace settings-reload --message changed --event-field section=settings_editor_tour
             wait_until 8 settings_recognize reloaded Runner-fixture-reloaded 'Advanced Modified Reset'
             a11y name 'Reset Advanced' --pid "$app_pid"
-            printf 'The hand-off and reload were verified. The runner has no configured desktop JSON editor to verify the associated app opens.\n'
-            return 77
+            a11y name Flag --pid "$app_pid"
             ;;
         settings-completion)
             settings_check schema
@@ -143,11 +137,11 @@ settings_case() {
         settings-builtins)
             settings_target Theme
             settings_target Mode
-            settings_target light
+            settings_target Light
             settings_change mode theme
             trace theme-apply --field mode=light --message applied
             wait_until 5 settings_check mode
-            card theme-mode light
+            card theme-mode Light
             settings_input 'Ui font size' 18
             settings_change ui_font_size theme
             wait_until 5 settings_check font

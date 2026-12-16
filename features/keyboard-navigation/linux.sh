@@ -233,6 +233,7 @@ kbnav_case() {
             # Open Settings and verify Tab traverses multiple distinct controls.
             kbnav_key ctrl+comma
             trace settings-editor-open --message opened
+            "$python" "$feature_root/settings-page/linux-a11y.py" "$app_pid" open "$case_dir/settings-open-atspi.json"
             local seen_ids='' count=0 step
             for step in 1 2 3 4 5 6; do
                 kbnav_key Tab

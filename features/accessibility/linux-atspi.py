@@ -138,6 +138,59 @@ def set_value(pid):
     raise ObservationError("AT-SPI Text did not read back the string after EditableText.setTextContents.")
 
 
+def text_editable(pid):
+    rows, elements = observe(pid, 'text-editable', lambda rows: named(rows, 'Name', 'edit'))
+    field = named(rows, 'Name', 'edit')
+    if not field:
+        raise ObservationError('Name input absent')
+    element = elements[field['id']]
+    interfaces = {name.rsplit('.', 1)[-1] for name in element.get_interfaces()}
+    if not {'Text', 'EditableText'} <= interfaces:
+        raise ObservationError('Name must expose Text and EditableText')
+    if not element.queryComponent().grabFocus():
+        raise ObservationError('Cannot focus Name')
+    key('ctrl+a')
+    subprocess.run(['xdotool', 'type', '--clearmodifiers', 'yard'], check=True, timeout=5)
+    text, editable = element.queryText(), element.queryEditableText()
+
+    def wait_for(predicate, message):
+        deadline = time.monotonic() + 5
+        while time.monotonic() < deadline:
+            element.clearCache()
+            if predicate():
+                return
+            time.sleep(.15)
+        raise ObservationError(message)
+
+    wait_for(lambda: text.getText(0, -1) == 'yard' and text.caretOffset == 4,
+             'GetText/GetCaretOffset did not match typing')
+    result = dict(interfaces=sorted(interfaces), typed_text=text.getText(0, -1),
+                  typed_caret=text.caretOffset)
+    # SetSelection changes an existing keyboard-created selection.
+    key('shift+Left')
+    key('shift+Left')
+    wait_for(lambda: text.nSelections == 1, 'Keyboard selection absent')
+    if not text.setSelection(0, 1, 3):
+        raise ObservationError('SetSelection returned false')
+    wait_for(lambda: tuple(text.getSelection(0)) == (1, 3) and text.caretOffset == 3,
+             'GetSelection/GetCaretOffset did not round-trip')
+    result.update(selection=list(text.getSelection(0)), selection_caret=text.caretOffset)
+    if not editable.insertText(3, 'X', 1):
+        raise ObservationError('InsertText returned false')
+    wait_for(lambda: text.getText(0, -1) == 'yarXd', 'InsertText result differs')
+    result['inserted_text'] = text.getText(0, -1)
+    # The keyboard copy path reads the application model, independently of AT-SPI.
+    key('ctrl+a')
+    key('ctrl+c')
+    copied = subprocess.run(['xclip', '-selection', 'clipboard', '-o'], check=True,
+                            capture_output=True, text=True, timeout=5).stdout
+    if copied != 'yarXd':
+        raise ObservationError('Application value differs from AT-SPI text')
+    result['application_value'] = copied
+    Path('text-editable-result.json').write_text(json.dumps(result, indent=2) + '\n')
+    print('OS observation [text-editable] Text, EditableText, caret, selection, insertion and application copy matched.', flush=True)
+
+
 def main(pid, case):
     # The frame enables org.a11y.Status on this session before launching YARD.
     if pyatspi.Registry.getDesktop(0) is None:
@@ -150,6 +203,8 @@ def main(pid, case):
         dialogs_and_alerts(pid)
     elif case == "set-value":
         set_value(pid)
+    elif case == 'text-editable':
+        text_editable(pid)
     elif case == "palette":
         key("ctrl+shift+p")
         rows, _ = observe(pid, case, lambda rows: named(rows, "Command", "edit"))

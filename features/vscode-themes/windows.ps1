@@ -1,3 +1,4 @@
+﻿. (Join-Path $PSScriptRoot '../settings-page/common.ps1')
 $themesChecks = Join-Path $PSScriptRoot checks.py
 
 if (-not ('ThemesClientCapture' -as [type])) {
@@ -116,6 +117,7 @@ function Run-ThemesCase([string]$Name) {
             Focus-Window $script:yardHandle
             [System.Windows.Forms.SendKeys]::SendWait('^,')
             Trace settings-editor-open --message opened
+            Assert-SettingsPage
             Click-ThemesControl Theme
 
             Click-ThemesControl Dark

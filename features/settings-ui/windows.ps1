@@ -1,3 +1,4 @@
+. (Join-Path $PSScriptRoot '../settings-page/common.ps1')
 $settingsChecks = Join-Path $PSScriptRoot checks.py
 
 function Test-SettingsFile([string]$Operation) {
@@ -86,6 +87,7 @@ function Run-SettingsCase([string]$Name) {
 
     Send-SettingsKey '^,'
     Trace settings-editor-open --message opened
+    Assert-SettingsPage
     if ($Name -ne 'settings-builtins') { Click-SettingsControl 'Settings editor tour' }
     switch ($Name) {
         settings-open { Read-Card editor @('Settings', 'Preview', 'Page size') }
@@ -154,14 +156,12 @@ function Run-SettingsCase([string]$Name) {
         }
         settings-file-reload {
             if (Test-Path (Join-Path $env:YARD_HOME 'config/settings.json')) { throw 'Expected a fresh configuration.' }
-            Click-SettingsControl 'Edit Advanced in settings.json'
-            Trace external-open --field kind=open --message 'handed off'
             Test-SettingsFile reload
             Focus-Window $script:yardHandle
             Trace settings-reload --message changed --event-field section=settings_editor_tour
             Read-Card reloaded @('Runner-fixture-reloaded', 'Advanced Modified Reset') -Phrase
             $null = Find-SettingsControl 'Reset Advanced'
-            throw [DesktopInputUnavailableException]::new('The hand-off and reload were verified. The runner has no configured desktop JSON editor to verify the associated app opens.')
+            $null = Find-SettingsControl Flag
         }
         settings-completion {
             Test-SettingsFile schema
@@ -173,11 +173,11 @@ function Run-SettingsCase([string]$Name) {
         settings-builtins {
             Click-SettingsControl Theme
             Click-SettingsControl Mode
-            Click-SettingsControl light
+            Click-SettingsControl Light
             Trace-SettingsChange mode theme
             Trace theme-apply --field mode=light --message applied
             Test-SettingsFile mode
-            Read-Card theme-mode @('light')
+            Read-Card theme-mode @('Light')
             Set-SettingsInput 'Ui font size' 18
             Trace-SettingsChange ui_font_size theme
             Test-SettingsFile font

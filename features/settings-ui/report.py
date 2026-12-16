@@ -11,6 +11,7 @@ def rows(report, feature, os_name):
         "settings-sort-keys": "Enter saved the choice. Escape closed the menu and restored focus.",
         "settings-invalid-number": "The editor showed a range error and preserved the saved page size.",
         "settings-reset": "The page size returned to 10 and only its override was removed.",
+        "settings-file-reload": "The page reloaded the external file, showing the nested Advanced Flag control and reset action.",
         "settings-schema": "The schema contained the tour help, field bounds, choices, and built-in sections.",
         "settings-builtins": "The theme changed, both nullable overrides were removed, and Proxy was editable.",
     }

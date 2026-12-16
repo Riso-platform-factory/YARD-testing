@@ -67,6 +67,13 @@ def rows(report, feature, os_name):
                     fail(row, [f"The set-value fixture leaked into {path.name}."])
             if row["status"] == "PASS":
                 row["detail"] += " The fixture value was absent from the lifecycle trace and yard.log."
+        if name == 'text-editable':
+            for path in log_paths + process_paths + [logs / 'lifecycle.jsonl']:
+                if path.is_file() and 'yarXd' in read_text(path):
+                    fail(row, ['The insertion fixture leaked into application logs.'])
+            result = directory / 'text-editable-result.json'
+            if result.is_file():
+                row['evidence'].append(result.relative_to(report.ROOT).as_posix())
 
     fail(dump, audit_failures)
     if dump["status"] == "PASS":

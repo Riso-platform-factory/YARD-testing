@@ -14,11 +14,15 @@ function Run-FeatureCase([string]$Name) {
         $after = 0
         foreach ($line in @(Get-TourSpec $Name steps)) {
             $kind, $value = $line -split "`t", 2
-            if ($kind -in @('click','focus','key','type','pointer','content_click')) {
+            if ($kind -in @('click','select','focus','key','type','pointer','content_click')) {
                 $after = @(Get-Content (Join-Path $caseDir home/logs/lifecycle.jsonl)).Count
             }
             switch ($kind) {
                 click { Click-Yard $value }
+                select {
+                    $element = Wait-TourElement "visible named control $value" @{ Name = $value; IsOffscreen = $false }
+                    Click-Element $element
+                }
                 pointer {
                     $element = Wait-TourElement "tree item $value" @{ Name = $value; ControlType = [System.Windows.Automation.ControlType]::TreeItem; IsOffscreen = $false }
                     Click-Element $element
@@ -41,7 +45,7 @@ function Run-FeatureCase([string]$Name) {
                     })
                 }
                 key {
-                    $keys = @{ 'ctrl+a' = '^a'; 'ctrl+c' = '^c'; 'Return' = '{ENTER}'; 'Escape' = '{ESC}'; 'Tab' = '{TAB}'; 'space' = ' '; 'Down' = '{DOWN}'; 'Right' = '{RIGHT}' }
+                    $keys = @{ 'ctrl+comma' = '^,'; 'ctrl+a' = '^a'; 'ctrl+c' = '^c'; 'Return' = '{ENTER}'; 'Escape' = '{ESC}'; 'Tab' = '{TAB}'; 'space' = ' '; 'Down' = '{DOWN}'; 'Right' = '{RIGHT}' }
                     if (-not $keys.ContainsKey($value)) { throw 'Unsupported portable key' }
                     [Windows.Forms.SendKeys]::SendWait($keys[$value])
                 }

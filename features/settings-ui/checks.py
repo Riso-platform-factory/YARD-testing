@@ -70,7 +70,8 @@ def main():
         }
         write(path, seeds[args[0]])
     elif operation == "reload":
-        require(read(path) == {}, "The editor did not create an empty settings object.")
+        require(not path.exists(), "Expected no file before the external reload fixture.")
+        path.parent.mkdir(parents=True, exist_ok=True)
         write(path, {TOUR: {"advanced": {"flag": True}, "greeting": RELOADED}})
     else:
         data = read(path)

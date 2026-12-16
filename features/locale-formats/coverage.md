@@ -1,20 +1,30 @@
 # locale-formats runner coverage
 
-YARD `2bf63368e45312ebd9e0982ea23e2998a1b30c92`; `LOCALE_FORMATS_TOUR`; target `locale_formats_tour`.
+YARD `97a8ae7fcf583f1bf495ca2fad5f5b52c74633e5`.
+
+Both systems retain the number-format smoke and now drive the Settings page language dropdown: Ctrl+comma, search for language.locale, select Tiếng Việt, English, then Follow system, and Escape back to Locale formats. Each write/reset and page open/close requires a completed lifecycle group after the triggering action; screenshots and privacy checks remain real tour observations.
+
+A person still checks every formatter style and length, exact date/time/relative/list output, pointer and keyboard choice parity, the full language-menu order, saved-file removal for Follow system, and native speech. Locale smoke does not claim those unobserved details.
+
+## Earlier coverage and runner findings
+
+# locale-formats runner coverage
+
+YARD `97a8ae7fcf583f1bf495ca2fad5f5b52c74633e5`; `LOCALE_FORMATS_TOUR`; target `locale_formats_tour`.
 
 Each named smoke case checks the rendered title by OCR and its init lifecycle group; captures a screenshot; checks operation fields for private data; the frame checks diagnostic ERRORs. No application evidence is staged.
 
 ## linux
 
 - `locale-formats-formats-smoke` (`formats`): [{"click": "English"}, {"screen": "1,234,567"}, {"trace": {"group": "locale-formatter-init", "fields": {}}}]
-- `locale-formats-settings-smoke` (`settings`): startup observation only; no interaction is certified.
+- `locale-formats-settings-smoke` (`settings`): Settings page language dropdown and Escape sequence; see the current coverage above.
 
 All remaining actions, visual judgement, timing, assistive technology announcements, system integration and restarts in the following source cases remain for a person.
 
 ## windows
 
 - `locale-formats-formats-smoke` (`formats`): [{"click": "English"}, {"screen": "1,234,567"}, {"trace": {"group": "locale-formatter-init", "fields": {}}}]
-- `locale-formats-settings-smoke` (`settings`): startup observation only; no interaction is certified.
+- `locale-formats-settings-smoke` (`settings`): Settings page language dropdown and Escape sequence; see the current coverage above.
 
 All remaining actions, visual judgement, timing, assistive technology announcements, system integration and restarts in the following source cases remain for a person.
 

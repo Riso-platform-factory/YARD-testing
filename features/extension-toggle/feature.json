@@ -1,5 +1,5 @@
 {
-  "commit": "23fa1d715e5c68395fd962f9a5c0798b9504664b",
+  "commit": "97a8ae7fcf583f1bf495ca2fad5f5b52c74633e5",
   "tour": "TOGGLE_TOUR",
   "lifecycle": "toggle_tour",
   "check_trace_errors": true,

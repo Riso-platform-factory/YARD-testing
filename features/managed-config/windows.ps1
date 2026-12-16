@@ -1,3 +1,4 @@
+﻿. (Join-Path $PSScriptRoot '../settings-page/common.ps1')
 if (-not ('ManagedNativeUia' -as [type])) {
     Add-Type -TypeDefinition @'
 using System;
@@ -139,10 +140,11 @@ function Run-FeatureCase([string]$Name) {
                     [Windows.Forms.SendKeys]::SendWait('^,')
                 }
                 Trace settings-editor-open
+                Assert-SettingsPage
                 $sections = if ($managedCase -eq 'locked') { @('Theme', 'Network') } else { @('Updates') }
                 foreach ($section in $sections) {
                     [void](Wait-Observation "select settings section $section" {
-                        # The shortcut can replace the pre-modal accessibility root.
+                        # Refresh the main-window accessibility root after page navigation.
                         # Click-Yard refreshes it for locked; do so on every retry here.
                         $root = [System.Windows.Automation.AutomationElement]::FromHandle($script:yardHandle)
                         $items = @(Get-RawUiaDescendants $root | Where-Object {
