@@ -85,6 +85,11 @@ public static class DesktopInput {
         if (!PostMessage(window, 0x00f5, UIntPtr.Zero, IntPtr.Zero))
             throw new System.ComponentModel.Win32Exception();
     }
+    public static void CancelNativeDialog(IntPtr window) {
+        // WM_COMMAND with IDCANCEL only; never activate the default Print action.
+        if (!PostMessage(window, 0x0111, new UIntPtr(2), IntPtr.Zero))
+            throw new System.ComponentModel.Win32Exception();
+    }
     static UIntPtr SendEditMessage(IntPtr window, uint message, UIntPtr size, IntPtr text) {
         UIntPtr result;
         if (SendMessageTimeout(window, message, size, text, 2, 2000, out result) == IntPtr.Zero)
@@ -699,9 +704,18 @@ function Cancel-TourPrintDialog([string]$Title) {
     Write-UiaTree $dialog print-dialog-uia.csv
     # IDCANCEL is 2. Never invoke a default action or any printer control.
     $cancel = Wait-Observation 'Print dialog Cancel button (IDCANCEL)' {
-        Find-Element $dialog @{ AutomationId = '2'; Name = 'Cancel'; ControlType = $buttonType; IsEnabled = $true; IsOffscreen = $false }
+        Find-Element $dialog @{ AutomationId = '2'; Name = 'Cancel'; ClassName = 'Button'; IsEnabled = $true; IsOffscreen = $false }
     }
-    Invoke-DialogButton $cancel
+    $invoke = Get-Pattern $cancel ([System.Windows.Automation.InvokePattern]::Pattern)
+    if ($cancel.Current.NativeWindowHandle) {
+        [DesktopInput]::ClickNativeButton([IntPtr]$cancel.Current.NativeWindowHandle)
+    } elseif ($invoke) {
+        $invoke.Invoke()
+    } elseif ($dialog.Current.NativeWindowHandle) {
+        [DesktopInput]::CancelNativeDialog([IntPtr]$dialog.Current.NativeWindowHandle)
+    } else {
+        throw 'Print dialog Cancel exposes neither a native HWND nor InvokePattern'
+    }
     [void](Wait-Observation 'Print dialog closed after Cancel' { -not (Find-TourPrintDialog) })
     Focus-Window $script:yardHandle
 }
