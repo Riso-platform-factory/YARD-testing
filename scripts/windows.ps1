@@ -677,13 +677,24 @@ function Native-Dialog([string]$Title) {
     }
 }
 
+function Find-TourPrintDialog {
+    # PrintDlgEx may use an intermediate or hidden owner on its print thread.
+    # Native-Dialog already limits the visible #32770 window to the YARD PID.
+    $dialog = Native-Dialog 'Print'
+    if ($dialog) { return $dialog }
+    # Some providers expose the dialog as a UIA Window rather than #32770.
+    Find-Element ([System.Windows.Automation.AutomationElement]::RootElement) @{
+        ProcessId = $script:app.Id
+        Name = 'Print'
+        ControlType = [System.Windows.Automation.ControlType]::Window
+        IsOffscreen = $false
+    }
+}
+
 function Cancel-TourPrintDialog([string]$Title) {
     if ($Title -cne 'Print') { throw 'Only the system Print dialog may be cancelled here' }
-    $dialog = Wait-Observation 'system Print dialog owned by the tour window' {
-        $candidate = Native-Dialog $Title
-        if ($candidate -and [DesktopInput]::GetWindow([IntPtr]$candidate.Current.NativeWindowHandle, 4) -eq $script:yardHandle) {
-            $candidate
-        }
+    $dialog = Wait-Observation 'system Print dialog in the YARD process' {
+        Find-TourPrintDialog
     } 20
     Write-UiaTree $dialog print-dialog-uia.csv
     # IDCANCEL is 2. Never invoke a default action or any printer control.
@@ -691,7 +702,7 @@ function Cancel-TourPrintDialog([string]$Title) {
         Find-Element $dialog @{ AutomationId = '2'; Name = 'Cancel'; ControlType = $buttonType; IsEnabled = $true; IsOffscreen = $false }
     }
     Invoke-DialogButton $cancel
-    [void](Wait-Observation 'Print dialog closed after Cancel' { -not (Native-Dialog $Title) })
+    [void](Wait-Observation 'Print dialog closed after Cancel' { -not (Find-TourPrintDialog) })
     Focus-Window $script:yardHandle
 }
 
