@@ -1,6 +1,6 @@
 # global-shortcuts runner coverage
 
-YARD `ddae38c6a8504d94c5546252b4ce7fd9cc8befc6`; `GLOBAL_SHORTCUTS_TOUR`; target `global_shortcuts_tour`.
+YARD `56f97c4569ea28d77c8c460212656f1c5989c51a`; `GLOBAL_SHORTCUTS_TOUR`; target `global_shortcuts_tour`.
 
 Each named smoke case checks the rendered title by OCR and its init lifecycle group; captures a screenshot; checks operation fields for private data; the frame checks diagnostic ERRORs. No application evidence is staged.
 
