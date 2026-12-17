@@ -3,6 +3,7 @@ import copy
 import importlib.util
 from pathlib import Path
 import tempfile
+import io
 from types import SimpleNamespace
 import unittest
 from unittest.mock import patch
@@ -10,11 +11,68 @@ from unittest.mock import patch
 from checks import check
 
 
+def load_native_driver(name, path, atspi):
+    repository = SimpleNamespace(Atspi=atspi, GLib=SimpleNamespace(Error=type('BusError', (Exception,), {})))
+    with patch.dict('sys.modules', {'gi': SimpleNamespace(require_version=lambda *_: None),
+                                   'gi.repository': repository}):
+        spec = importlib.util.spec_from_file_location(name, path)
+        driver = importlib.util.module_from_spec(spec)
+        spec.loader.exec_module(driver)
+    return driver
+
+
 def node(name, role='ControlType.Edit', focused=False, value=''):
     return dict(name=name, role=role, focused=focused, value=value)
 
 
 class PageEvidence(unittest.TestCase):
+    def test_null_attributes_are_valid_and_missing_desktop_has_bounded_clear_failure(self):
+        atspi = SimpleNamespace(StateType=SimpleNamespace(FOCUSED=1), init=lambda: None,
+                                get_desktop=lambda _: None)
+        driver = load_native_driver('null_atspi', Path(__file__).with_name('linux-a11y.py'), atspi)
+        element = SimpleNamespace(get_state_set=lambda: SimpleNamespace(contains=lambda _: False),
+            get_text_iface=lambda: None, get_name=lambda: '', get_role_name=lambda: 'panel',
+            get_attributes=lambda: None, get_child_count=lambda: 0)
+        rows = []
+        driver.snapshot(element, rows)
+        self.assertEqual(rows[0]['placeholder'], '')
+        with self.assertRaisesRegex(driver.ObservationPending, 'node unavailable'):
+            driver.snapshot(None, [])
+        with patch.object(driver.time, 'monotonic', side_effect=[0, 0, 2]), \
+             patch.object(driver.time, 'sleep'), self.assertRaisesRegex(
+                 SystemExit, 'Timed out after 1s.*desktop unavailable'):
+            driver.observe(42, 'open', 'unused.json', seconds=1)
+
+    def test_unexpected_native_error_prints_traceback_instead_of_being_hidden(self):
+        app = SimpleNamespace(get_process_id=lambda: 42)
+        desktop = SimpleNamespace(get_child_count=lambda: 1, get_child_at_index=lambda _: app)
+        driver = load_native_driver('broken_atspi', Path(__file__).with_name('linux-a11y.py'),
+            SimpleNamespace(init=lambda: None, get_desktop=lambda _: desktop))
+        stderr = io.StringIO()
+        with patch.object(driver, 'snapshot', side_effect=ValueError('unexpected API defect')), \
+             patch('sys.stderr', stderr), self.assertRaisesRegex(SystemExit, 'Unexpected error observing Settings'):
+            driver.observe(42, 'open', 'unused.json')
+        self.assertIn('Traceback', stderr.getvalue())
+        self.assertIn('ValueError: unexpected API defect', stderr.getvalue())
+
+    def test_crop_waits_for_usable_bounds_and_rejects_null_bounds_clearly(self):
+        driver = load_native_driver('crop_atspi', Path(__file__).parents[1] / 'text-area/linux-atspi.py',
+                                     SimpleNamespace())
+        good = dict(name='Search settings', role='entry', bounds=dict(x=1, y=2, w=100, h=22))
+        bad = dict(good, bounds=None)
+        with patch.object(driver, 'iter_app_nodes', return_value=[(object(), ())]), \
+             patch.object(driver, 'describe', side_effect=[bad, good]), \
+             patch.object(driver.time, 'sleep'):
+            found, _ = driver.find_node(42, 'Search settings', require_bounds=True)
+        self.assertEqual(found['bounds'], good['bounds'])
+        with self.assertRaisesRegex(SystemExit, 'no usable bounds'):
+            driver.crop_bounds(None, 'unused.png')
+        with patch.object(driver, 'iter_app_nodes', return_value=[(object(), ())]), \
+             patch.object(driver, 'describe', return_value=bad), \
+             patch.object(driver.time, 'monotonic', side_effect=[0, 0, 2]), \
+             patch.object(driver.time, 'sleep'), self.assertRaisesRegex(SystemExit, 'usable visible bounds'):
+            driver.find_node(42, 'Search settings', timeout=1, require_bounds=True)
+
     def test_open_requires_empty_value_and_real_placeholder_metadata(self):
         rows = [node('Settings', 'panel'), node('Search settings', 'entry', True)]
         rows[1]['placeholder'] = 'Search settings'
@@ -35,7 +93,7 @@ class PageEvidence(unittest.TestCase):
             get_text_iface=lambda: iface, get_name=lambda: 'Search settings',
             get_attributes=lambda: {'placeholder-text': 'Search settings'},
             get_role_name=lambda: 'entry', get_child_count=lambda: 0)
-        repository = SimpleNamespace(Atspi=atspi)
+        repository = SimpleNamespace(Atspi=atspi, GLib=SimpleNamespace(Error=RuntimeError))
         with patch.dict('sys.modules', {'gi': SimpleNamespace(require_version=lambda *_: None),
                                        'gi.repository': repository}):
             spec = importlib.util.spec_from_file_location('page_atspi', Path(__file__).with_name('linux-a11y.py'))

@@ -79,7 +79,7 @@ def describe(node, path):
     }
 
 
-def find_node(pid, name, role=None, timeout=6.0):
+def find_node(pid, name, role=None, timeout=6.0, require_bounds=False):
     deadline = time.monotonic() + timeout
     seen = set()
     while time.monotonic() < deadline:
@@ -89,11 +89,19 @@ def find_node(pid, name, role=None, timeout=6.0):
                 if info["name"]:
                     seen.add((info["role"], info["name"]))
                 if info["name"] == name and (role is None or info["role"] == role):
+                    if require_bounds and not valid_bounds(info.get('bounds')):
+                        continue
                     return info, node
             except GLib.Error:
                 continue
         time.sleep(0.1)
-    raise SystemExit(f"AT-SPI node name={name!r} role={role!r} not found; seen={sorted(seen)[:40]}")
+    detail = ' with usable visible bounds' if require_bounds else ''
+    raise SystemExit(f"Timed out waiting for AT-SPI node name={name!r} role={role!r}{detail}; seen={sorted(seen)[:40]}")
+
+
+def valid_bounds(bounds):
+    return (isinstance(bounds, dict) and all(isinstance(bounds.get(key), (int, float))
+            for key in ('x', 'y', 'w', 'h')) and bounds['w'] > 0 and bounds['h'] > 0)
 
 
 def display_geometry():
@@ -109,6 +117,8 @@ def display_geometry():
 
 
 def crop_bounds(b, out_path, scale=200, pad=4, extra_bottom=0, inset=0, below=0, ocr_prep=False):
+    if not valid_bounds(b):
+        raise SystemExit('AT-SPI field has no usable bounds for the requested crop')
     if below > 0:
         x = b["x"] - pad
         y = b["y"] + b["h"] + 2
@@ -208,7 +218,7 @@ def main():
         subprocess.run(["xdotool", "mousemove", str(cx), str(cy), "click", "1"], check=True, timeout=5)
         print(json.dumps(info))
     elif args.op == "crop":
-        info, _ = find_node(args.pid, args.name, args.role, args.timeout)
+        info, _ = find_node(args.pid, args.name, args.role, args.timeout, require_bounds=True)
         crop_bounds(
             info["bounds"],
             args.out,

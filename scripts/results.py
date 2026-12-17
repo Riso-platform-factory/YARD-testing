@@ -9,8 +9,10 @@ import os
 from pathlib import Path
 import re
 import subprocess
+import struct
 import sys
 import time
+import zlib
 
 from features import REPO, selected_features
 from case_errors import CASE as JOB_FAILURE_CASE, JobFailureTrace, simulated_job_error
@@ -99,11 +101,64 @@ def run_ocr(command):
                 raise SystemExit(OCR_TIMEOUT_EXIT)
 
 
+def crop_png_reader():
+    # Reuse the runner's existing PNG decoder; no imaging package is needed on Windows.
+    spec = importlib.util.spec_from_file_location('crop_pixels', REPO / 'features/text-area/checks.py')
+    decoder = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(decoder)
+    return decoder.read_png
+
+
+def write_crop_png(path, width, height, rows):
+    def chunk(kind, payload):
+        return (struct.pack('>I', len(payload)) + kind + payload
+                + struct.pack('>I', zlib.crc32(kind + payload)))
+    header = struct.pack('>IIBBBBB', width, height, 8, 2, 0, 0, 0)
+    raw = b''.join(b'\0' + bytes(row) for row in rows)
+    Path(path).write_bytes(b'\x89PNG\r\n\x1a\n' + chunk(b'IHDR', header)
+                          + chunk(b'IDAT', zlib.compress(raw)) + chunk(b'IEND', b''))
+
+
+def prepare_placeholder_crop(image, padding=16, scale=2):
+    """Add field-background margins, then scale pixels without changing text."""
+    if image is None or padding < 1 or scale < 2 or not isinstance(scale, int):
+        raise ValueError('Placeholder crop requires an image, positive padding and integer scale >= 2')
+    image = Path(image)
+    width, height, channels, rows = crop_png_reader()(image)
+    if width < 1 or height < 1:
+        raise ValueError('Placeholder crop has no usable pixels')
+    pixels = []
+    for row in rows:
+        output = []
+        for x in range(width):
+            pixel = row[x * channels:(x + 1) * channels]
+            rgb = tuple(pixel[:3]) if channels >= 3 else (pixel[0],) * 3
+            alpha = pixel[-1] if channels in (2, 4) else 255
+            output.append(tuple((value * alpha + 255 * (255 - alpha)) // 255 for value in rgb))
+        pixels.append(output)
+    edges = pixels[0] + pixels[-1] + [row[0] for row in pixels] + [row[-1] for row in pixels]
+    background = Counter(edges).most_common(1)[0][0]
+    full_width = width + 2 * padding
+    border = bytes(background) * (full_width * scale)
+    scaled = [border] * (padding * scale)
+    for row in pixels:
+        padded = [background] * padding + row + [background] * padding
+        expanded = b''.join(bytes(pixel) * scale for pixel in padded)
+        scaled.extend([expanded] * scale)
+    scaled.extend([border] * (padding * scale))
+    target = image.with_name(image.stem + '-ocr.png')
+    write_crop_png(target, full_width * scale, (height + 2 * padding) * scale, scaled)
+    return target
+
+
 def ocr(args):
     # GPUI tour labels use anonymous text elements. Read the rendered card.
     focused_placeholder = getattr(args, 'focused_placeholder', False)
-    output = run_ocr([args.engine, args.image, "stdout", "--psm", "7" if focused_placeholder else "11"])
     image = Path(args.image)
+    prepared = prepare_placeholder_crop(image) if focused_placeholder else image
+    output = run_ocr([args.engine, str(prepared), "stdout", "--psm", "7" if focused_placeholder else "11"])
+    if focused_placeholder:
+        prepared.with_suffix('.txt').write_text(output, encoding='utf-8')
     image.with_suffix(".txt").write_text(output, encoding="utf-8")
     lines = [" ".join(line.casefold().split()) for line in output.splitlines()]
     if args.wrapped_phrase:

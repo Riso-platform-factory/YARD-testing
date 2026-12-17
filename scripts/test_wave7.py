@@ -378,6 +378,7 @@ class RunnerEvidence(unittest.TestCase):
         report = module('results')
         args = SimpleNamespace(engine='tesseract', image=str(self.home/'field.png'),
             text=['Search settings'], phrase=False, wrapped_phrase=False, focused_placeholder=True)
+        report.write_crop_png(args.image, 2, 2, [b'\xff' * 6] * 2)
         for output in ('Search settings', 'earch settings', 'Bearch settings', '|earch settings'):
             with self.subTest(output=output), patch.object(report, 'run_ocr', return_value=output) as read:
                 report.ocr(args)
@@ -390,6 +391,26 @@ class RunnerEvidence(unittest.TestCase):
         args.focused_placeholder = False
         with patch.object(report, 'run_ocr', return_value='Bearch settings'), self.assertRaises(SystemExit):
             report.ocr(args)  # Ordinary captions retain their exact expectations.
+
+    def test_placeholder_crop_padding_scale_and_source_pixels(self):
+        report = module('results')
+        path = self.home / 'field.png'
+        background = bytes((30, 40, 50))
+        foreground = bytes((210, 220, 230))
+        source = [background * 3, background + foreground + background, background * 3]
+        report.write_crop_png(path, 3, 3, source)
+        original = path.read_bytes()
+        result = report.prepare_placeholder_crop(path, padding=16, scale=3)
+        width, height, channels, rows = report.crop_png_reader()(result)
+        self.assertEqual((width, height, channels), (105, 105, 3))
+        self.assertEqual(rows[0], background * width)
+        self.assertEqual(rows[-1], background * width)
+        for y in range(51, 54):
+            self.assertEqual(rows[y][51 * 3:54 * 3], foreground * 3)
+            self.assertEqual(rows[y][:48 * 3], background * 48)
+        self.assertEqual(path.read_bytes(), original)
+        with self.assertRaisesRegex(ValueError, 'requires an image'):
+            report.prepare_placeholder_crop(None)
 
     def test_count_ocr_reads_pixels_again_and_requires_the_exact_number(self):
         with patch.dict(os.environ, RESULTS=str(self.home)):
