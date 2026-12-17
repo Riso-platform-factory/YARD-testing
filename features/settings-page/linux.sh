@@ -4,6 +4,13 @@ settings_page_observe() {
     "$python" "$feature_root/settings-page/linux-a11y.py" "$app_pid" "$1" "$case_dir/$1-atspi.json" 'Search settings' "${@:2}"
 }
 
+settings_page_placeholder() {
+    timeout 16s "$python" "$feature_root/text-area/linux-atspi.py" crop --pid "$app_pid" \
+        --name 'Search settings' --out "$case_dir/page-search.png" --scale 300 --inset 1 >/dev/null &&
+        "$python" "$scripts/results.py" ocr tesseract "$case_dir/page-search.png" \
+            'Search settings' --focused-placeholder
+}
+
 settings_page_case() {
     export "$tour_variable=1"
     start_app
@@ -15,7 +22,8 @@ settings_page_case() {
     trace settings-editor-open --message opened
     trace page-open --field page=settings_editor.settings
     settings_page_observe open
-    card page 'Search settings'
+    shot page
+    wait_until 6 settings_page_placeholder
     case "$case_name" in
         settings-page-search)
             timeout 5s xdotool type --clearmodifiers 'language.locale'

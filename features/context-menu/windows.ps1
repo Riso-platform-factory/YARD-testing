@@ -855,7 +855,7 @@ function Run-CmCase([string]$Name) {
                 min_width = 190; min_height = 40; min_row_px = 140; min_col_px = 25
             } | ConvertTo-Json -Depth 5 -Compress)
             Invoke-CmCheck placement (Join-Path $caseDir before-popover.png) (Join-Path $caseDir after-popover.png) $spec
-            Capture-CmElementOcr popover-placeholder (Wait-CmNode 'Preview text') @('--present', 'Preview text')
+            Capture-CmElementOcr popover-placeholder (Wait-CmNode 'Preview text') @('--present', '\b\S?review text\b')
 
             Send-CmKey Tab
             [void](Wait-CmFocus 'Preview text')

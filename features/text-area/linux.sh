@@ -87,7 +87,7 @@ ta_case() {
             # Click into Notes without typing: placeholder remains visible while focused.
             ta_atspi click --name Notes >/dev/null
             sleep 0.15
-            ta_wait_notes_inner notes-placeholder --present 'Write something'
+            ta_wait_notes_inner notes-placeholder --present '\b\S?rite something\b'
 
             # Type real keys including newline, IME-free Unicode (café), and emoji (🚀).
             ta_type 'hello amber'
@@ -223,7 +223,7 @@ if not d["read_only"] and d["editable"]:
             ta_atspi click --name Clear --role 'push button' >/dev/null
             trace text-area-tour-clear --message cleared
             trace text-area-set --message set --minimum 3
-            ta_wait_notes_inner notes-cleared --present 'Write something'
+            ta_wait_notes_inner notes-cleared --present '\b\S?rite something\b'
             ta_check trace no-leaks "$case_dir/home" 'MUTATE' 'This area is read-only'
             ;;
         *)

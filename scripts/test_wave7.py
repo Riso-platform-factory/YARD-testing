@@ -374,6 +374,23 @@ class RunnerEvidence(unittest.TestCase):
                 report.ocr(args)
             self.assertNotEqual(failure.exception.code, report.OCR_TIMEOUT_EXIT)
 
+    def test_focused_placeholder_requires_visible_suffix_and_only_tolerates_first_glyph(self):
+        report = module('results')
+        args = SimpleNamespace(engine='tesseract', image=str(self.home/'field.png'),
+            text=['Search settings'], phrase=False, wrapped_phrase=False, focused_placeholder=True)
+        for output in ('Search settings', 'earch settings', 'Bearch settings', '|earch settings'):
+            with self.subTest(output=output), patch.object(report, 'run_ocr', return_value=output) as read:
+                report.ocr(args)
+                self.assertEqual(read.call_args.args[0][-2:], ['--psm', '7'])
+        for output in ('', 'Search', 'settings', 'earch setting', 'eorch settings',
+                       'BBearch settings', 'Other earch settings', 'Search settings Proxy'):
+            with self.subTest(output=output), patch.object(report, 'run_ocr', return_value=output), \
+                 self.assertRaises(SystemExit):
+                report.ocr(args)
+        args.focused_placeholder = False
+        with patch.object(report, 'run_ocr', return_value='Bearch settings'), self.assertRaises(SystemExit):
+            report.ocr(args)  # Ordinary captions retain their exact expectations.
+
     def test_count_ocr_reads_pixels_again_and_requires_the_exact_number(self):
         with patch.dict(os.environ, RESULTS=str(self.home)):
             report = module('results')

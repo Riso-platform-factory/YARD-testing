@@ -519,7 +519,7 @@ print(json.dumps(pts))
             spec_json=$(cm_build_placement_spec popover "$win_box" \
                 "{\"trigger\":$(printf '%s' "$preview_info" | "$python" -c 'import json,sys; print(json.dumps(json.load(sys.stdin)["bounds"]))'),\"min_width\":190,\"min_height\":40,\"min_row_px\":140,\"min_col_px\":25}")
             cm_check placement "$case_dir/before-popover.png" "$case_dir/after-popover.png" "$spec_json"
-            cm_wait_field_ocr 'Preview text' popover-placeholder --present 'Preview text'
+            cm_wait_field_ocr 'Preview text' popover-placeholder --present '\b\S?review text\b'
 
             cm_key Tab
             cm_atspi wait-focus --name 'Preview text' >/dev/null

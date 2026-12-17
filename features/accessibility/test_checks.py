@@ -156,10 +156,18 @@ class TextProtocol(unittest.TestCase):
     def run_protocol(self, clipboard=None, editable=True, phase='text-editable', failure=None):
         driver = self.load()
         calls = []
-        # Model pyatspi's method API. Invented convenience attributes previously
-        # let the nSelections runner typo pass these tests.
-        text = SimpleNamespace(value='', _caret=0, _selection_count=0)
-        text.getCaretOffset = lambda: text._caret
+        # pyatspi Text has a read-only caretOffset property and getNSelections
+        # method. It has neither getCaretOffset nor an nSelections property.
+        class TextDouble:
+            value = ''
+            _caret = 0
+            _selection_count = 0
+
+            @property
+            def caretOffset(self):
+                return self._caret
+
+        text = TextDouble()
         text.getNSelections = lambda: 0 if failure == 'selection-count' else text._selection_count
         text.getText = lambda *_: 'wrong' if failure == 'text' else text.value
         text.getSelection = lambda *_: (0, 2) if failure == 'selection-read' else (1, 3)

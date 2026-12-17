@@ -15,6 +15,16 @@ def node(name, role='ControlType.Edit', focused=False, value=''):
 
 
 class PageEvidence(unittest.TestCase):
+    def test_open_requires_empty_value_and_real_placeholder_metadata(self):
+        rows = [node('Settings', 'panel'), node('Search settings', 'entry', True)]
+        rows[1]['placeholder'] = 'Search settings'
+        check(rows, 'open')
+        for change in ('value', 'placeholder'):
+            broken = copy.deepcopy(rows)
+            broken[1][change] = 'wrong'
+            with self.subTest(change=change), self.assertRaises(AssertionError):
+                check(broken, 'open')
+
     def test_atspi_text_uses_the_text_interface_method(self):
         # GI exposes Accessible.get_text() on the same object as Text.get_text;
         # an instance call can therefore resolve to the wrong signature.
@@ -23,6 +33,7 @@ class PageEvidence(unittest.TestCase):
         atspi = SimpleNamespace(Text=text_api, StateType=SimpleNamespace(FOCUSED=1))
         node = SimpleNamespace(get_state_set=lambda: SimpleNamespace(contains=lambda _: True),
             get_text_iface=lambda: iface, get_name=lambda: 'Search settings',
+            get_attributes=lambda: {'placeholder-text': 'Search settings'},
             get_role_name=lambda: 'entry', get_child_count=lambda: 0)
         repository = SimpleNamespace(Atspi=atspi)
         with patch.dict('sys.modules', {'gi': SimpleNamespace(require_version=lambda *_: None),
@@ -67,6 +78,7 @@ class PageEvidence(unittest.TestCase):
             row['role'] = 'panel' if row['name'] == 'Settings' else 'entry'
         self.rows[0]['name'] = 'Cài đặt'
         self.rows[1]['name'] = 'Tìm cài đặt'
+        self.rows[1].update(value='', placeholder='Tìm cài đặt')
         check(self.rows, 'open', search='Tìm cài đặt')
 
     def test_report_scans_all_finished_application_streams(self):

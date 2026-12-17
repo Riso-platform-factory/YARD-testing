@@ -11,7 +11,16 @@ function Run-FeatureCase([string]$Name) {
         Trace settings-editor-open --message opened
         Trace page-open --field page=settings_editor.settings
         Assert-SettingsPage
-        Read-Card page @('Search settings')
+        Capture page $script:yardWindow
+        $search = Wait-TourElement 'focused empty Settings search' @{ Name = 'Search settings'; ControlType = [System.Windows.Automation.ControlType]::Edit }
+        if ($search.Current.HelpText -cne 'Search settings') { throw 'Settings search placeholder is missing from UIA HelpText.' }
+        $field = $search.Current.BoundingRectangle
+        $window = $script:yardWindow.Current.BoundingRectangle
+        $windowPixels = [Drawing.Rectangle]::FromLTRB([int]$window.Left, [int]$window.Top, [int]$window.Right, [int]$window.Bottom)
+        $origin = ([Drawing.Rectangle]::Intersect([Windows.Forms.SystemInformation]::VirtualScreen, $windowPixels)).Location
+        if ($field.IsEmpty -or $search.Current.IsOffscreen) { throw 'Settings search has no visible native bounds.' }
+        $region = [Drawing.Rectangle]::new([int]($field.X - $origin.X), [int]($field.Y - $origin.Y), [int]$field.Width, [int]$field.Height)
+        Read-Card page-search @('Search settings') -Region $region -FocusedPlaceholder
         switch ($Name) {
             settings-page-search {
                 [Windows.Forms.SendKeys]::SendWait('language.locale')

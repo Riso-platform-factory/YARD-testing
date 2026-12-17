@@ -16,6 +16,10 @@ def check(rows, phase, search="Search settings", value=None):
                ('panel', 'pane', 'ControlType.Pane') for r in rows), 'Settings is not a page pane'
     assert not any(r['role'] == 'dialog' for r in rows), 'Settings opened a dialog'
     assert fields[0]['focused'], 'Settings search is not focused'
+    if phase == 'open':
+        assert fields[0]['value'] == '', 'Initial Settings search is not empty'
+        if fields[0]['role'] in ('entry', 'text'):
+            assert fields[0].get('placeholder') == search, 'Settings search placeholder metadata is absent'
     if value is not None:
         assert fields[0]['value'] == value, 'Search input did not receive typing'
     if phase == 'filtered':

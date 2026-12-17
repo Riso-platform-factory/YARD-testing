@@ -189,10 +189,10 @@ def text_editable(pid, phase='text-editable'):
             time.sleep(.15)
         raise ObservationError(message)
 
-    wait_for(lambda: text.getText(0, -1) == expected and text.getCaretOffset() == len(expected),
+    wait_for(lambda: text.getText(0, -1) == expected and text.caretOffset == len(expected),
              'GetText/GetCaretOffset did not match typing')
     result = dict(interfaces=sorted(interfaces), typed_text=text.getText(0, -1),
-                  typed_caret=text.getCaretOffset(),
+                  typed_caret=text.caretOffset,
                   editable_text_available=editable is not None,
                   set_value_verified=phase == 'set-value' and editable is not None,
                   insertion_verified=False,
@@ -204,9 +204,9 @@ def text_editable(pid, phase='text-editable'):
     wait_for(lambda: text.getNSelections() == 1, 'Keyboard selection absent')
     if not text.setSelection(0, 1, 3):
         raise ObservationError('SetSelection returned false')
-    wait_for(lambda: tuple(text.getSelection(0)) == (1, 3) and text.getCaretOffset() == 3,
+    wait_for(lambda: tuple(text.getSelection(0)) == (1, 3) and text.caretOffset == 3,
              'GetSelection/GetCaretOffset did not round-trip')
-    result.update(selection=list(text.getSelection(0)), selection_caret=text.getCaretOffset())
+    result.update(selection=list(text.getSelection(0)), selection_caret=text.caretOffset)
     if phase == 'text-editable' and editable is not None:
         if not editable.insertText(3, 'X', 1):
             raise ObservationError('InsertText returned false')

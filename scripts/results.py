@@ -101,7 +101,8 @@ def run_ocr(command):
 
 def ocr(args):
     # GPUI tour labels use anonymous text elements. Read the rendered card.
-    output = run_ocr([args.engine, args.image, "stdout", "--psm", "11"])
+    focused_placeholder = getattr(args, 'focused_placeholder', False)
+    output = run_ocr([args.engine, args.image, "stdout", "--psm", "7" if focused_placeholder else "11"])
     image = Path(args.image)
     image.with_suffix(".txt").write_text(output, encoding="utf-8")
     lines = [" ".join(line.casefold().split()) for line in output.splitlines()]
@@ -114,7 +115,15 @@ def ocr(args):
 
     missing = []
     for expected in args.text:
-        if Path(expected).is_absolute():
+        if focused_placeholder:
+            # Used only on an empty focused field crop. Its caret can hide or
+            # alter the first glyph; every remaining glyph must still be read.
+            caption = ' '.join(expected.casefold().split())
+            if len(caption) < 5:
+                raise SystemExit('Focused placeholder needs at least five characters.')
+            pattern = r'\S?' + re.escape(caption[1:])
+            match = next((n for n, line in enumerate(lines) if re.fullmatch(pattern, line)), None)
+        elif Path(expected).is_absolute():
             match = next((n for n, line in enumerate(lines)
                           if normalize_path(expected) == normalize_path(line)), None)
         elif args.phrase or args.wrapped_phrase:
@@ -853,6 +862,7 @@ def main():
     recognize.add_argument("text", nargs="+")
     recognize.add_argument("--phrase", action="store_true")
     recognize.add_argument("--wrapped-phrase", action="store_true")
+    recognize.add_argument("--focused-placeholder", action="store_true")
     point = commands.add_parser("ocr-point")
     point.add_argument("engine")
     point.add_argument("image")

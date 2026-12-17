@@ -254,7 +254,7 @@ function Run-TaCase([string]$Name) {
             Start-Sleep -Milliseconds 150
             $emptyState = Read-TaValueAndText (Wait-TaNode 'Notes')
             if ($emptyState.Value -ne '') { throw "Expected empty initial value, got '$($emptyState.Value)'" }
-            Wait-TaCropOcr notes-placeholder $notes @('--present', 'Write something')
+            Wait-TaCropOcr notes-placeholder $notes @('--present', '\b\S?rite something\b')
 
             # Type real keys including newline, IME-free Unicode (café), and emoji (🚀).
             $cafe = "second line caf$([char]0x00E9) $([char]::ConvertFromUtf32(0x1F680))"
@@ -414,7 +414,7 @@ function Run-TaCase([string]$Name) {
             if ($cleared.Value -ne '') {
                 throw "Expected Notes empty after Clear, got len=$($cleared.Value.Length)"
             }
-            Wait-TaCropOcr notes-cleared (Wait-TaNode 'Notes') @('--present', 'Write something')
+            Wait-TaCropOcr notes-cleared (Wait-TaNode 'Notes') @('--present', '\b\S?rite something\b')
             Invoke-TaCheck trace no-leaks $homePath 'MUTATE' 'This area is read-only'
         }
 

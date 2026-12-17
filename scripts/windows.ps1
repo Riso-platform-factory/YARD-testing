@@ -513,10 +513,14 @@ function Save-CaptionPixels([string]$ImagePath) {
 }
 
 function Read-Card([string]$Image, [string[]]$Expected, [switch]$Phrase,
-    [Drawing.Rectangle]$Region = [Drawing.Rectangle]::Empty) {
+    [Drawing.Rectangle]$Region = [Drawing.Rectangle]::Empty, [switch]$FocusedPlaceholder) {
     $imagePath = Join-Path $caseDir "$Image.png"
     $ocrArguments = @($report, 'ocr', $tesseract, $imagePath) + $Expected
     if ($Phrase) { $ocrArguments += '--phrase' }
+    if ($FocusedPlaceholder) {
+        if ($Region.IsEmpty) { throw 'Focused-placeholder OCR requires a native field crop.' }
+        $ocrArguments += '--focused-placeholder'
+    }
     $timer = [Diagnostics.Stopwatch]::StartNew()
     do {
         Capture $Image $script:yardWindow $Region
