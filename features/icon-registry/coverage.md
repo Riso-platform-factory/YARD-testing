@@ -1,6 +1,6 @@
 # icon-registry runner coverage
 
-YARD `17a31c1dd2f6bd63839c20a5e73fb454c178ac10`.
+YARD `184115ed5b91ce69c7105ae5c52074fa39ff7b5b`.
 
 On Linux and Windows, icons-settings-editor opens the Settings page, requires its pane and focused search, selects Theme, and opens Product icon theme. Default and Tour Outline choices and a dropdown screenshot remain required. Existing icon shape/tint, theme reload, fallback and privacy cases retain their checks.
 

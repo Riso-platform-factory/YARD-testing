@@ -43,6 +43,20 @@ class PaletteNativeOrder(unittest.TestCase):
             with self.subTest(system=system), self.assertRaisesRegex(ObservationError, 'child order'):
                 palette_state(system, reordered)
 
+    def test_run_r6_wrong_positions_and_missing_container_size_still_fail(self):
+        for system in ('linux', 'windows'):
+            for defect in ('position', 'size', 'both'):
+                rows = self.rows(system)
+                for row in rows[3:]:
+                    if defect in ('position', 'both'):
+                        row['position'] += 1
+                    if defect in ('size', 'both'):
+                        row['size'] = None if system == 'linux' else 0
+                # Correct sibling order cannot excuse invalid published metadata.
+                with self.subTest(system=system, defect=defect), self.assertRaisesRegex(
+                        ObservationError, 'result position/size metadata'):
+                    palette_state(system, rows)
+
     def test_duplicates_input_owned_options_and_wrong_selection_fail(self):
         for failure in ('duplicate', 'input', 'nested-input', 'two-selected', 'no-focus', 'no-position', 'size'):
             rows = self.rows()
@@ -142,12 +156,16 @@ class TextProtocol(unittest.TestCase):
     def run_protocol(self, clipboard=None, editable=True, phase='text-editable', failure=None):
         driver = self.load()
         calls = []
-        text = SimpleNamespace(value='', caretOffset=0, nSelections=0)
+        # Model pyatspi's method API. Invented convenience attributes previously
+        # let the nSelections runner typo pass these tests.
+        text = SimpleNamespace(value='', _caret=0, _selection_count=0)
+        text.getCaretOffset = lambda: text._caret
+        text.getNSelections = lambda: 0 if failure == 'selection-count' else text._selection_count
         text.getText = lambda *_: 'wrong' if failure == 'text' else text.value
         text.getSelection = lambda *_: (0, 2) if failure == 'selection-read' else (1, 3)
         def selection(*args):
             calls.append(('selection', args))
-            text.caretOffset = 2 if failure == 'selection-caret' else 3
+            text._caret = 2 if failure == 'selection-caret' else 3
             return failure != 'selection-write'
         def insert(*args):
             calls.append(('insert', args))
@@ -160,13 +178,13 @@ class TextProtocol(unittest.TestCase):
         def key(shortcut):
             calls.append(('key', shortcut))
             if shortcut == 'shift+Left':
-                text.nSelections = 1
+                text._selection_count = 1
             if shortcut == 'End':
-                text.caretOffset = len(text.value)
+                text._caret = len(text.value)
         def run(command, **kwargs):
             if command[:2] == ['xdotool', 'type']:
                 text.value = command[-1]
-                text.caretOffset = 0 if failure == 'caret' else len(text.value)
+                text._caret = 0 if failure == 'caret' else len(text.value)
             return SimpleNamespace(stdout=text.value if clipboard is None else clipboard)
         text.setSelection = selection
         text.insertText = insert
@@ -252,7 +270,7 @@ class TextProtocol(unittest.TestCase):
 
     def test_known_defect_never_excuses_missing_or_broken_text(self):
         for phase in ('set-value', 'text-editable'):
-            for failure in ('missing-text', 'text', 'caret', 'selection-write', 'selection-read', 'selection-caret'):
+            for failure in ('missing-text', 'text', 'caret', 'selection-count', 'selection-write', 'selection-read', 'selection-caret'):
                 with self.subTest(phase=phase, failure=failure), self.assertRaises(ObservationError):
                     self.run_protocol(editable=False, phase=phase, failure=failure)
 
