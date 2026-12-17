@@ -610,6 +610,14 @@ function Assert-AmbNoLabels([string]$HomePath) {
         'New Window' 'Close Window' 'Select All'
 }
 
+function Get-AmbYardWindows {
+    # EnumWindows also includes visible tooltip and helper HWNDs owned by the process.
+    foreach ($handle in [DesktopInput]::TopLevelWindows([uint32]$script:app.Id)) {
+        $window = [System.Windows.Automation.AutomationElement]::FromHandle($handle)
+        if ($window.Current.ClassName -ceq 'Zed::Window') { $handle }
+    }
+}
+
 function Close-AmbAllWindows {
     if (-not $script:app) { return }
     try {
@@ -1218,16 +1226,17 @@ function Run-FeatureCase([string]$Name) {
                 Trace window-open --minimum 2
 
                 $wins = Wait-Observation '2 YARD top-level windows' {
-                    $list = [DesktopInput]::TopLevelWindows([uint32]$script:app.Id)
+                    $list = @(Get-AmbYardWindows)
                     if ($list.Length -ge 2) { $list }
                 } 8
                 foreach ($h in $wins) {
-                    if ($h -ne $script:yardHandle) {
-                        [AmbNative]::CloseWindow($h)
+                    if ($h.ToInt64() -ne [long]$script:yardHandle) {
+                        Focus-Window $h
+                        [Windows.Forms.SendKeys]::SendWait('^+w')
                     }
                 }
                 $null = Wait-Observation 'second YARD window closed' {
-                    ([DesktopInput]::TopLevelWindows([uint32]$script:app.Id)).Length -eq 1
+                    @(Get-AmbYardWindows).Count -eq 1
                 } 8
                 Driver-Log 'Verified collapsed UIA Expand -> File -> New Window opened and closed second window cleanly.'
 

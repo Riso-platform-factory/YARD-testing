@@ -505,7 +505,11 @@ function Run-WbCase([string]$Name) {
             [void](Wait-WbNode -Name 'Close page' -ControlType 'ControlType.Button')
 
             [void](Wait-WbNode -Name 'Workspace' -ControlType 'ControlType.TabItem')
-            Wait-WbAbsent -Name 'Status Bar · Middle'
+            $statusMiddle = Wait-WbNode -Name 'Status Bar · Middle'
+            $statusFirstTab = Wait-WbNode -Name 'a.rs' -ControlType 'ControlType.TabItem'
+            if ($statusMiddle.Current.BoundingRectangle.X -ge $statusFirstTab.Current.BoundingRectangle.X) {
+                throw 'Status Bar · Middle did not move before the claimed tabs'
+            }
             Capture page-open $script:yardWindow
 
             # Select b.rs.

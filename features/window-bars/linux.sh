@@ -372,7 +372,14 @@ print(json.dumps({
             wb_atspi find --name 'Close page' --role 'push button' >/dev/null
             # The page claims status-bar tabs; the title bar keeps page tabs.
             wb_atspi find --name Workspace --role 'page tab' >/dev/null
-            wb_atspi absent --name 'Status Bar · Middle' >/dev/null
+            # A status claim moves the center item to the left group.
+            info=$(wb_atspi find --name 'Status Bar · Middle')
+            mid_x=$(wb_json_field "$info" bounds.x)
+            info=$(wb_atspi find --name 'a.rs' --role 'page tab')
+            (( mid_x < $(wb_json_field "$info" bounds.x) )) || {
+                printf 'Status Bar · Middle did not move before the claimed tabs\n' >&2
+                return 1
+            }
             shot page-open
 
             # Select b.rs tab.

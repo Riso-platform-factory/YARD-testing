@@ -83,7 +83,7 @@ public static class KbNavInput {
 $kbnavVk = @{
     Tab = 0x09; Return = 0x0D; Escape = 0x1B; Space = 0x20
     End = 0x23; Home = 0x24; Left = 0x25; Up = 0x26; Right = 0x27; Down = 0x28
-    P = 0x50; Comma = 0xBC; Shift = 0x10; Ctrl = 0x11
+    F6 = 0x75; P = 0x50; Comma = 0xBC; Shift = 0x10; Ctrl = 0x11
 }
 
 function Send-KbNavKey([string]$Key, [string[]]$Modifiers = @()) {
@@ -204,7 +204,7 @@ function Run-KbNavCase([string]$Name) {
                 Invoke-KbNavCheck ring (Join-Path $caseDir 'button-click.png') 'Button after mouse click' absent
 
                 # Tab forward through enabled controls, skipping Disabled and wrapping to Button.
-                Send-KbNavKey Tab
+                Send-KbNavKey F6
                 [void](Wait-KbNavFocus -Name 'yard')
                 Send-KbNavKey Tab
                 $fBtn = Wait-KbNavFocus -Name 'Button' -ControlType 'ControlType.Button'
@@ -231,6 +231,8 @@ function Run-KbNavCase([string]$Name) {
 
                 # Wrap skips Disabled and returns to Button.
                 Send-KbNavKey Tab
+                [void](Wait-KbNavFocus -Name 'Dismiss')
+                Send-KbNavKey Tab
                 [void](Wait-KbNavFocus -Name 'yard')
                 Send-KbNavKey Tab
                 [void](Wait-KbNavFocus -Identity $fBtn.Identity)
@@ -238,6 +240,8 @@ function Run-KbNavCase([string]$Name) {
                 # Shift+Tab walks backwards in exact order.
                 Send-KbNavKey Tab @('Shift')
                 [void](Wait-KbNavFocus -Name 'yard')
+                Send-KbNavKey Tab @('Shift')
+                [void](Wait-KbNavFocus -Name 'Dismiss')
                 Send-KbNavKey Tab @('Shift')
                 [void](Wait-KbNavFocus -Identity $fInput.Identity)
                 Send-KbNavKey Tab @('Shift')
@@ -271,11 +275,15 @@ function Run-KbNavCase([string]$Name) {
 
                 # Tab leaves text input without inserting a tab character.
                 Send-KbNavKey Tab
+                [void](Wait-KbNavFocus -Name 'Dismiss')
+                Send-KbNavKey Tab
                 [void](Wait-KbNavFocus -Name 'yard')
                 Send-KbNavKey Tab
                 [void](Wait-KbNavFocus -Identity $fBtn.Identity)
                 Send-KbNavKey Tab @('Shift')
                 [void](Wait-KbNavFocus -Name 'yard')
+                Send-KbNavKey Tab @('Shift')
+                [void](Wait-KbNavFocus -Name 'Dismiss')
                 Send-KbNavKey Tab @('Shift')
                 [void](Wait-KbNavFocus -Identity $fInput.Identity)
                 Send-KbNavKey Return
@@ -371,7 +379,12 @@ function Run-KbNavCase([string]$Name) {
             kbnav-palette-and-settings {
                 Start-Yard $feature.tour controls
                 Send-KbNavKey P @('Ctrl', 'Shift')
-                $fCmd = Wait-KbNavFocus -Name 'Command'
+                $query = Wait-Observation 'palette Command query' {
+                    $script:yardWindow = [System.Windows.Automation.AutomationElement]::FromHandle($script:yardHandle)
+                    Find-YardButton $script:yardWindow 'Command' -AnyControlType
+                } 6
+                # UIA focus is the highlighted active descendant; keyboard focus stays in the query.
+                $fCmd = Wait-KbNavFocus -ControlType 'ControlType.ListItem'
                 Send-KbNavKey Tab
                 Start-Sleep -Milliseconds 150
                 $afterTab = Get-KbNavFocus
@@ -384,6 +397,11 @@ function Run-KbNavCase([string]$Name) {
                 if (-not $afterShift -or $afterShift.Identity -cne $fCmd.Identity) {
                     throw "Palette Shift+Tab moved focus out of Command: $($afterShift.Name)"
                 }
+                [KbNavInput]::TypeText('Close Page')
+                [void](Wait-Observation 'palette typing still reaches Command query' {
+                    $value = Get-Pattern $query ([System.Windows.Automation.ValuePattern]::Pattern)
+                    $value -and $value.Current.Value -ceq 'Close Page'
+                } 6)
                 Send-KbNavKey Escape
                 $null = Wait-Observation 'Command palette closes' {
                     $script:yardWindow = [System.Windows.Automation.AutomationElement]::FromHandle($script:yardHandle)
@@ -474,6 +492,8 @@ function Run-KbNavCase([string]$Name) {
                 Send-KbNavKey End
                 Start-Sleep -Milliseconds 120
                 if ((Get-KbNavFocus).Identity -cne $fInput.Identity) { throw 'Arrows in Tour input moved focus.' }
+                Send-KbNavKey Tab
+                [void](Wait-KbNavFocus -Name 'Dismiss')
                 Send-KbNavKey Tab
                 [void](Wait-KbNavFocus -Name 'yard')
                 Send-KbNavKey Tab

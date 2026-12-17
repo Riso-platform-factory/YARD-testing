@@ -693,7 +693,7 @@ function Verify-LiveMenuAndRow([string]$Slug, [string]$SysColorsPath) {
     $rw = [Math]::Min($client.Width - $rx, [int]$rb.Width + 8)
     $rh = [Math]::Min($client.Height - $ry, [int]$rb.Height + 8)
     [void](Invoke-ForcedColorsCheck check-region (Join-Path $caseDir "live-$Slug-row.png") $SysColorsPath --rect "$rx,$ry,$rw,$rh" --expect Highlight --expect WindowText --min-pixels 6)
-    [Windows.Forms.SendKeys]::SendWait('{ESC}')
+    [Windows.Forms.SendKeys]::SendWait('^w')
     [void](Wait-Observation 'Settings closed and tour card visible' {
         -not (Find-ForcedColorsNode 'Theme' @($listItemType))
     } 6)

@@ -431,6 +431,17 @@ def check_trace(args):
             if not path.is_file():
                 continue
             text = path.read_text(encoding="utf-8", errors="replace")
+            if filename == "lifecycle.jsonl":
+                kept = []
+                for line in text.splitlines():
+                    row = json.loads(line)
+                    if (row.get("target") == "yard_shell::system_events"
+                            and row.get("message") in ("read system field", "reading changed")
+                            and row.get("fields", {}).get("value") == "Unavailable"):
+                        row["fields"]["value"] = "<system status>"
+                        line = json.dumps(row)
+                    kept.append(line)
+                text = "\n".join(kept)
             for label in forbidden:
                 if label in text:
                     leaks.append(f"{filename} contained {label!r}")

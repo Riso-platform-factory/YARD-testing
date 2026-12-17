@@ -37,7 +37,10 @@ def check(rows, phase, locale='en', title='yard'):
         assert any(r['name'] == settings and r['role'] in ('panel', 'pane', 'ControlType.Pane')
                    for r in rows), 'Selected Settings body absent'
         assert any(r['name'] == search and r['focused'] for r in rows), 'Settings focus absent'
+        bodies = [r for r in rows if r['name'] == settings and
+                  r['role'] in ('panel', 'pane', 'ControlType.Pane')]
         assert not any(r['name'] in ('Close', 'Đóng') and r['role'] in BUTTON
+                       and any(below(rows, r, body) for body in bodies)
                        for r in rows), 'Settings has a standalone close button'
     else:
         assert not any(r['name'] == search for r in rows), 'Hidden Settings body remains exposed'

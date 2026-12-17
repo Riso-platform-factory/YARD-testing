@@ -133,7 +133,7 @@
           }
         },
         {
-          "key": "Escape"
+          "key": "ctrl+w"
         },
         {
           "trace": {

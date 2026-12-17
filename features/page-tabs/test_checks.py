@@ -55,6 +55,16 @@ class NativeEvidence(unittest.TestCase):
             with self.subTest(change=change), self.assertRaises(AssertionError):
                 check(bad, 'settings')
 
+    def test_window_caption_close_is_allowed_but_body_close_is_not(self):
+        for system in ('linux', 'windows'):
+            rows = tree(system=system)
+            rows.append(dict(id=len(rows), parent=None, name='Close', role=rows[3]['role'],
+                             focused=False, selected=False))
+            check(rows, 'settings')
+            rows[-1]['parent'] = 4
+            with self.assertRaises(AssertionError):
+                check(rows, 'settings')
+
     def test_escape_cannot_pass_after_settings_closed_and_root_requires_focus(self):
         with self.assertRaises(AssertionError): check(tree(phase='returned'), 'escaped')
         bad = tree(phase='returned')

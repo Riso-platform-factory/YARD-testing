@@ -49,7 +49,7 @@ function Run-FeatureCase([string]$Name) {
                     })
                 }
                 key {
-                    $keys = @{ 'ctrl+comma' = '^,'; 'ctrl+a' = '^a'; 'ctrl+c' = '^c'; 'Return' = '{ENTER}'; 'Escape' = '{ESC}'; 'Tab' = '{TAB}'; 'space' = ' '; 'Down' = '{DOWN}'; 'Right' = '{RIGHT}' }
+                    $keys = @{ 'ctrl+comma' = '^,'; 'ctrl+a' = '^a'; 'ctrl+c' = '^c'; 'ctrl+w' = '^w'; 'Return' = '{ENTER}'; 'Escape' = '{ESC}'; 'Tab' = '{TAB}'; 'space' = ' '; 'Down' = '{DOWN}'; 'Right' = '{RIGHT}' }
                     if (-not $keys.ContainsKey($value)) { throw 'Unsupported portable key' }
                     [Windows.Forms.SendKeys]::SendWait($keys[$value])
                 }

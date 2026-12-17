@@ -55,7 +55,7 @@ kbnav_case() {
             kbnav_check ring "$case_dir/button-click.png" 'Button after mouse click' absent
 
             # Tab forward through all enabled controls, skipping Disabled and wrapping to Button.
-            kbnav_key Tab
+            kbnav_key F6
             kbnav_atspi wait-focus --name yard --role 'page tab' >/dev/null
             kbnav_key Tab
             info=$(kbnav_atspi wait-focus --name Button --role 'push button')
@@ -89,6 +89,8 @@ kbnav_case() {
 
             # Wrapping must skip Disabled and return to Button.
             kbnav_key Tab
+            kbnav_atspi wait-focus --name Dismiss --role 'push button' >/dev/null
+            kbnav_key Tab
             kbnav_atspi wait-focus --name yard --role 'page tab' >/dev/null
             kbnav_key Tab
             kbnav_atspi wait-focus --identity "$id_a" >/dev/null
@@ -96,6 +98,8 @@ kbnav_case() {
             # Shift+Tab walks the exact same order backwards.
             kbnav_key shift+Tab
             kbnav_atspi wait-focus --name yard --role 'page tab' >/dev/null
+            kbnav_key shift+Tab
+            kbnav_atspi wait-focus --name Dismiss --role 'push button' >/dev/null
             kbnav_key shift+Tab
             kbnav_atspi wait-focus --identity "$id_e" >/dev/null
             kbnav_key shift+Tab
@@ -128,11 +132,15 @@ kbnav_case() {
 
             # Tab out of text input moves focus without inserting a tab character.
             kbnav_key Tab
+            kbnav_atspi wait-focus --name Dismiss --role 'push button' >/dev/null
+            kbnav_key Tab
             kbnav_atspi wait-focus --name yard --role 'page tab' >/dev/null
             kbnav_key Tab
             kbnav_atspi wait-focus --identity "$id_a" >/dev/null
             kbnav_key shift+Tab
             kbnav_atspi wait-focus --name yard --role 'page tab' >/dev/null
+            kbnav_key shift+Tab
+            kbnav_atspi wait-focus --name Dismiss --role 'push button' >/dev/null
             kbnav_key shift+Tab
             info=$(kbnav_atspi wait-focus --identity "$id_e")
             kbnav_key Return
@@ -225,7 +233,9 @@ kbnav_case() {
         kbnav-palette-and-settings)
             kbnav_start controls
             kbnav_key ctrl+shift+p
-            info=$(kbnav_atspi wait-focus --name Command)
+            # Native focus follows the query's active descendant (S34).
+            kbnav_atspi find --name Command >/dev/null
+            info=$(kbnav_atspi wait-focus --role 'list item')
             id_a=$(kbnav_json "$info" identity)
             kbnav_key Tab
             sleep 0.15
@@ -239,6 +249,12 @@ kbnav_case() {
             info=$(kbnav_atspi focus)
             [[ $(kbnav_json "$info" identity) == "$id_a" ]] || {
                 printf 'Palette Shift+Tab moved focus out of Command query: %s\n' "$info" >&2
+                return 1
+            }
+            timeout 5s xdotool type --clearmodifiers 'Close Page'
+            info=$(kbnav_atspi find --name Command)
+            [[ $(kbnav_json "$info" text) == 'Close Page' ]] || {
+                printf 'Palette keys no longer type into Command: %s\n' "$info" >&2
                 return 1
             }
             kbnav_key Escape
@@ -346,6 +362,8 @@ kbnav_case() {
                 printf 'Arrows inside Tour input moved focus: %s\n' "$info" >&2
                 return 1
             }
+            kbnav_key Tab
+            kbnav_atspi wait-focus --name Dismiss --role 'push button' >/dev/null
             kbnav_key Tab
             kbnav_atspi wait-focus --name yard --role 'page tab' >/dev/null
             kbnav_key Tab
