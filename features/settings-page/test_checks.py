@@ -5,6 +5,7 @@ from pathlib import Path
 import tempfile
 from types import SimpleNamespace
 import unittest
+from unittest.mock import patch
 
 from checks import check
 
@@ -14,29 +15,48 @@ def node(name, role='ControlType.Edit', focused=False, value=''):
 
 
 class PageEvidence(unittest.TestCase):
+    def test_atspi_text_uses_the_text_interface_method(self):
+        # GI exposes Accessible.get_text() on the same object as Text.get_text;
+        # an instance call can therefore resolve to the wrong signature.
+        iface = SimpleNamespace(get_text=lambda: 'wrong Accessible method')
+        text_api = SimpleNamespace(get_text=lambda text, start, end: 'language.locale')
+        atspi = SimpleNamespace(Text=text_api, StateType=SimpleNamespace(FOCUSED=1))
+        node = SimpleNamespace(get_state_set=lambda: SimpleNamespace(contains=lambda _: True),
+            get_text_iface=lambda: iface, get_name=lambda: 'Search settings',
+            get_role_name=lambda: 'entry', get_child_count=lambda: 0)
+        repository = SimpleNamespace(Atspi=atspi)
+        with patch.dict('sys.modules', {'gi': SimpleNamespace(require_version=lambda *_: None),
+                                       'gi.repository': repository}):
+            spec = importlib.util.spec_from_file_location('page_atspi', Path(__file__).with_name('linux-a11y.py'))
+            driver = importlib.util.module_from_spec(spec)
+            spec.loader.exec_module(driver)
+        rows = []
+        driver.snapshot(node, rows)
+        self.assertEqual(rows[0]['value'], 'language.locale')
+
     def setUp(self):
         self.rows = [node('Settings', 'ControlType.Pane'),
-                     node('Search settings', focused=True, value='page_size'),
-                     node('Page size')]
+                     node('Search settings', focused=True, value='language.locale'),
+                     node('Locale')]
 
     def test_filter_requires_actual_input_focus_and_matching_fields(self):
-        check(self.rows, 'filtered', value='page_size')
+        check(self.rows, 'filtered', value='language.locale')
         for change in ('focus', 'value', 'pane', 'match', 'unmatched', 'duplicate', 'dialog'):
             rows = copy.deepcopy(self.rows)
             if change == 'focus': rows[1]['focused'] = False
             if change == 'value': rows[1]['value'] = ''
             if change == 'pane': rows[0]['role'] = 'ControlType.Window'
             if change == 'match': rows.pop()
-            if change == 'unmatched': rows.append(node('Greeting'))
+            if change == 'unmatched': rows.append(node('Proxy'))
             if change == 'duplicate': rows.append(copy.deepcopy(rows[1]))
             if change == 'dialog': rows.append(node('Settings', 'dialog'))
             with self.subTest(change=change), self.assertRaises(AssertionError):
-                check(rows, 'filtered', value='page_size')
+                check(rows, 'filtered', value='language.locale')
 
     def test_empty_and_escape_require_native_evidence(self):
         rows = self.rows[:2] + [node('No settings match', 'label')]
         check(rows, 'empty')
-        with self.assertRaises(AssertionError): check(rows + [node('Greeting')], 'empty')
+        with self.assertRaises(AssertionError): check(rows + [node('Proxy')], 'empty')
         with self.assertRaises(AssertionError): check(rows[:2], 'empty')
         check([node('Name', focused=True)], 'closed')
         with self.assertRaises(AssertionError): check([node('Name')], 'closed')

@@ -79,7 +79,7 @@ def find(args):
                                             continue
                                     return
                             continue
-                        if name != args.name:
+                        if name != args.name or (args.role and node.get_role_name() != args.role):
                             continue
                         if args.operation == "name":
                             if args.placeholder is None or node.get_attributes().get("placeholder-text") == args.placeholder:
@@ -203,6 +203,7 @@ a11y.add_argument("operation", choices=("name", "absent", "focused", "current-fo
 a11y.add_argument("name")
 a11y.add_argument("--pid", type=int)
 a11y.add_argument("--placeholder")
+a11y.add_argument("--role")
 a11y.add_argument("--window")
 a11y.add_argument("--timeout", type=float, default=8)
 a11y.add_argument("--extend", action="store_true")

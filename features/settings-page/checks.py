@@ -19,11 +19,11 @@ def check(rows, phase, search="Search settings", value=None):
     if value is not None:
         assert fields[0]['value'] == value, 'Search input did not receive typing'
     if phase == 'filtered':
-        assert any(r['name'] == 'Page size' for r in rows), 'Matching field absent'
-        assert not any(r['name'] == 'Greeting' for r in rows), 'Unmatched field remains'
+        assert any(r['name'] == 'Locale' for r in rows), 'Matching field absent'
+        assert not any(r['name'] == 'Proxy' for r in rows), 'Unmatched field remains'
     if phase == 'empty':
         assert any(r['name'] == 'No settings match' for r in rows), 'Empty search message absent'
-        assert not any(r['name'] in ('Page size', 'Greeting') for r in rows), 'Fields remain in empty search'
+        assert not any(r['name'] in ('Locale', 'Proxy') for r in rows), 'Fields remain in empty search'
 
 
 if __name__ == '__main__':

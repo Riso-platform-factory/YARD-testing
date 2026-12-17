@@ -1,5 +1,5 @@
 {
-  "commit": "97a8ae7fcf583f1bf495ca2fad5f5b52c74633e5",
+  "commit": "17a31c1dd2f6bd63839c20a5e73fb454c178ac10",
   "tour": "LOCALE_FORMATS_TOUR",
   "lifecycle": "locale_formats_tour",
   "lifecycle_targets": [
@@ -85,7 +85,7 @@
           "screen": "Locale"
         },
         {
-          "select": "Locale"
+          "combobox": "Locale"
         },
         {
           "select": "Tiếng Việt"
@@ -101,7 +101,7 @@
           }
         },
         {
-          "select": "Mã ngôn ngữ"
+          "combobox": "Mã ngôn ngữ"
         },
         {
           "select": "English"
@@ -117,7 +117,7 @@
           }
         },
         {
-          "select": "Locale"
+          "combobox": "Locale"
         },
         {
           "select": "Follow system"

@@ -13,7 +13,7 @@ def snapshot(node):
     state = node.get_state_set()
     action = node.get_action_iface()
     text = node.get_text_iface()
-    value = text.get_text(0, -1) if text else ''
+    value = Atspi.Text.get_text(text, 0, -1) if text else ''
     return dict(name=node.get_name() or '', description=node.get_description() or '',
                 value=value, role=node.get_role_name(),
                 interfaces=list(node.get_interfaces()), attributes=node.get_attributes(),

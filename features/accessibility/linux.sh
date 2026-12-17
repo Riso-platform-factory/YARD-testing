@@ -10,10 +10,14 @@ accessibility_case() {
     timeout 55s "$python" "$driver" "$app_pid" "$case_name"
     case "$case_name" in
         text-editable)
-            card inserted yarXd
+            card text "$("$python" -c 'import json; print(json.load(open("text-editable-result.json"))["final_text"])')"
             ;;
         set-value)
-            trace text-input-set-value --field "length=$("$python" "$checks" sample-length)" --message set
+            local set_value_verified
+            set_value_verified=$("$python" -c 'import json; print(json.load(open("set-value-result.json"))["set_value_verified"])')
+            if [[ $set_value_verified == True ]]; then
+                trace text-input-set-value --field "length=$("$python" "$checks" sample-length)" --message set
+            fi
             ;;
         dump-and-errors)
             click 'Dump tree'

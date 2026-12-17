@@ -1,6 +1,7 @@
 """Judge native tree observations and the independent GPUI dump."""
 
 import json
+import re
 from pathlib import Path
 import sys
 
@@ -54,6 +55,98 @@ def below(nodes, node, parent):
             return True
         index = nodes[index]["parent"]
     return False
+
+
+def palette_state(system, nodes):
+    """Read native sibling order; never sort children to make the check pass."""
+    roles = ROLES[system]
+    dialogs = [n for n in nodes if n['name'] == 'Command palette' and n['role'] in roles['dialog']]
+    if len(dialogs) != 1:
+        raise ObservationError('Expected one native Command palette dialog.')
+    dialog = dialogs[0]
+    inputs = [n for n in nodes if below(nodes, n, dialog) and n['name'] == 'Command'
+              and n['role'] in roles['edit']]
+    lists = [n for n in nodes if below(nodes, n, dialog) and n['role'] in roles['list']]
+    if len(inputs) != 1 or len(lists) != 1:
+        raise ObservationError('Palette needs one Command input and one native results listbox.')
+    options = [n for n in nodes if below(nodes, n, dialog) and n['role'] in roles['option']]
+    if not options or any(n['parent'] != lists[0]['id'] or below(nodes, n, inputs[0]) for n in options):
+        raise ObservationError('Every option must belong directly to the listbox, never the input.')
+    names = [n['name'] for n in options]
+    identities = [n.get('native_id') for n in options]
+    if (None in identities or len(set(identities)) != len(identities)
+            or any(not name.strip() for name in names)):
+        raise ObservationError('Each named command must appear exactly once under the listbox.')
+    # posinset/PositionInSet is supplied by the app in result order, independently
+    # of the native sibling order where F1 moved drawn rows before synthetic rows.
+    if any(n.get('position') != index + 1 or n.get('size') != len(options)
+           for index, n in enumerate(options)):
+        raise ObservationError('Native listbox child order disagrees with result position/size metadata.')
+    drawn = [n for n in options if palette_visible(n, lists[0])]
+    if any(left['bounds'][1] >= right['bounds'][1] for left, right in zip(drawn, drawn[1:])):
+        raise ObservationError('Native sibling order disagrees with the drawn rows top-to-bottom.')
+    selected = [n for n in options if n['selected'] is True]
+    if len(selected) != 1:
+        raise ObservationError('Palette must have exactly one selected option.')
+    if not selected[0]['focused']:
+        raise ObservationError('Selected option must expose native active-descendant focus.')
+    return options, selected[0]
+
+
+def palette_visible(option, listbox):
+    """Synthetic leaves have no positive bounds; clip drawn rows to the listbox."""
+    x, y, width, height = option.get('bounds', [0, 0, 0, 0])
+    left, top, box_width, box_height = listbox.get('bounds', [0, 0, 0, 0])
+    return (width > 0 and height > 0 and box_width > 0 and box_height > 0
+            and x < left + box_width and x + width > left
+            and y < top + box_height and y + height > top)
+
+
+def palette_plan(system, nodes):
+    options, selected = palette_state(system, nodes)
+    listbox = next(n for n in nodes if n['id'] == options[0]['parent'])
+    visible = [n for n in options if palette_visible(n, listbox)]
+    if not visible or visible != options[:len(visible)] or len(visible) == len(options):
+        raise ObservationError(f'Cannot prove scrolling: {len(options)} commands, {len(visible)} drawn; '
+                               'need an initial visible prefix plus at least one offscreen command.')
+    if selected != options[0]:
+        raise ObservationError('Empty query must initially select the first result.')
+    target = options[len(visible)]
+    # A literal ASCII word is safe for both xdotool type and SendKeys and must
+    # preserve the chosen target even if fuzzy matching returns other commands.
+    words = re.findall(r'[A-Za-z]{3,}', target['name'])
+    if not words:
+        raise ObservationError('Selected command provides no literal word for the filter check.')
+    return dict(down=len(visible), target=target['name'], filter=max(words, key=len))
+
+
+def check_palette_scroll(system, phase, nodes, initial):
+    options, selected = palette_state(system, nodes)
+    baseline, _ = palette_state(system, initial)
+    plan = palette_plan(system, initial)
+    names = [n['name'] for n in options]
+    expected = [n['name'] for n in baseline]
+    if phase in ('scrolled', 'cleared') and names != expected:
+        raise ObservationError('Native result order changed from the empty-query baseline.')
+    if phase == 'scrolled':
+        listbox = next(n for n in nodes if n['id'] == selected['parent'])
+        if (selected['name'] != plan['target'] or selected['position'] != plan['down'] + 1
+                or not palette_visible(selected, listbox)):
+            raise ObservationError('Down did not draw and select the initially offscreen target.')
+    elif phase == 'filtered':
+        if plan['target'] not in names or not set(names).issubset(expected):
+            raise ObservationError('Filtered results lost the target or contain an unknown command.')
+        if len(names) >= len(expected):
+            raise ObservationError('Typing the filter did not narrow the result set.')
+        if selected != options[0]:
+            raise ObservationError('Filtering must select the first matching command.')
+    elif phase == 'cleared':
+        if selected != options[0]:
+            raise ObservationError('Clearing the filter must select the first result.')
+    else:
+        raise ValueError(f'Unknown palette scroll phase {phase!r}')
+    print(f'OS observation [palette-{phase}] {len(options)} unique listbox children in result order; '
+          f'selected native focus={selected["name"]!r}; no input-owned options.', flush=True)
 
 
 def check(system, phase, nodes):
@@ -124,10 +217,14 @@ def check(system, phase, nodes):
             else:
                 command = find("Command", "edit", dialog)
                 record(command)
-                expect(command is not None and command["focused"], "Command must hold platform focus.")
                 options = [node for node in nodes if below(nodes, node, dialog)
                            and node["role"] in roles["option"]]
                 selected = [node for node in options if node["selected"] is True]
+                # AccessKit reports an active descendant as native focus while
+                # the command input retains keyboard focus.
+                expect(command is not None and (command['focused'] or any(
+                    node['focused'] for node in selected)),
+                    'Command or its selected active descendant must hold platform focus.')
                 if options:
                     notes.append(f"{len(options)} {options[0]['role']} options: "
                                  + ", ".join(node["name"] for node in options))
@@ -135,6 +232,11 @@ def check(system, phase, nodes):
                     notes.append("selected=" + ", ".join(node["name"] for node in selected))
                 expect(len(options) >= 2 and all(node["name"].strip() for node in options)
                        and len(selected) == 1, "Palette must expose named command options and one selection.")
+    elif phase == "error-toast-closed":
+        expect(not any(node['name'] == 'Error from the tour' for node in nodes),
+               'Dismiss left the error toast in the tree.')
+        if not failures:
+            notes.append('Dismiss removed the error toast before showing information')
     elif phase == "about-closed":
         expect(not any(node["name"] == "About" and node["role"] in roles["dialog"]
                        for node in nodes), "Escape left the About dialog in the tree.")
@@ -182,6 +284,14 @@ if __name__ == "__main__":
             print(SAMPLE)
         elif sys.argv[1] == "sample-length":
             print(len(SAMPLE))
+        elif sys.argv[1] == 'palette-plan':
+            system, path = sys.argv[2:]
+            print(json.dumps(palette_plan(system, json.loads(Path(path).read_text(encoding='utf-8-sig')))))
+        elif sys.argv[1] == 'palette-scroll':
+            system, phase, path, baseline = sys.argv[2:]
+            check_palette_scroll(system, phase,
+                json.loads(Path(path).read_text(encoding='utf-8-sig')),
+                json.loads(Path(baseline).read_text(encoding='utf-8-sig')))
         else:
             system, phase, path = sys.argv[1:]
             check(system, phase, json.loads(Path(path).read_text(encoding="utf-8-sig")))

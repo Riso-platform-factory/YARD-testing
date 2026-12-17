@@ -5,10 +5,9 @@ settings_page_observe() {
 }
 
 settings_page_case() {
-    export "$tour_variable=1" SETTINGS_EDITOR_TOUR=1
+    export "$tour_variable=1"
     start_app
     trace a11y-tour-init
-    trace settings-editor-tour
     card previous Accessibility
     a11y select Name --pid "$app_pid"
     a11y focused Name --pid "$app_pid"
@@ -19,8 +18,8 @@ settings_page_case() {
     card page 'Search settings'
     case "$case_name" in
         settings-page-search)
-            timeout 5s xdotool type --clearmodifiers 'page_size'
-            settings_page_observe filtered page_size
+            timeout 5s xdotool type --clearmodifiers 'language.locale'
+            settings_page_observe filtered language.locale
             shot filtered
             timeout 5s xdotool key --clearmodifiers ctrl+a
             timeout 5s xdotool type --clearmodifiers zzzyardsettingsnomatchzzz

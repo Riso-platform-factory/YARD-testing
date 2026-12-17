@@ -16,11 +16,12 @@ tour_case() {
     local kind value index=0 after=0
     while IFS=$'\t' read -r kind value; do
         case "$kind" in
-            click|select|focus|key|type|pointer|content_click) after=$(wc -l < "$case_dir/home/logs/lifecycle.jsonl") ;;
+            click|select|combobox|focus|key|type|pointer|content_click) after=$(wc -l < "$case_dir/home/logs/lifecycle.jsonl") ;;
         esac
         case "$kind" in
             click) click "$value" ;;
             select) a11y select "$value" --pid "$app_pid" ;;
+            combobox) a11y select "$value" --pid "$app_pid" --role 'combo box' ;;
             focus) timeout 16s "$python" "$feature_root/app-menu-bar/linux-atspi.py" click --pid "$app_pid" --wid "$yard_window" --name "$value" >/dev/null ;;
             pointer) timeout 16s "$python" "$feature_root/app-menu-bar/linux-atspi.py" click --pid "$app_pid" --wid "$yard_window" --name "$value" --role 'tree item' >/dev/null ;;
             content_click) timeout 16s "$python" "$scripts/tour-controls.py" "$app_pid" "$value" ;;

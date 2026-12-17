@@ -1,6 +1,6 @@
 # printing runner coverage
 
-YARD `97a8ae7fcf583f1bf495ca2fad5f5b52c74633e5`; `PRINTING_TOUR`; target `printing_tour`.
+YARD `17a31c1dd2f6bd63839c20a5e73fb454c178ac10`; `PRINTING_TOUR`; target `printing_tour`.
 
 Each named smoke case checks the rendered title by OCR and its init lifecycle group; captures a screenshot; checks operation fields for private data; the frame checks diagnostic ERRORs. No application evidence is staged.
 

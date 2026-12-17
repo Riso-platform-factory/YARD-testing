@@ -15,7 +15,7 @@ def snapshot(node, rows):
     text = node.get_text_iface()
     rows.append(dict(name=node.get_name() or '', role=node.get_role_name(),
                      focused=state.contains(Atspi.StateType.FOCUSED),
-                     value=text.get_text(0, -1) if text else ''))
+                     value=Atspi.Text.get_text(text, 0, -1) if text else ''))
     for i in range(node.get_child_count()):
         child = node.get_child_at_index(i)
         if child is not None:

@@ -35,11 +35,15 @@ def rows(report, feature, os_name):
         checks_path = directory / "checks.txt"
         if checks_path.is_file():
             for line in read_text(checks_path).splitlines():
-                if line.startswith("OS observation ") and line not in row["detail"]:
+                if line.startswith(("OS observation ", "Known issue YARD#83:")) and line not in row["detail"]:
                     row["detail"] += " " + line
         evidence = sorted(path.relative_to(report.ROOT).as_posix() for path in directory.rglob("*.json")
                           if path.name.endswith(("-atspi.json", "-uia.json")) or path.name == "a11y-tree.json")
         row["evidence"].extend(evidence)
+        if os_name == 'linux' and name in ('set-value', 'text-editable'):
+            result = directory / f'{name}-result.json'
+            if result.is_file():
+                row['evidence'].append(result.relative_to(report.ROOT).as_posix())
 
         logs = directory / "home/logs"
         log_paths = [logs / "yard.log", logs / "yard.log.old"]
@@ -71,9 +75,6 @@ def rows(report, feature, os_name):
             for path in log_paths + process_paths + [logs / 'lifecycle.jsonl']:
                 if path.is_file() and 'yarXd' in read_text(path):
                     fail(row, ['The insertion fixture leaked into application logs.'])
-            result = directory / 'text-editable-result.json'
-            if result.is_file():
-                row['evidence'].append(result.relative_to(report.ROOT).as_posix())
 
     fail(dump, audit_failures)
     if dump["status"] == "PASS":

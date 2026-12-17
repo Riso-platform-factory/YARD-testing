@@ -16,11 +16,24 @@ function Read-ControlView($Element, $Parent, $Rows, [string]$Phase) {
     $selected = Get-Pattern $Element ([System.Windows.Automation.SelectionItemPattern]::Pattern)
     $row = [ordered]@{
         id = $id
+        native_id = ($Element.GetRuntimeId() -join ',')
         parent = $Parent
         role = $role
         name = $current.Name
         selected = if ($selected) { $selected.Current.IsSelected } else { $null }
         focused = $current.HasKeyboardFocus
+    }
+    if ($Phase -like 'palette-*' -and $role -in @('List', 'ListItem')) {
+        $bounds = $current.BoundingRectangle
+        $row['bounds'] = if ($bounds.IsEmpty) { @(0, 0, 0, 0) } else {
+            @($bounds.X, $bounds.Y, $bounds.Width, $bounds.Height)
+        }
+        if ($role -eq 'ListItem') {
+            $values = [NativeUiaProperties]::Read($script:yardHandle, $current.Name,
+                [NativeUiaProperties]::PositionInSet, [NativeUiaProperties]::SizeOfSet)
+            $row['position'] = $values[0]
+            $row['size'] = $values[1]
+        }
     }
     if ($Phase -eq 'tree' -and $role -eq 'TabItem' -and $current.Name -cin @('Overview', 'Details')) {
         $values = [NativeUiaProperties]::Read($script:yardHandle, $current.Name,
@@ -77,12 +90,65 @@ function Send-AccessibilityKey([string]$Key) {
     [System.Windows.Forms.SendKeys]::SendWait($Key)
 }
 
+function Save-PaletteScrollTree([string]$Phase) {
+    $ErrorActionPreference = 'Stop'
+    $window = [System.Windows.Automation.AutomationElement]::FromHandle($script:yardHandle)
+    $rows = [System.Collections.Generic.List[object]]::new()
+    Read-ControlView $window $null $rows "palette-$Phase"
+    $file = Join-Path $caseDir "palette-$Phase-uia.json"
+    ConvertTo-Json -InputObject @($rows.ToArray()) -Depth 5 | Set-Content -LiteralPath $file -Encoding UTF8
+    return $file
+}
+
+function Test-PaletteScroll {
+    $ErrorActionPreference = 'Continue' # Polling checks may reject a transitional native tree.
+    Send-AccessibilityKey '^+p'
+    Send-AccessibilityKey '^a{BACKSPACE}'
+    # Save every attempt, including a failing final native tree, as report evidence.
+    $baseline = $null
+    $plan = $null
+    $clock = [Diagnostics.Stopwatch]::StartNew()
+    do {
+        try {
+            $baseline = Save-PaletteScrollTree initial
+            $output = & python $accessibilityChecks palette-plan windows $baseline 2>&1
+            if ($LASTEXITCODE -eq 0) { $plan = ($output -join "`n") | ConvertFrom-Json; break }
+        } catch [System.Windows.Automation.ElementNotAvailableException] {
+            $output = @('UIA replaced a provider while capturing the palette.')
+        }
+        Start-Sleep -Milliseconds 150
+    } while ($clock.Elapsed.TotalSeconds -lt 5)
+    if (-not $plan) { throw ($output -join ' ') }
+    Driver-Log "OS observation [palette-initial] $($plan.down) initially drawn; Down x$($plan.down) selects an offscreen result."
+    for ($index = 0; $index -lt $plan.down; $index++) { Send-AccessibilityKey '{DOWN}' }
+    foreach ($phase in @('scrolled', 'filtered', 'cleared')) {
+        if ($phase -eq 'filtered') { Send-AccessibilityKey $plan.filter }
+        if ($phase -eq 'cleared') { Send-AccessibilityKey '^a{BACKSPACE}' }
+        $clock.Restart()
+        do {
+            $passed = $false
+            try {
+                $file = Save-PaletteScrollTree $phase
+                $output = & python $accessibilityChecks palette-scroll windows $phase $file $baseline 2>&1
+                $passed = $LASTEXITCODE -eq 0
+            } catch [System.Windows.Automation.ElementNotAvailableException] {
+                $output = @('UIA replaced a provider while capturing the palette.')
+            }
+            if ($passed) { break }
+            Start-Sleep -Milliseconds 150
+        } while ($clock.Elapsed.TotalSeconds -lt 5)
+        foreach ($line in $output) { Driver-Log "$line" }
+        if (-not $passed) { throw ($output -join ' ') }
+    }
+}
+
 function Test-DialogsAndAlerts {
     $failures = [System.Collections.Generic.List[string]]::new()
     foreach ($stage in @(
         { Invoke-AccessibilityButton 'Open About'; Observe-AccessibilityTree about About },
         { Send-AccessibilityKey '{ESC}'; Observe-AccessibilityTree about-closed About -Absent },
         { Invoke-AccessibilityButton 'Show error toast'; Observe-AccessibilityTree error-toast 'Error from the tour' },
+        { Invoke-AccessibilityButton 'Dismiss'; Observe-AccessibilityTree error-toast-closed 'Error from the tour' -Absent },
         { Invoke-AccessibilityButton 'Show info toast'
           Observe-AccessibilityTree info-toast 'Information from the tour' }
     )) {
@@ -122,7 +188,7 @@ function Test-AccessibilityValue {
 function Run-FeatureCase([string]$Name) {
     [void](Run-Case $Name {
         Start-Yard $feature.tour '1'
-        if ($Name -in @('tree', 'dialog-and-alerts', 'palette') -and -not ('NativeUiaProperties' -as [type])) {
+        if ($Name -in @('tree', 'dialog-and-alerts', 'palette', 'palette-scroll') -and -not ('NativeUiaProperties' -as [type])) {
             Add-Type -Path $nativeUiaSource
         }
         switch ($Name) {
@@ -133,6 +199,7 @@ function Run-FeatureCase([string]$Name) {
                 Send-AccessibilityKey '^+p'
                 Observe-AccessibilityTree palette Command
             }
+            'palette-scroll' { Test-PaletteScroll }
             'dump-and-errors' {
                 Invoke-AccessibilityButton 'Dump tree'
                 Driver-Log "OS observation [before-dump] UIA Button 'Dump tree'."

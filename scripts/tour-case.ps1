@@ -14,11 +14,15 @@ function Run-FeatureCase([string]$Name) {
         $after = 0
         foreach ($line in @(Get-TourSpec $Name steps)) {
             $kind, $value = $line -split "`t", 2
-            if ($kind -in @('click','select','focus','key','type','pointer','content_click')) {
+            if ($kind -in @('click','select','combobox','focus','key','type','pointer','content_click')) {
                 $after = @(Get-Content (Join-Path $caseDir home/logs/lifecycle.jsonl)).Count
             }
             switch ($kind) {
                 click { Click-Yard $value }
+                combobox {
+                    $element = Wait-TourElement "visible combobox $value" @{ Name = $value; ControlType = [System.Windows.Automation.ControlType]::ComboBox; IsOffscreen = $false }
+                    Click-Element $element
+                }
                 select {
                     $element = Wait-TourElement "visible named control $value" @{ Name = $value; IsOffscreen = $false }
                     Click-Element $element

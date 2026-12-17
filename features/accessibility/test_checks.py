@@ -1,14 +1,135 @@
 """Exercise the AT-SPI protocol driver without starting an application."""
 import importlib.util
+import json
 import os
 from pathlib import Path
 import tempfile
 from types import SimpleNamespace
 import unittest
 from unittest.mock import patch
+from checks import (ObservationError, palette_state, palette_plan, check_palette_scroll)
+
+
+class PaletteNativeOrder(unittest.TestCase):
+    def rows(self, system='linux', start=0, selection=0, labels=None):
+        labels = labels or ['Open alpha', 'Close beta', 'Refresh gamma', 'Zoom delta', 'Find echo']
+        roles = ('dialog', 'entry', 'list box', 'list item') if system == 'linux' else (
+            'Window', 'Edit', 'List', 'ListItem')
+        rows = [dict(id=0, parent=None, name='Command palette', role=roles[0]),
+                dict(id=1, parent=0, name='Command', role=roles[1]),
+                dict(id=2, parent=0, name='', role=roles[2], bounds=[0, 100, 300, 40])]
+        for index, label in enumerate(labels):
+            rows.append(dict(id=index + 3, native_id=f'option-{index}', parent=2,
+                name=label, role=roles[3], position=index + 1, size=len(labels),
+                selected=index == selection, focused=index == selection,
+                bounds=[0, 100 + (index - start) * 20, 300, 20]
+                if start <= index < start + 2 else [0, 0, 0, 0]))
+        return rows
+
+    def test_native_order_and_scroll_filter_clear_on_both_platforms(self):
+        for system in ('linux', 'windows'):
+            with self.subTest(system=system):
+                initial = self.rows(system)
+                self.assertEqual(palette_plan(system, initial),
+                                 dict(down=2, target='Refresh gamma', filter='Refresh'))
+                check_palette_scroll(system, 'scrolled', self.rows(system, start=1, selection=2), initial)
+                check_palette_scroll(system, 'filtered', self.rows(system, labels=['Refresh gamma']), initial)
+                check_palette_scroll(system, 'cleared', initial, initial)
+
+    def test_f1_drawn_rows_before_offscreen_rows_fails_without_sorting(self):
+        for system in ('linux', 'windows'):
+            rows = self.rows(system, start=1, selection=2)
+            reordered = rows[:3] + rows[4:6] + rows[3:4] + rows[6:]
+            with self.subTest(system=system), self.assertRaisesRegex(ObservationError, 'child order'):
+                palette_state(system, reordered)
+
+    def test_duplicates_input_owned_options_and_wrong_selection_fail(self):
+        for failure in ('duplicate', 'input', 'nested-input', 'two-selected', 'no-focus', 'no-position', 'size'):
+            rows = self.rows()
+            if failure == 'duplicate':
+                rows[4]['native_id'] = rows[3]['native_id']
+            elif failure in ('input', 'nested-input'):
+                rows[3]['parent'] = 1
+                if failure == 'nested-input':
+                    rows.append(dict(id=8, parent=1, name='', role='panel'))
+                    rows[3]['parent'] = 8
+            elif failure == 'two-selected':
+                rows[4]['selected'] = True
+            elif failure == 'no-focus':
+                rows[3]['focused'] = False
+            elif failure == 'no-position':
+                del rows[3]['position']
+            else:
+                rows[3]['size'] = 99
+            with self.subTest(failure=failure), self.assertRaises(ObservationError):
+                palette_state('linux', rows)
+
+    def test_identical_labels_with_distinct_native_identities_are_not_duplicates(self):
+        rows = self.rows(labels=['Same label', 'Same label', 'Other command'])
+        self.assertEqual(len(palette_state('linux', rows)[0]), 3)
+
+    def test_missing_scroll_fixture_is_explicit_and_never_passes(self):
+        for rows in (self.rows(labels=['Open alpha']), self.rows()):
+            if len(rows) > 4:
+                for row in rows[3:]:
+                    row['bounds'] = [0, 0, 0, 0]
+            with self.assertRaisesRegex(ObservationError, 'Cannot prove scrolling'):
+                palette_plan('linux', rows)
+
+    def test_bounds_must_intersect_viewport_and_match_visual_order(self):
+        rows = self.rows()
+        rows[4]['bounds'][1] = 80  # Entirely above the viewport, including its bottom edge.
+        self.assertEqual(palette_plan('linux', rows)['down'], 1)
+        rows = self.rows()
+        rows[3]['bounds'][1], rows[4]['bounds'][1] = 120, 100
+        with self.assertRaisesRegex(ObservationError, 'top-to-bottom'):
+            palette_state('linux', rows)
+
+    def test_navigation_filter_and_clear_must_really_change_state(self):
+        initial = self.rows()
+        for phase, rows in (
+            ('scrolled', initial),
+            ('scrolled', self.rows(start=0, selection=2)),
+            ('filtered', initial),
+            ('filtered', self.rows(labels=['Other command'])),
+            ('cleared', self.rows(labels=['Refresh gamma'])),
+            ('cleared', self.rows(selection=1)),
+        ):
+            with self.subTest(phase=phase, rows=rows), self.assertRaises(ObservationError):
+                check_palette_scroll('linux', phase, rows, initial)
 
 
 class TextProtocol(unittest.TestCase):
+    def test_palette_allows_active_descendant_focus_but_rejects_duplicate_selection(self):
+        driver = self.load()
+        rows = [dict(id=0, parent=None, name='Command palette', role='dialog', focused=False, selected=False),
+                dict(id=1, parent=0, name='Command', role='entry', focused=False, selected=False),
+                dict(id=2, parent=1, name='First', role='list item', focused=True, selected=True),
+                dict(id=3, parent=1, name='Second', role='list item', focused=False, selected=False)]
+        driver.check('linux', 'palette', rows)
+        rows[2]['parent'] = rows[3]['parent'] = 0
+        driver.check('linux', 'palette', rows)  # Active descendant can belong to a sibling listbox.
+        rows.append(dict(id=4, parent=0, name='First', role='list item', focused=False, selected=True))
+        with self.assertRaisesRegex(driver.ObservationError, 'one selection'):
+            driver.check('linux', 'palette', rows)
+
+    def test_error_toast_is_removed_before_showing_information(self):
+        driver = self.load()
+        events = []
+        with patch.object(driver, 'invoke', side_effect=lambda pid, name: events.append(name)), \
+             patch.object(driver, 'key'), \
+             patch.object(driver, 'observe', return_value=([], [])), \
+             patch.object(driver, 'check'):
+            driver.dialogs_and_alerts(123)
+        self.assertLess(events.index('Show error toast'), events.index('Dismiss'))
+        self.assertLess(events.index('Dismiss'), events.index('Show info toast'))
+
+    def test_dismiss_observation_rejects_a_remaining_error_toast(self):
+        driver = self.load()
+        with self.assertRaises(driver.ObservationError):
+            driver.check('linux', 'error-toast-closed', [dict(name='Error from the tour')])
+        driver.check('linux', 'error-toast-closed', [])
+
     def load(self):
         repository = SimpleNamespace(GLib=SimpleNamespace(Error=RuntimeError))
         with patch.dict('sys.modules', {'pyatspi': SimpleNamespace(),
@@ -18,40 +139,70 @@ class TextProtocol(unittest.TestCase):
             spec.loader.exec_module(driver)
         return driver
 
-    def run_protocol(self, clipboard='yarXd'):
+    def run_protocol(self, clipboard=None, editable=True, phase='text-editable', failure=None):
         driver = self.load()
         calls = []
-        text = SimpleNamespace(value='yard', caretOffset=4, nSelections=1)
-        text.getText = lambda *_: text.value
-        text.getSelection = lambda *_: (1, 3)
+        text = SimpleNamespace(value='', caretOffset=0, nSelections=0)
+        text.getText = lambda *_: 'wrong' if failure == 'text' else text.value
+        text.getSelection = lambda *_: (0, 2) if failure == 'selection-read' else (1, 3)
         def selection(*args):
             calls.append(('selection', args))
-            text.caretOffset = 3
-            return True
+            text.caretOffset = 2 if failure == 'selection-caret' else 3
+            return failure != 'selection-write'
         def insert(*args):
             calls.append(('insert', args))
             text.value = 'yarXd'
-            return True
+            return failure != 'insert'
+        def set_contents(value):
+            calls.append(('set-value', value))
+            text.value = value
+            return failure != 'set-value'
+        def key(shortcut):
+            calls.append(('key', shortcut))
+            if shortcut == 'shift+Left':
+                text.nSelections = 1
+            if shortcut == 'End':
+                text.caretOffset = len(text.value)
+        def run(command, **kwargs):
+            if command[:2] == ['xdotool', 'type']:
+                text.value = command[-1]
+                text.caretOffset = 0 if failure == 'caret' else len(text.value)
+            return SimpleNamespace(stdout=text.value if clipboard is None else clipboard)
         text.setSelection = selection
         text.insertText = insert
-        element = SimpleNamespace(get_interfaces=lambda: ['Accessible', 'Text', 'EditableText'],
+        text.setTextContents = set_contents
+        interfaces = ['Accessible'] + ([] if failure == 'missing-text' else ['Text'])
+        if editable:
+            interfaces.append('EditableText')
+        def query_editable():
+            self.assertTrue(editable, 'The absent EditableText interface must not be queried')
+            return text
+        element = SimpleNamespace(get_interfaces=lambda: interfaces,
             queryComponent=lambda: SimpleNamespace(grabFocus=lambda: True),
-            queryText=lambda: text, queryEditableText=lambda: text, clearCache=lambda: None)
+            queryText=lambda: text, queryEditableText=query_editable, clearCache=lambda: None)
         rows = [dict(id=0, name='Name', role='entry')]
         previous = Path.cwd()
         with tempfile.TemporaryDirectory() as temporary:
             try:
                 os.chdir(temporary)
                 with patch.object(driver, 'observe', return_value=(rows, [element])), \
-                     patch.object(driver, 'key', side_effect=lambda key: calls.append(('key', key))), \
-                     patch.object(driver.subprocess, 'run', return_value=SimpleNamespace(stdout=clipboard)):
-                    driver.text_editable(123)
+                     patch.object(driver, 'key', side_effect=key), \
+                     patch.object(driver.subprocess, 'run', side_effect=run), \
+                     patch.object(driver.time, 'sleep'), \
+                     patch.object(driver.time, 'monotonic', side_effect=iter(range(100))):
+                    if phase == 'set-value':
+                        driver.set_value(123)
+                    else:
+                        driver.text_editable(123)
+                result = json.loads(Path(f'{phase}-result.json').read_text())
             finally:
                 os.chdir(previous)
-        return calls
+        return calls, result
 
     def test_selection_and_insert_use_required_offsets_and_keyboard_seed(self):
-        calls = self.run_protocol()
+        calls, result = self.run_protocol()
+        self.assertTrue(result['insertion_verified'])
+        self.assertEqual(result['known_defects'], [])
         self.assertIn(('selection', (0, 1, 3)), calls)
         self.assertIn(('insert', (3, 'X', 1)), calls)
         self.assertLess(calls.index(('key', 'shift+Left')), calls.index(('selection', (0, 1, 3))))
@@ -60,6 +211,58 @@ class TextProtocol(unittest.TestCase):
     def test_independent_application_value_mismatch_fails(self):
         with self.assertRaisesRegex(Exception, 'Application value differs'):
             self.run_protocol(clipboard='yard')
+
+    def test_missing_editable_text_keeps_text_checks_and_records_issue_83(self):
+        for phase in ('set-value', 'text-editable'):
+            with self.subTest(phase=phase):
+                calls, result = self.run_protocol(editable=False, phase=phase)
+                self.assertIn(('selection', (0, 1, 3)), calls)
+                self.assertEqual(result['known_defects'], ['YARD#83'])
+                self.assertEqual(result['unavailable_operations'], ['SetTextContents', 'InsertText'])
+                self.assertFalse(result['set_value_verified'])
+                self.assertFalse(result['insertion_verified'])
+                self.assertNotIn('inserted_text', result)
+                self.assertEqual(result['selection'], [1, 3])
+                self.assertEqual(result['selection_caret'], 3)
+                self.assertEqual(result['final_text'], result['application_value'])
+                self.assertFalse(any(call[0] in ('insert', 'set-value') for call in calls))
+
+    def test_report_keeps_known_defect_visible_without_clearing_other_failures(self):
+        spec = importlib.util.spec_from_file_location('a11y_report', Path(__file__).with_name('report.py'))
+        report_module = importlib.util.module_from_spec(spec)
+        spec.loader.exec_module(report_module)
+        names = ['dump-and-errors', 'set-value', 'text-editable']
+        with tempfile.TemporaryDirectory() as temporary:
+            root = Path(temporary)
+            for name in names:
+                (root / name / 'home/logs').mkdir(parents=True)
+                (root / name / 'home/logs/yard.log').write_text('')
+                if name != 'dump-and-errors':
+                    (root / name / 'checks.txt').write_text('Known issue YARD#83: EditableText absent; InsertText unavailable.\n')
+                    (root / name / f'{name}-result.json').write_text('{}')
+            report = SimpleNamespace(ROOT=root, read_case=lambda name, _: dict(
+                case=name, status='FAIL' if name == 'text-editable' else 'PASS', detail='', evidence=[]))
+            rows = {row['case']: row for row in report_module.rows(report, dict(cases={'linux': names}), 'linux')}
+            self.assertEqual(rows['text-editable']['status'], 'FAIL')
+            self.assertEqual(rows['set-value']['status'], 'PASS')
+            for name in ('set-value', 'text-editable'):
+                self.assertIn('YARD#83', rows[name]['detail'])
+                self.assertIn('InsertText unavailable', rows[name]['detail'])
+                self.assertIn(f'{name}/{name}-result.json', rows[name]['evidence'])
+
+    def test_known_defect_never_excuses_missing_or_broken_text(self):
+        for phase in ('set-value', 'text-editable'):
+            for failure in ('missing-text', 'text', 'caret', 'selection-write', 'selection-read', 'selection-caret'):
+                with self.subTest(phase=phase, failure=failure), self.assertRaises(ObservationError):
+                    self.run_protocol(editable=False, phase=phase, failure=failure)
+
+    def test_available_editable_text_operations_remain_required(self):
+        calls, result = self.run_protocol(phase='set-value')
+        self.assertTrue(result['set_value_verified'])
+        self.assertIn(('set-value', self.load().SAMPLE), calls)
+        for phase, failure in (('set-value', 'set-value'), ('text-editable', 'insert')):
+            with self.subTest(phase=phase), self.assertRaises(ObservationError):
+                self.run_protocol(phase=phase, failure=failure)
 
 
 if __name__ == '__main__':

@@ -1,5 +1,5 @@
 {
-  "commit": "97a8ae7fcf583f1bf495ca2fad5f5b52c74633e5",
+  "commit": "17a31c1dd2f6bd63839c20a5e73fb454c178ac10",
   "tour": "A11Y_TOUR",
   "lifecycle": "a11y_tour",
   "build_log": "accessibility",
@@ -15,6 +15,7 @@
       "dialog-and-alerts",
       "set-value",
       "palette",
+      "palette-scroll",
       "dump-and-errors",
       "text-editable"
     ],
@@ -23,6 +24,7 @@
       "dialog-and-alerts",
       "set-value",
       "palette",
+      "palette-scroll",
       "dump-and-errors"
     ]
   },
