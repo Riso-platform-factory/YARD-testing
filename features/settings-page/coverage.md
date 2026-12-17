@@ -1,6 +1,6 @@
 # settings-page runner coverage
 
-YARD `184115ed5b91ce69c7105ae5c52074fa39ff7b5b`.
+YARD `579536069424b23bd8f7feea2d7289ea102ca09d`.
 
 The three cases run on both Linux and Windows using the real accessibility tour. Each checks a11y-tour-init, the previous Accessibility card, settings-editor-open and page-open, a native Settings pane, and a focused Search settings input. Every case captures screenshots, scans operation privacy, and uses the frame's diagnostic ERROR checks. Completed-process reporting additionally scans lifecycle, rotated diagnostic logs, stdout and stderr for the synthetic no-match query.
 

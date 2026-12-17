@@ -1,6 +1,6 @@
 # managed-config runner coverage
 
-YARD `184115ed5b91ce69c7105ae5c52074fa39ff7b5b`.
+YARD `579536069424b23bd8f7feea2d7289ea102ca09d`.
 
 Linux and Windows now require the Settings page pane and focused search before selecting Theme, Network or Updates. The locked-row name/value/lock reason, absence of edit/reset affordances, editable siblings, refused policy writes, load diagnostics and privacy checks remain. Escape returns to the tour card before the refused-write action. Existing Linux adapter value findings remain failures, pending fresh runner evidence.
 
@@ -10,7 +10,7 @@ A person still checks screen-reader speech, administrator-installed policy locat
 
 # managed-config runner coverage
 
-YARD commit: `184115ed5b91ce69c7105ae5c52074fa39ff7b5b` (lead must replace with a full SHA before selection).
+YARD commit: `579536069424b23bd8f7feea2d7289ea102ca09d` (lead must replace with a full SHA before selection).
 Tour: `MANAGED_CONFIG_TOUR`; each case starts with a fresh frame-provided
 `YARD_HOME` and `YARD_POLICY_FILE` pointing to the matching upstream tour policy.
 The file source exists only in dev builds. No settings file, policy result,
@@ -80,7 +80,7 @@ the native description with the managed snapshot node; name and control type
 must agree, and a changing/missing node fails observation rather than inventing
 an empty successful result.
 
-YARD#39 at `184115ed5b91ce69c7105ae5c52074fa39ff7b5b` exposes the card title
+YARD#39 at `579536069424b23bd8f7feea2d7289ea102ca09d` exposes the card title
 as a heading and the status as a named status node. The shared checks require
 the title by exact name and AT-SPI heading / UIA Text role (AccessKit maps
 Heading to Text), and announcements by **name** on AT-SPI `status bar` /
