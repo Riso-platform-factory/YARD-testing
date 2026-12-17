@@ -120,7 +120,7 @@ def wait_focus(pid, *, name=None, role=None, identity=None, not_identity=None, t
     )
 
 
-def find_control(pid, name, role=None, timeout=5.0):
+def find_control(pid, name, role=None, timeout=5.0, expected_text=None):
     deadline = time.monotonic() + timeout
     seen = set()
     while time.monotonic() < deadline:
@@ -131,7 +131,9 @@ def find_control(pid, name, role=None, timeout=5.0):
                 if n:
                     seen.add((r, n))
                 if n == name and (role is None or r == role):
-                    return describe(node, path)
+                    info = describe(node, path)
+                    if expected_text is None or info["text"] == expected_text:
+                        return info
             except GLib.Error:
                 continue
         time.sleep(0.1)
@@ -161,6 +163,7 @@ def main():
     parser.add_argument("--identity")
     parser.add_argument("--not-identity")
     parser.add_argument("--out")
+    parser.add_argument("--text", default=None)
     parser.add_argument("--pad", type=int, default=6)
     parser.add_argument("--timeout", type=float, default=5.0)
     args = parser.parse_args()
@@ -173,7 +176,7 @@ def main():
             identity=args.identity, not_identity=args.not_identity, timeout=args.timeout
         )))
     elif args.op == "find":
-        print(json.dumps(find_control(args.pid, args.name, args.role, args.timeout)))
+        print(json.dumps(find_control(args.pid, args.name, args.role, args.timeout, expected_text=args.text)))
     elif args.op == "click":
         info = find_control(args.pid, args.name, args.role, args.timeout)
         b = info["bounds"]

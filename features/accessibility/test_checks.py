@@ -225,6 +225,20 @@ class TextProtocol(unittest.TestCase):
                 os.chdir(previous)
         return calls, result
 
+    def test_clipboard_read_waits_for_selection_owner_without_repeating_copy(self):
+        driver = self.load()
+        failure = driver.subprocess.CalledProcessError(1, 'xclip', stderr='target unavailable')
+        with patch.object(driver.subprocess, 'run', side_effect=[
+                failure, SimpleNamespace(stdout='yard')]) as run, \
+             patch.object(driver.time, 'sleep'):
+            self.assertEqual(driver.copied_value('yard'), 'yard')
+            self.assertEqual(run.call_count, 2)
+        with patch.object(driver.subprocess, 'run', return_value=SimpleNamespace(stdout='wrong')), \
+             patch.object(driver.time, 'sleep'), \
+             patch.object(driver.time, 'monotonic', side_effect=[0, 0, 6]):
+            with self.assertRaises(ObservationError):
+                driver.copied_value('yard')
+
     def test_selection_and_insert_use_required_offsets_and_keyboard_seed(self):
         calls, result = self.run_protocol()
         self.assertTrue(result['insertion_verified'])

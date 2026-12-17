@@ -252,7 +252,7 @@ kbnav_case() {
                 return 1
             }
             timeout 5s xdotool type --clearmodifiers 'Close Page'
-            info=$(kbnav_atspi find --name Command)
+            info=$(kbnav_atspi find --name Command --text 'Close Page')
             [[ $(kbnav_json "$info" text) == 'Close Page' ]] || {
                 printf 'Palette keys no longer type into Command: %s\n' "$info" >&2
                 return 1

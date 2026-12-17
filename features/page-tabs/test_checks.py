@@ -99,12 +99,35 @@ class TraceEvidence(unittest.TestCase):
             if change in ('key', 'open', 'close'):
                 rows = [r for r in rows if r.get('fields', {}).get('via') != change]
             if change == 'refusal': rows[-1]['level'] = 'WARN'
-            if change == 'error': rows.append(dict(kind='line', level='ERROR', message='bad'))
+            if change == 'error': rows.append(dict(kind='line', group=3, level='ERROR', message='bad'))
             if change == 'group': rows[-1]['group'] = 0
             if change == 'title': rows[0]['fields']['title'] = 'private'
             if change == 'root-title': rows[-1]['fields']['label'] = 'yard'
             self.write(rows)
             with self.subTest(change=change), self.assertRaises(AssertionError): trace_check(self.root)
+
+    def test_product_metadata_and_unrelated_errors_use_shared_diagnostic_policy(self):
+        rows = self.rows + [
+            dict(kind='line', level='INFO', target='yard_log::diagnostic_log',
+                 message='yard 0.1.0 (vn.risotech.yard) starting', fields={}),
+            dict(kind='line', level='DEBUG', target='yard_app::startup',
+                 message='app identity set', fields=dict(name='yard', identifier='vn.risotech.yard')),
+            dict(kind='line', level='DEBUG', target='yard_shell::shell',
+                 message='action handled', fields=dict(extension='yard')),
+            dict(kind='line', level='ERROR', target='gpui_linux::linux::x11::client',
+                 message='Found no xinput mouse pointers.', fields={})]
+        self.write(rows)
+        (self.root / 'stderr.log').write_text('task_name=org.freedesktop.portal.Settings proxy caching')
+        trace_check(self.root)
+        rows[-1]['group'] = 3
+        self.write(rows)
+        with self.assertRaises(AssertionError):
+            trace_check(self.root)
+        rows[-1].pop('group')
+        rows[-2]['group'] = 3
+        self.write(rows)
+        with self.assertRaises(AssertionError):
+            trace_check(self.root)
 
     def test_all_finished_streams_are_scanned(self):
         self.write(self.rows)
@@ -112,8 +135,6 @@ class TraceEvidence(unittest.TestCase):
             p = self.root / filename
             p.write_text('Settings')
             with self.subTest(filename=filename), self.assertRaises(AssertionError): trace_check(self.root)
-            p.write_text('ERROR unexpected failure')
-            with self.subTest(filename=filename, kind='error'), self.assertRaises(AssertionError): trace_check(self.root)
             p.unlink()
 
 

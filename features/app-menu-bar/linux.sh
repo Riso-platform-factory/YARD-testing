@@ -755,18 +755,12 @@ if setsize_errors:
 
             # Close the newly opened second window and verify only one remains.
             local wids_json new_wid
-            sleep 0.3
-            wids_json=$(amb_atspi window-ids)
+            amb_second_window_ready() {
+                wids_json=$(amb_atspi window-ids)
+                new_wid=$("$python" -c 'import json,sys; wins=json.loads(sys.argv[1]); others=[str(w["id"]) for w in wins if str(w["id"]) != str(sys.argv[2])]; print(others[0] if others else ""); sys.exit(0 if others else 1)' "$wids_json" "$yard_window")
+            }
+            wait_until 8 amb_second_window_ready
             printf 'Windows after New Window: %s\n' "$wids_json"
-            new_wid=$("$python" -c '
-import json, sys
-wins = json.loads(sys.argv[1])
-orig = str(sys.argv[2])
-others = [w["id"] for w in wins if str(w["id"]) != orig]
-if not others:
-    raise SystemExit(f"Expected a second window besides {orig}, found {wins}")
-print(others[0])
-' "$wids_json" "$yard_window")
             timeout 5s xdotool windowactivate --sync "$new_wid"
             amb_key alt+F4
             sleep 0.4

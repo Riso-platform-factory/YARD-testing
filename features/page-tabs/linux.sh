@@ -33,7 +33,6 @@ page_tabs_case() {
     fi
     if [[ $case_name == page-tabs-a11y ]]; then
         "$python" "$feature_root/i18n/checks.py" seed "$home" vi
-        trace locale-apply --field resolved=vi --message applied
         page_tabs_locale=vi
         page_tabs_observe root
         timeout 5s xdotool key --clearmodifiers ctrl+comma
@@ -41,7 +40,6 @@ page_tabs_case() {
         timeout 5s xdotool key --clearmodifiers ctrl+w
         page_tabs_observe returned
         "$python" "$feature_root/i18n/checks.py" seed "$home" en
-        trace locale-apply --field resolved=en --message applied
         page_tabs_locale=en
         page_tabs_observe returned
     fi

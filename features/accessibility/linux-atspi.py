@@ -155,6 +155,25 @@ def set_value(pid):
     text_editable(pid, phase='set-value')
 
 
+def copied_value(expected, seconds=5):
+    """Wait for the asynchronous copy request; retry reads, never change the selection."""
+    deadline = time.monotonic() + seconds
+    observed = 'clipboard not available'
+    while time.monotonic() < deadline:
+        try:
+            output = subprocess.run(['xclip', '-selection', 'clipboard', '-o'],
+                                    check=True, capture_output=True, text=True, timeout=1).stdout
+            if output == expected:
+                return output
+            observed = 'clipboard value differs'
+        except subprocess.CalledProcessError as error:
+            observed = str(error.stderr or error)
+        except subprocess.TimeoutExpired:
+            observed = 'clipboard read timed out'
+        time.sleep(.1)
+    raise ObservationError('Application value differs or clipboard unavailable after copy: ' + observed)
+
+
 def text_editable(pid, phase='text-editable'):
     rows, elements = observe(pid, phase, lambda rows: named(rows, 'Name', 'edit'))
     field = named(rows, 'Name', 'edit')
@@ -217,8 +236,7 @@ def text_editable(pid, phase='text-editable'):
     # The keyboard copy path reads the application model, independently of AT-SPI.
     key('ctrl+a')
     key('ctrl+c')
-    copied = subprocess.run(['xclip', '-selection', 'clipboard', '-o'], check=True,
-                            capture_output=True, text=True, timeout=5).stdout
+    copied = copied_value(expected)
     if copied != expected:
         raise ObservationError('Application value differs from AT-SPI text')
     result['application_value'] = copied

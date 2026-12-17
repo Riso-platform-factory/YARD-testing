@@ -59,14 +59,12 @@ function Run-FeatureCase([string]$Name) {
             }
             if ($Name -eq 'page-tabs-a11y') {
                 Set-PageTabsLocale vi
-                Trace locale-apply --field resolved=vi --message applied
                 Assert-PageTabs root vi
                 [Windows.Forms.SendKeys]::SendWait('^,')
                 Assert-PageTabs settings vi
                 [Windows.Forms.SendKeys]::SendWait('^w')
                 Assert-PageTabs returned vi
                 Set-PageTabsLocale en
-                Trace locale-apply --field resolved=en --message applied
                 Assert-PageTabs returned
             }
             if ($Name -eq 'page-tabs-trace') {

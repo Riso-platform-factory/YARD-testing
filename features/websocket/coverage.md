@@ -1,6 +1,6 @@
 # websocket runner coverage
 
-YARD `26e3fd0b611dc1e286bee718358dac674587b31d`; `WEBSOCKET_TOUR`; target `websocket_tour`.
+YARD `c228c4fe5236872093029b5725b2b757853c1fbb`; `WEBSOCKET_TOUR`; target `websocket_tour`.
 
 Each named smoke case checks the rendered title by OCR and its init lifecycle group; captures a screenshot; checks operation fields for private data; the frame checks diagnostic ERRORs. No application evidence is staged.
 

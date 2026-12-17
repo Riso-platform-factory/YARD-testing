@@ -1,6 +1,6 @@
 # windows-msix (#38, parts A–D) runner coverage
 
-YARD `26e3fd0b611dc1e286bee718358dac674587b31d`; `cargo xtask bundle windows --format msix` (`no_app_cases`, no desktop tour).
+YARD `c228c4fe5236872093029b5725b2b757853c1fbb`; `cargo xtask bundle windows --format msix` (`no_app_cases`, no desktop tour).
 No Linux or Windows hand-test issues are opened yet (`issues: {"linux": 0, "windows": 0}`).
 
 Part A adds `[release.windows.msix]` to `product.toml` and manifest-only preview output (`AppxManifest.xml` and the 50, 150, and 44 px PNG logos) on any host without compiling the application. Part B adds real x64 MSIX packing (`MakeAppx.exe` with validation) and Authenticode signing/verification (`signtool.exe`) on Windows. Part C adds the packaged run-time behavior (`PRODUCT_PACKAGING=msix` empties `PRODUCT_UPDATE_URL`, package identity detection turns off the updater, skips YARD's explicit AppUserModelID, reports autostart as not supported, and logs `packaged` and `updates` in `app-init`). Part D proves real installation, packaged launch, cold/warm URL and file opens, redirected storage, and clean uninstall on the Windows runner.
