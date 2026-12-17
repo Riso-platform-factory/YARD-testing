@@ -1,0 +1,19 @@
+# settings-groups (S44)
+
+Pinned YARD: `02b0d9430cff9acab245314a063e5435951af9a9` (S44 `1b07f4b` plus the coordinator-requested menu_bar headless test fix; no production change).
+
+Both Linux and Windows run five cases using real keys and pointer clicks inside the YARD window. AT-SPI/UIA only observe the tree. Each case uses an isolated home, restores the English fixture and default theme, and closes the Settings tab and every YARD window. No external system settings change.
+
+| Case | Evidence |
+| --- | --- |
+| settings-groups-pages | Sidebar search ancestry, Preferences then System, five pages in order, exact names, group membership and selected state; General and Appearance breadcrumbs, headline, descriptions, Theme and Font and spacing groups; screenshots. |
+| settings-groups-search | The query `system` matches Appearance and Accessibility; page/subgroup headings, Network label dimming measured against its unfiltered screenshot, nonsense query and no-match message, clear restores selected Appearance; screenshots. |
+| settings-groups-advanced | Initially collapsed native expanded state; keyboard Tab/Enter expands, pointer click collapses; screenshots and native expanded state in both adapters. |
+| settings-groups-keyboard-a11y | Down and Up traverse all five pages, selection follows focus, group headings skipped, Enter selection, Tab enters a page control; exact English and Vietnamese names, breadcrumb and descriptions. |
+| settings-groups-trace | Appearance and Network `settings-page-select` groups with only `page`; all finished JSONL, diagnostic rotations, stdout and stderr scanned for query/value sentinels, and all line fields checked for value/search text keys. |
+
+The lifecycle GroupStart schema has no level member at this pin. The pinned editor source uses `tracing::info_span!("settings-page-select", page = key)`; runtime evidence proves group identity and fields but cannot independently distinguish INFO from another span level. An explicit level is checked if a future recorder supplies it. Neither synthetic unit evidence nor source inspection claims a native Linux/Windows run.
+
+The Advanced case strictly requires the native expanded state; an absent state fails. Source inspection of the pinned AccessKit AT-SPI adapter (`accesskit_atspi_common` 0.19.1) found no Expandable/Expanded mapping, so this assertion may expose an adapter gap on Linux. Native execution must establish the result; the other cases do not depend on that assertion.
+
+Screenshots retain the visual evidence for cards, row alignment and borders. The runner checks named subgroup containers; it does not claim a native property for a painted frame, icon shape or divider. Network dimming is measured on a dark palette with text-only crops and no selected-row fill. Other visual sizes, compact mode, app-specific pages, repair, and automatic Advanced expansion are outside these five cases.

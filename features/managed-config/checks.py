@@ -52,8 +52,8 @@ def tree_check(root, case, view, policies):
         else:
             assert 'Automatic updates off by policy; updater did not start.' in readable, 'Missing updates card result'
         return
-    title, value = {'Theme': ('Mode', 'Dark'), 'Network': ('Proxy', policies.get('ProxyUrl')),
-                    'Updates': ('Automatic updates', 'Off')}[view]
+    title, value = {'Appearance': ('Mode', 'Dark'), 'Network': ('Proxy', policies.get('ProxyUrl')),
+                    'General': ('Automatic updates', 'Off')}[view]
     rows = [n for n in nodes if n['name'] == title and MANAGED in n['description']]
     assert len(rows) == 1, 'Missing or ambiguous managed row: ' + title
     row = rows[0]
@@ -68,7 +68,7 @@ def tree_check(root, case, view, policies):
                    for n in walk(row)), 'Managed row exposes an edit/reset action'
     assert not any(n['name'].lower() in (title.lower(), 'reset ' + title.lower()) and
                    (n['editable'] or n['action']) for n in nodes if n is not row), 'Detached managed edit/reset control'
-    if view == 'Theme':
+    if view == 'Appearance':
         assert any(n['name'] == 'Ui font size' and n['editable'] and n['enabled']
                    for n in nodes), 'Unmanaged sibling is not editable'
 

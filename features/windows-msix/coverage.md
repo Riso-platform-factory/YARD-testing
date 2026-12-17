@@ -33,3 +33,6 @@ The following require publisher accounts, production signing infrastructure, or 
 - **Production code-signing certificates** (trusted CA / EV / HSM / Azure Trusted Signing and RFC 3161 timestamping).
 - **Enterprise provisioning and deployment** (`Add-AppxProvisionedPackage`, Intune/MDM deployment, `.appinstaller` feeds, and organization-managed updates).
 - **Interactive visual inspection** of Start menu tiles/logos, Windows Explorer file-type icon rendering, and manual Store/sideload UI flows.
+# S44 pin update
+
+The registration regression test expects `02b0d9430cff9acab245314a063e5435951af9a9`, matching every feature's current pin.

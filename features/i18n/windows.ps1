@@ -131,7 +131,7 @@ function Run-I18nCase([string]$Name) {
             Send-I18nKey '^,'
             Trace settings-editor-open --message opened
             Assert-SettingsPage open 'Tìm cài đặt'
-            Click-I18nControl 'Ngôn ngữ'
+            Click-I18nControl 'Chung'
             Read-I18nCard settings-vi screen @('vie', 'Cài đặt', 'Ngôn ngữ')
             $null = Find-I18nControl 'Mã ngôn ngữ'
             Driver-Log 'UI Automation verified the Vietnamese locale field name.'

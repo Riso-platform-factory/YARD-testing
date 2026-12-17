@@ -98,11 +98,11 @@ class RunnerEvidence(unittest.TestCase):
                    editable=False, action=False, children=[])
         root = dict(name='', description='', children=[row])
         with self.assertRaisesRegex(AssertionError, 'YARD finding:.*not exposed over AT-SPI'):
-            managed.tree_check(root, 'locked', 'Theme', {})
+            managed.tree_check(root, 'locked', 'Appearance', {})
         for role in ('ControlType.Group', 'button'):
             row['role'] = role
             with self.assertRaisesRegex(AssertionError, 'Missing or ambiguous managed value Label child'):
-                managed.tree_check(root, 'locked', 'Theme', {})
+                managed.tree_check(root, 'locked', 'Appearance', {})
 
     def test_managed_report_labels_observed_value_finding_and_keeps_other_failures(self):
         path = Path(__file__).parents[1] / 'features/managed-config/report.py'
@@ -111,7 +111,7 @@ class RunnerEvidence(unittest.TestCase):
         spec.loader.exec_module(report_module)
         directory = self.home / 'managed-config-locked'
         directory.mkdir()
-        snapshot = directory / 'Theme.json'
+        snapshot = directory / 'Appearance.json'
         row = dict(name='Mode', role='panel', description=managed.MANAGED, value='', children=[])
         report = SimpleNamespace(ROOT=self.home, read_case=lambda name, os_name: dict(
             case=name, status='FAIL', detail='Unexpected diagnostic ERROR', evidence=[]))
@@ -171,17 +171,17 @@ class RunnerEvidence(unittest.TestCase):
         sibling = node('Ui font size')
         sibling['editable'] = True
         root['children'] = [row, sibling]
-        managed.tree_check(root, 'locked', 'Theme', {})
+        managed.tree_check(root, 'locked', 'Appearance', {})
         for key, value in (('action', True), ('description', '')):
             saved = row[key]
             row[key] = value
-            with self.assertRaises(AssertionError): managed.tree_check(root, 'locked', 'Theme', {})
+            with self.assertRaises(AssertionError): managed.tree_check(root, 'locked', 'Appearance', {})
             row[key] = saved
         row['children'] = [node('Reset Mode')]
-        with self.assertRaises(AssertionError): managed.tree_check(root, 'locked', 'Theme', {})
+        with self.assertRaises(AssertionError): managed.tree_check(root, 'locked', 'Appearance', {})
         row['children'] = [node('Dark', role='label')]
         sibling['enabled'] = False
-        with self.assertRaises(AssertionError): managed.tree_check(root, 'locked', 'Theme', {})
+        with self.assertRaises(AssertionError): managed.tree_check(root, 'locked', 'Appearance', {})
 
     def test_managed_logs_scope_warnings_and_scan_values_instead_of_field_names(self):
         home = self.home / "case" / "home"
@@ -232,18 +232,18 @@ class RunnerEvidence(unittest.TestCase):
                          action=False, children=[])
             row = dict(name='Automatic updates', role='panel', description=managed.MANAGED,
                        value='Off', editable=False, enabled=True, action=False, children=[label])
-            root = dict(name='Updates', children=[row])
-            managed.tree_check(root, 'updates', 'Updates', {})
+            root = dict(name='General', children=[row])
+            managed.tree_check(root, 'updates', 'General', {})
             for value in ('off', 'OFF', 'false', False, 'On', ''):
                 with self.subTest(role=role, value=value):
                     label['name'] = value
                     with self.assertRaises(AssertionError):
-                        managed.tree_check(root, 'updates', 'Updates', {})
+                        managed.tree_check(root, 'updates', 'General', {})
             label['name'] = 'Off'
             for children in ([], [label, label], [dict(label, role='button')]):
                 row['children'] = children
                 with self.assertRaises(AssertionError):
-                    managed.tree_check(root, 'updates', 'Updates', {})
+                    managed.tree_check(root, 'updates', 'General', {})
 
     def test_managed_updates_rejects_update_check_outside_tour(self):
         rows = [dict(kind='group-start', id=1, name='managed-config-load', fields={'source':'file'}),

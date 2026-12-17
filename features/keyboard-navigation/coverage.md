@@ -7,3 +7,6 @@ On Linux and Windows, kbnav-palette-and-settings retains the palette Tab/Shift+T
 A person still judges focus-ring appearance throughout Settings, complete traversal of structured list/map actions, narrow layouts, and spoken navigation in VoiceOver, Narrator and Orca.
 
 S43 adds the root page tab before the body. Controls and composites now assert that stop on initial entry and forward/backward wrapping; modal launch and dropdown entry account for it too.
+
+
+S44 audit: the shared settings-page open check now verifies General. This feature walks distinct controls rather than old section positions, so its six-Tab traversal requires no position rewrite. The new settings-groups keyboard case verifies the stronger page traversal and Tab boundary contract.

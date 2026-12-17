@@ -663,11 +663,11 @@ function Verify-LiveMenuAndRow([string]$Slug, [string]$SysColorsPath) {
     if ($scale -le 0) { $scale = 1.0 }
     Verify-ForcedColorsFileAfterClose "live-$Slug-file-after-close" $SysColorsPath $scale
 
-    # 2. Open Settings (Ctrl+,), keyboard-focus and select a section row, capture and check colors.
+    # 2. Open Settings (Ctrl+,), keyboard-focus and select a page row, capture and check colors.
     Focus-Window $script:yardHandle
     [Windows.Forms.SendKeys]::SendWait('^,')
-    $themeRow = Wait-Observation 'Settings Theme section ListItem' {
-        Find-ForcedColorsNode 'Theme' @($listItemType)
+    $themeRow = Wait-Observation 'Settings Appearance page ListItem' {
+        Find-ForcedColorsNode 'Appearance' @($listItemType)
     } 8
     $selection = Get-Pattern $themeRow ([System.Windows.Automation.SelectionItemPattern]::Pattern)
     if ($selection) { $selection.Select() } else { Click-Element $themeRow }
@@ -681,8 +681,8 @@ function Verify-LiveMenuAndRow([string]$Slug, [string]$SysColorsPath) {
     Start-Sleep -Milliseconds 150
     [Windows.Forms.SendKeys]::SendWait('{ENTER}')
     Start-Sleep -Milliseconds 250
-    $themeRow = Wait-Observation 'focused Theme section ListItem' {
-        $node = Find-ForcedColorsNode 'Theme' @($listItemType)
+    $themeRow = Wait-Observation 'focused Appearance page ListItem' {
+        $node = Find-ForcedColorsNode 'Appearance' @($listItemType)
         if ($node -and -not $node.Current.IsOffscreen -and -not $node.Current.BoundingRectangle.IsEmpty) { $node }
     } 6
     $client = Capture-ForcedColorsClient "live-$Slug-row"
@@ -695,7 +695,7 @@ function Verify-LiveMenuAndRow([string]$Slug, [string]$SysColorsPath) {
     [void](Invoke-ForcedColorsCheck check-region (Join-Path $caseDir "live-$Slug-row.png") $SysColorsPath --rect "$rx,$ry,$rw,$rh" --expect Highlight --expect WindowText --min-pixels 6)
     [Windows.Forms.SendKeys]::SendWait('^w')
     [void](Wait-Observation 'Settings closed and tour card visible' {
-        -not (Find-ForcedColorsNode 'Theme' @($listItemType))
+        -not (Find-ForcedColorsNode 'Appearance' @($listItemType))
     } 6)
     Move-ForcedColorsPointerAway
 }

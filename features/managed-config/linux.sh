@@ -16,8 +16,8 @@ managed_case_run() {
         else timeout 5s xdotool key --clearmodifiers ctrl+comma; fi
         trace settings-editor-open
         "$python" "$feature_root/settings-page/linux-a11y.py" "$app_pid" open "$case_dir/settings-open-atspi.json"
-        local sections=(Theme Network)
-        if [[ $managed_case == updates ]]; then sections=(Updates); fi
+        local sections=(Appearance Network)
+        if [[ $managed_case == updates ]]; then sections=(General); fi
         for section in "${sections[@]}"; do
             "$python" "$feature_root/$slug/linux-a11y.py" "$app_pid" section "$section"
             wait_until 12 managed_observe "$section"

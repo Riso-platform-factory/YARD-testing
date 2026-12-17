@@ -25,6 +25,10 @@ def node(name, role='ControlType.Edit', focused=False, value=''):
     return dict(name=name, role=role, focused=focused, value=value)
 
 
+def general():
+    return node('Settings › General', 'label')
+
+
 class PageEvidence(unittest.TestCase):
     def test_null_attributes_are_valid_and_missing_desktop_has_bounded_clear_failure(self):
         atspi = SimpleNamespace(StateType=SimpleNamespace(FOCUSED=1), init=lambda: None,
@@ -74,7 +78,7 @@ class PageEvidence(unittest.TestCase):
             driver.find_node(42, 'Search settings', timeout=1, require_bounds=True)
 
     def test_open_requires_empty_value_and_real_placeholder_metadata(self):
-        rows = [node('Settings', 'panel'), node('Search settings', 'entry', True)]
+        rows = [node('Settings', 'panel'), node('Search settings', 'entry', True), general()]
         rows[1]['placeholder'] = 'Search settings'
         check(rows, 'open')
         for change in ('value', 'placeholder'):
@@ -106,7 +110,7 @@ class PageEvidence(unittest.TestCase):
     def setUp(self):
         self.rows = [node('Settings', 'ControlType.Pane'),
                      node('Search settings', focused=True, value='language.locale'),
-                     node('Locale')]
+                     node('General › Language', 'label'), node('Locale')]
 
     def test_filter_requires_actual_input_focus_and_matching_fields(self):
         check(self.rows, 'filtered', value='language.locale')
@@ -123,7 +127,7 @@ class PageEvidence(unittest.TestCase):
                 check(rows, 'filtered', value='language.locale')
 
     def test_escape_keeps_settings_until_tab_close(self):
-        rows = [node('Settings', 'panel'), node('Search settings', 'entry', True)]
+        rows = [node('Settings', 'panel'), node('Search settings', 'entry', True), general()]
         rows[1]['placeholder'] = 'Search settings'
         check(rows, 'open')
         with self.assertRaises(AssertionError): check(rows, 'closed')
@@ -143,6 +147,7 @@ class PageEvidence(unittest.TestCase):
         self.rows[0]['name'] = 'Cài đặt'
         self.rows[1]['name'] = 'Tìm cài đặt'
         self.rows[1].update(value='', placeholder='Tìm cài đặt')
+        self.rows.append(node('Cài đặt › Chung', 'label'))
         check(self.rows, 'open', search='Tìm cài đặt')
 
     def test_report_scans_all_finished_application_streams(self):

@@ -36,3 +36,6 @@ The CI runners are `ubuntu-24.04` (Xorg dummy + xfwm4) and `windows-2025` (Windo
 - **Narrator with forced colors:** run Windows Narrator alongside a contrast theme and verify focus announcements, selected/resting row announcements, link/disabled-button roles, switch/checkbox states, text selection announcements, and high-visibility focus tracking do not conflict with YARD's two-stroke focus ring.
 - **Settings precedence & restoration by hand:** verify `accessibility.high_contrast` = `off` ignores an active Windows contrast theme, `on` without a Windows contrast theme keeps YARD's bundled high-contrast theme, and user `theme.color_customizations` return intact as soon as the contrast theme is turned off.
 - **macOS and Linux desktop sanity:** verify macOS Increase Contrast and Linux GNOME/KDE High Contrast keep today's bundled high-contrast behavior (`live` reports **No active palette**) while fixed-palette tour cases render cleanly.
+
+
+S44 selected-row color sampling targets the Appearance page option instead of the removed Theme section; Down/Up still exercises its focus ring.

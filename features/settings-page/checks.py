@@ -17,12 +17,15 @@ def check(rows, phase, search="Search settings", value=None):
     assert not any(r['role'] == 'dialog' for r in rows), 'Settings opened a dialog'
     assert fields[0]['focused'], 'Settings search is not focused'
     if phase == 'open':
+        breadcrumb = 'Settings › General' if search == 'Search settings' else 'Cài đặt › Chung'
+        assert any(r['name'] == breadcrumb for r in rows), 'Missing General page breadcrumb'
         assert fields[0]['value'] == '', 'Initial Settings search is not empty'
         if fields[0]['role'] in ('entry', 'text'):
             assert fields[0].get('placeholder') == search, 'Settings search placeholder metadata is absent'
     if value is not None:
         assert fields[0]['value'] == value, 'Search input did not receive typing'
     if phase == 'filtered':
+        assert any(r['name'] == 'General › Language' for r in rows), 'Matching field lacks page/subgroup heading'
         assert any(r['name'] == 'Locale' for r in rows), 'Matching field absent'
         assert not any(r['name'] == 'Proxy' for r in rows), 'Unmatched field remains'
     if phase == 'empty':

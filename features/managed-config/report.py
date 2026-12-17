@@ -12,7 +12,7 @@ def rows(report, feature, os_name):
     rows = [report.read_case(name, os_name) for name in feature['cases'][os_name]]
     for row in rows:
         if os_name == 'linux':
-            for view, title in (('Theme', 'Mode'), ('Network', 'Proxy'), ('Updates', 'Automatic updates')):
+            for view, title in (('Appearance', 'Mode'), ('Network', 'Proxy'), ('General', 'Automatic updates')):
                 snapshot = report.ROOT / row['case'] / (view + '.json')
                 if not snapshot.is_file():
                     continue

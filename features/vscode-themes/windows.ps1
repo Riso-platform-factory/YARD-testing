@@ -118,7 +118,7 @@ function Run-ThemesCase([string]$Name) {
             [System.Windows.Forms.SendKeys]::SendWait('^,')
             Trace settings-editor-open --message opened
             Assert-SettingsPage
-            Click-ThemesControl Theme
+            Click-ThemesControl Appearance
 
             Click-ThemesControl Dark
             foreach ($label in @('Dark+', 'Dark Modern', 'Dark High Contrast (High Contrast)', 'One Dark', 'Themes Tour VS Code')) {

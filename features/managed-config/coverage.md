@@ -179,3 +179,6 @@ the managed description and edit/reset prohibitions, and fails for absent,
 ambiguous or incorrect children. The existing Linux childless-row finding
 remains valid for pre-fix snapshots. YARD#43 and a fresh Windows/Linux live run
 are still needed to validate the complete case; offline checks do not prove it.
+
+
+S44 navigation now selects Appearance for Theme fields, Network for Proxy, and General for Updates. Report evidence filenames and wave7 managed-row tests follow those page names; field lock/value checks remain the same.

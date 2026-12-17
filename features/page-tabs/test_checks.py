@@ -25,6 +25,7 @@ def tree(locale='en', phase='settings', system='linux'):
     if active:
         add(settings, roles[3])
         add(search, roles[4], focused=True)
+        add('Settings › General' if locale == 'en' else 'Cài đặt › Chung', 'label')
     else:
         add('Name', roles[4], focused=True)
     return rows

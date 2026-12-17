@@ -1,0 +1,130 @@
+"""Reject incomplete or contradictory S44 native and completed trace evidence."""
+import copy
+import json
+import struct
+import zlib
+from pathlib import Path
+import tempfile
+import unittest
+from checks import CATALOG, KEYS, check, trace_check, dim_check
+
+
+def tree(system='linux', locale='en', page='general', phase='page'):
+    c = CATALOG[locale]
+    roles = ('list box','entry','panel','list item','heading','label','push button') if system == 'linux' else (
+        'ControlType.List','ControlType.Edit','ControlType.Group','ControlType.ListItem','ControlType.Text','ControlType.Text','ControlType.Button')
+    rows = []
+    def add(name, role, parent=None, **values):
+        row = dict(id=len(rows), parent=parent, name=name, role=role, selected=False, focused=False, value='')
+        row.update(values)
+        rows.append(row)
+        return row['id']
+    sidebar = add(c['sidebar'], roles[0])
+    query = 'system' if phase == 'search' else 's44-nomatch-7291' if phase == 'empty' else ''
+    add(c['search'], roles[1], sidebar, value=query)
+    for name, indexes in zip(c['groups'], ((0,1,2),(3,4))):
+        group = add(name, roles[2], sidebar)
+        for i in indexes:
+            add(c['pages'][i], roles[3], group, selected=KEYS[i]==page, focused=phase=='keyboard' and KEYS[i]==page)
+    if phase == 'search':
+        add('Appearance › Theme', roles[2])
+        add('Accessibility › Accessibility', roles[2])
+    elif phase == 'empty': add(c['empty'], roles[5])
+    else:
+        i = KEYS.index(page)
+        add(c['settings'] + ' › ' + c['pages'][i], roles[5])
+        add(c['pages'][i], roles[4])
+        add(c['descriptions'][i], roles[5])
+        if page == 'appearance':
+            for name in c['subgroups'][:2]: add(name, roles[2])
+        if phase == 'expanded': add('Color customizations', roles[5])
+        if phase in ('collapsed','expanded'): add(c['advanced'], roles[6], expanded=phase=='expanded')
+        if phase == 'tab':
+            body = add(c['settings'], 'ControlType.Pane' if system == 'windows' else 'panel')
+            add('Mode', roles[1], body, focused=True)
+    return rows
+
+
+class NativeEvidence(unittest.TestCase):
+    def test_platforms_and_translations(self):
+        for system in ('linux','windows'):
+            for locale in CATALOG:
+                for page in KEYS:
+                    for phase in ('page','keyboard','tab'):
+                        check(tree(system, locale, page, phase), phase, locale, page)
+                for phase in ('collapsed','expanded'):
+                    check(tree(system,locale,'appearance',phase),phase,locale,'appearance')
+            for phase in ('search','empty'):
+                check(tree(system, page='appearance', phase=phase),phase,page='appearance')
+
+    def test_bad_order_group_selection_and_sidebar_search_fail(self):
+        good = tree()
+        for kind in ('order','group','selected','search','breadcrumb','description','heading'):
+            rows = copy.deepcopy(good)
+            if kind == 'order': rows[3]['name'], rows[4]['name'] = rows[4]['name'], rows[3]['name']
+            if kind == 'group': rows[4]['parent'] = 6
+            if kind == 'selected': rows[4]['selected'] = True
+            if kind == 'search': rows[1]['parent'] = None
+            if kind == 'breadcrumb': rows[-3]['name'] = ''
+            if kind == 'description': rows[-1]['name'] = ''
+            if kind == 'heading': rows[-2]['role'] = 'dialog'
+            with self.subTest(kind=kind), self.assertRaises(AssertionError): check(rows,'page')
+
+    def test_missing_expansion_search_groups_and_focus_fail(self):
+        for phase in ('collapsed','expanded'):
+            rows = tree(page='appearance',phase=phase)
+            for value in (None,phase!='expanded'):
+                rows[-1]['expanded'] = value
+                with self.assertRaises(AssertionError): check(rows,phase,page='appearance')
+        rows = tree(page='appearance',phase='search')
+        rows[-1]['name'] = 'Theme'
+        with self.assertRaises(AssertionError): check(rows,'search',page='appearance')
+        for phase in ('keyboard','tab'):
+            rows = tree(phase=phase)
+            for row in rows: row['focused'] = False
+            with self.assertRaises(AssertionError): check(rows,phase)
+        rows = tree(phase='tab')
+        rows[-1]['parent'] = None
+        with self.assertRaises(AssertionError): check(rows,'tab')
+
+    def test_dimming_requires_a_visible_change(self):
+        def png(path, value):
+            def chunk(kind, data):
+                return struct.pack('>I',len(data))+kind+data+struct.pack('>I',zlib.crc32(kind+data))
+            path.write_bytes(b'\x89PNG\r\n\x1a\n'+chunk(b'IHDR',struct.pack('>IIBBBBB',10,10,8,2,0,0,0))+
+                             chunk(b'IDAT',zlib.compress((b'\0'+bytes([value])*30)*10))+chunk(b'IEND',b''))
+        with tempfile.TemporaryDirectory() as tmp:
+            before, after = Path(tmp)/'before.png', Path(tmp)/'after.png'
+            png(before,200)
+            png(after,100)
+            dim_check(before,after)
+            png(after,200)
+            with self.assertRaises(AssertionError): dim_check(before,after)
+
+
+class TraceEvidence(unittest.TestCase):
+    def test_routes_fields_and_privacy_after_close(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            logs = root / 'home/logs'
+            logs.mkdir(parents=True)
+            path = logs / 'lifecycle.jsonl'
+            good = [dict(kind='group-start',id=i,name='settings-page-select',fields=dict(page=page))
+                    for i,page in enumerate(('appearance','network'))]
+            def write(rows): path.write_text(''.join(json.dumps(r)+'\n' for r in rows))
+            write(good)
+            trace_check(root)
+            for bad in (good[:1], [], good+[dict(kind='line',fields=dict(value='private'))],
+                        [dict(good[0],level='DEBUG'),good[1]],
+                        good+[dict(kind='line',message='s44-nomatch-7291')]):
+                write(bad)
+                with self.assertRaises(AssertionError): trace_check(root)
+            write(good)
+            for filename in ('stdout.log','stderr.log','home/logs/yard.log','home/logs/yard.log.old'):
+                p = root / filename
+                p.write_text('S44-private-value-7291')
+                with self.subTest(filename=filename), self.assertRaises(AssertionError): trace_check(root)
+                p.unlink()
+
+
+if __name__ == '__main__': unittest.main()

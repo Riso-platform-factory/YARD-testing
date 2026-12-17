@@ -37,6 +37,8 @@ def check(rows, phase, locale='en', title='yard'):
         assert any(r['name'] == settings and r['role'] in ('panel', 'pane', 'ControlType.Pane')
                    for r in rows), 'Selected Settings body absent'
         assert any(r['name'] == search and r['focused'] for r in rows), 'Settings focus absent'
+        breadcrumb = 'Settings › General' if locale == 'en' else 'Cài đặt › Chung'
+        assert any(r['name'] == breadcrumb for r in rows), 'Initial Settings page is not General'
         bodies = [r for r in rows if r['name'] == settings and
                   r['role'] in ('panel', 'pane', 'ControlType.Pane')]
         assert not any(r['name'] in ('Close', 'Đóng') and r['role'] in BUTTON

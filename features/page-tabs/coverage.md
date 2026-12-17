@@ -1,6 +1,6 @@
 # page-tabs (S43)
 
-Pinned YARD: `c228c4fe5236872093029b5725b2b757853c1fbb`.
+Pinned YARD: `02b0d9430cff9acab245314a063e5435951af9a9`.
 
 Linux and Windows run the same four cases using real window keys and native AT-SPI/UIA trees.
 
@@ -17,3 +17,6 @@ Local verification judges synthetic native evidence and malformed trace evidence
 
 
 Triage 2: language switching writes the isolated profile and waits for translated native names; locale logs intentionally carry source/status, not the resolved language. Global diagnostics use the shared harness policy for known close defects and environment errors. Page-action errors remain forbidden; title privacy excludes the exact product startup metadata and the portal Settings proxy task name.
+
+
+S44 opening a Settings tab requires its General breadcrumb in en/vi in addition to tab and search focus evidence.

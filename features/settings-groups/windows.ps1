@@ -1,0 +1,164 @@
+$groupsChecks = Join-Path $PSScriptRoot checks.py
+function Invoke-GroupsCheck {
+    & python $groupsChecks @args
+    if ($LASTEXITCODE -ne 0) { throw 'Settings groups evidence failed' }
+}
+function Read-GroupsNode($Element, $Parent, $Rows) {
+    $id = $Rows.Count
+    $c = $Element.Current
+    $selected = Get-Pattern $Element ([System.Windows.Automation.SelectionItemPattern]::Pattern)
+    $expanded = Get-Pattern $Element ([System.Windows.Automation.ExpandCollapsePattern]::Pattern)
+    $value = Get-Pattern $Element ([System.Windows.Automation.ValuePattern]::Pattern)
+    $Rows.Add([pscustomobject]@{ id=$id; parent=$Parent; name=$c.Name
+        role=$c.ControlType.ProgrammaticName; focused=$c.HasKeyboardFocus
+        selected=$(if ($selected) { $selected.Current.IsSelected } else { $false })
+        expanded=$(if ($expanded) { $expanded.Current.ExpandCollapseState -eq [System.Windows.Automation.ExpandCollapseState]::Expanded } else { $null })
+        value=$(if ($value) { $value.Current.Value } else { '' }) })
+    $walker = [System.Windows.Automation.TreeWalker]::RawViewWalker
+    $child = $walker.GetFirstChild($Element)
+    while ($child) {
+        Read-GroupsNode $child $id $Rows
+        $child = $walker.GetNextSibling($child)
+    }
+}
+function Assert-Groups([string]$Phase, [string]$Page='general', [string]$Locale='en') {
+    [void](Wait-Observation "Settings groups $Phase $Page $Locale" {
+        $script:yardWindow = [System.Windows.Automation.AutomationElement]::FromHandle($script:yardHandle)
+        $rows = [System.Collections.Generic.List[object]]::new()
+        Read-GroupsNode $script:yardWindow $null $rows
+        $path = Join-Path $caseDir "$Locale-$Phase-$Page-uia.json"
+        ConvertTo-Json -InputObject @($rows.ToArray()) -Depth 8 | Set-Content -Encoding UTF8 $path
+        & python $groupsChecks tree $path $Phase $Locale $Page
+        $LASTEXITCODE -eq 0
+    })
+}
+function Get-GroupsNode([string]$Name, $Type) {
+    Wait-Observation "Settings node $Name" {
+        $root = [System.Windows.Automation.AutomationElement]::FromHandle($script:yardHandle)
+        $nodes = @(Get-RawUiaDescendants $root | Where-Object { $_.Current.Name -ceq $Name -and $_.Current.ControlType -eq $Type })
+        if ($nodes.Count -eq 1) { $nodes[0] }
+    }
+}
+function Click-GroupsNode([string]$Name, $Type) {
+    $node = Get-GroupsNode $Name $Type
+    $b = $node.Current.BoundingRectangle
+    $w = [System.Windows.Automation.AutomationElement]::FromHandle($script:yardHandle).Current.BoundingRectangle
+    if ($b.IsEmpty -or -not $w.Contains($b.Left + $b.Width/2, $b.Top + $b.Height/2)) { throw 'Pointer target outside YARD' }
+    Click-Element $node
+}
+function Capture-GroupsNetwork([string]$Name) {
+    $node = Get-GroupsNode Network ([System.Windows.Automation.ControlType]::ListItem)
+    $b = $node.Current.BoundingRectangle
+    $scale = [DesktopInput]::GetDpiForWindow($script:yardHandle) / 96.0
+    $region = [Drawing.Rectangle]::new([int]($b.Left+40*$scale), [int]($b.Top+4*$scale), [int]($b.Width-48*$scale), [int]($b.Height-8*$scale))
+    Capture $Name $null $region
+}
+function Set-GroupsLocale([string]$Locale) {
+    & python (Join-Path $PSScriptRoot '../i18n/checks.py') seed (Join-Path $caseDir home) $Locale
+    if ($LASTEXITCODE -ne 0) { throw 'Locale fixture failed' }
+}
+function Invoke-GroupsKeyboard([string]$Locale) {
+    $titles = if ($Locale -eq 'en') { @('General','Appearance','Accessibility','Network','Extensions') } else { @('Chung','Giao diện','Trợ năng','Mạng','Tiện ích mở rộng') }
+    $keys = @('general','appearance','accessibility','network','extensions')
+    Assert-Groups page general $Locale
+    Click-GroupsNode $titles[0] ([System.Windows.Automation.ControlType]::ListItem)
+    Assert-Groups keyboard general $Locale
+    foreach ($i in 1..4) {
+        [Windows.Forms.SendKeys]::SendWait('{DOWN}')
+        Assert-Groups keyboard $keys[$i] $Locale
+    }
+    foreach ($i in 3..0) {
+        [Windows.Forms.SendKeys]::SendWait('{UP}')
+        Assert-Groups keyboard $keys[$i] $Locale
+    }
+    [Windows.Forms.SendKeys]::SendWait('{DOWN}{ENTER}')
+    Assert-Groups keyboard appearance $Locale
+    [Windows.Forms.SendKeys]::SendWait('{TAB}')
+    Assert-Groups tab appearance $Locale
+    Capture "$Locale-keyboard" $script:yardWindow
+    [Windows.Forms.SendKeys]::SendWait('^w')
+}
+function Run-FeatureCase([string]$Name) {
+    [void](Run-Case $Name {
+        Set-GroupsLocale en
+        & python (Join-Path $PSScriptRoot '../theme-color-registry/checks.py') write-settings (Join-Path $caseDir home) '{"language":{"locale":"en"},"theme":{"mode":"dark"}}'
+        if ($LASTEXITCODE -ne 0) { throw 'Dark palette fixture failed' }
+        try {
+            Start-Yard $feature.tour 1
+            Trace a11y-tour-init
+            Focus-Window $script:yardHandle
+            [Windows.Forms.SendKeys]::SendWait('^,')
+            if ($Name -eq 'settings-groups-keyboard-a11y') {
+                Invoke-GroupsKeyboard en
+                Set-GroupsLocale vi
+                [Windows.Forms.SendKeys]::SendWait('^,')
+                Invoke-GroupsKeyboard vi
+            } else {
+                Assert-Groups page
+                Capture general $script:yardWindow
+                Click-GroupsNode Appearance ([System.Windows.Automation.ControlType]::ListItem)
+                Assert-Groups page appearance
+                Capture appearance $script:yardWindow
+                if ($Name -eq 'settings-groups-advanced') {
+                    Assert-Groups collapsed appearance
+                    $reached = $false
+                    foreach ($i in 1..40) {
+                        $node = Get-GroupsNode Advanced ([System.Windows.Automation.ControlType]::Button)
+                        if ($node.Current.HasKeyboardFocus) { $reached = $true; break }
+                        [Windows.Forms.SendKeys]::SendWait('{TAB}')
+                        Start-Sleep -Milliseconds 80
+                    }
+                    if (-not $reached) { throw 'Advanced is not keyboard reachable' }
+                    [Windows.Forms.SendKeys]::SendWait('{ENTER}')
+                    Assert-Groups expanded appearance
+                    Capture expanded $script:yardWindow
+                    Click-GroupsNode Advanced ([System.Windows.Automation.ControlType]::Button)
+                    Assert-Groups collapsed appearance
+                    Capture collapsed $script:yardWindow
+                }
+                if ($Name -in @('settings-groups-search','settings-groups-trace')) {
+                    Capture-GroupsNetwork network-before
+                    Click-GroupsNode 'Search settings' ([System.Windows.Automation.ControlType]::Edit)
+                    [Windows.Forms.SendKeys]::SendWait('system')
+                    Assert-Groups search appearance
+                    Capture search $script:yardWindow
+                    Capture-GroupsNetwork network-dimmed
+                    Invoke-GroupsCheck dim (Join-Path $caseDir network-before.png) (Join-Path $caseDir network-dimmed.png)
+                    [Windows.Forms.SendKeys]::SendWait('^as44-nomatch-7291')
+                    Assert-Groups empty appearance
+                    Capture empty $script:yardWindow
+                    [Windows.Forms.SendKeys]::SendWait('^a{BACKSPACE}')
+                    Assert-Groups page appearance
+                    Capture cleared $script:yardWindow
+                    if ($Name -eq 'settings-groups-trace') {
+                        Click-GroupsNode 'Ui font size' ([System.Windows.Automation.ControlType]::Edit)
+                        [Windows.Forms.SendKeys]::SendWait('^aS44-private-value-7291{ENTER}')
+                        [void](Wait-Observation 'private refused font draft' {
+                            $node = Get-GroupsNode 'Ui font size' ([System.Windows.Automation.ControlType]::Edit)
+                            $pattern = Get-Pattern $node ([System.Windows.Automation.ValuePattern]::Pattern)
+                            $pattern -and $pattern.Current.Value -ceq 'S44-private-value-7291'
+                        })
+                        [Windows.Forms.SendKeys]::SendWait('^a{BACKSPACE}{ENTER}')
+                        Assert-Groups page appearance
+                        Click-GroupsNode Network ([System.Windows.Automation.ControlType]::ListItem)
+                        Assert-Groups page network
+                    }
+                }
+                [Windows.Forms.SendKeys]::SendWait('^w')
+            }
+            Set-GroupsLocale en
+            [Windows.Forms.SendKeys]::SendWait('^+w')
+            if (-not $script:app.WaitForExit(10000)) { throw 'YARD window did not close' }
+            $script:app.WaitForExit()
+            if ($Name -eq 'settings-groups-trace') { Invoke-GroupsCheck trace $caseDir }
+        } finally {
+            try {
+                if ($script:app -and -not $script:app.HasExited) {
+                    Focus-Window $script:yardHandle
+                    [Windows.Forms.SendKeys]::SendWait('^+w')
+                    if (-not $script:app.WaitForExit(10000)) { throw 'YARD cleanup did not close the window' }
+                }
+            } finally { Set-GroupsLocale en }
+        }
+    })
+}

@@ -135,7 +135,7 @@ settings_case() {
             return 77
             ;;
         settings-builtins)
-            settings_target Theme
+            settings_target Appearance
             settings_target Mode
             settings_target Light
             settings_change mode theme

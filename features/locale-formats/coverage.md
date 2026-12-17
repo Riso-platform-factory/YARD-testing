@@ -38,3 +38,6 @@ All remaining actions, visual judgement, timing, assistive technology announceme
 The run 1 failure audit is recorded outside this public repository. These are the final configured observations; expected content and diagnostic failures remain required.
 
 - `locale-formats-formats-smoke`: [{"click": "Tiếng Việt"}, {"trace": {"group": "locale-formatter-init", "completed": true, "group_fields": {"kind": "number", "style": "decimal"}}}, {"click": "English"}, {"trace": {"group": "locale-formatter-init", "completed": true, "group_fields": {"kind": "number", "style": "decimal"}}}, {"screen": "1,234,567"}]
+
+
+S44 settings smoke verifies Settings › General before searching for language.locale; the Locale control remains on General and cross-page search still finds it.

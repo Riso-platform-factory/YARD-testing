@@ -169,7 +169,7 @@ function Run-IconsCase([string]$Name) {
             [System.Windows.Forms.SendKeys]::SendWait('^,')
             Trace settings-editor-open --message opened
             Assert-SettingsPage
-            Click-IconsControl Theme
+            Click-IconsControl Appearance
             Click-IconsControl 'Product icon theme'
             foreach ($label in @('Default', 'Tour Outline')) {
                 $null = Wait-Observation "Product icon theme choice '$label'" {

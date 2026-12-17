@@ -171,7 +171,7 @@ function Run-SettingsCase([string]$Name) {
             throw [DesktopInputUnavailableException]::new('The schema and its preserved reference were verified. This runner does not drive VS Code completion.')
         }
         settings-builtins {
-            Click-SettingsControl Theme
+            Click-SettingsControl Appearance
             Click-SettingsControl Mode
             Click-SettingsControl Light
             Trace-SettingsChange mode theme

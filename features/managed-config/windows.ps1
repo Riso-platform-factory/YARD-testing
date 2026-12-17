@@ -141,7 +141,7 @@ function Run-FeatureCase([string]$Name) {
                 }
                 Trace settings-editor-open
                 Assert-SettingsPage
-                $sections = if ($managedCase -eq 'locked') { @('Theme', 'Network') } else { @('Updates') }
+                $sections = if ($managedCase -eq 'locked') { @('Appearance', 'Network') } else { @('General') }
                 foreach ($section in $sections) {
                     [void](Wait-Observation "select settings section $section" {
                         # Refresh the main-window accessibility root after page navigation.

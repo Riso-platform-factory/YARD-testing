@@ -1,0 +1,50 @@
+{
+  "commit": "02b0d9430cff9acab245314a063e5435951af9a9",
+  "tour": "A11Y_TOUR",
+  "lifecycle": "a11y_tour",
+  "lifecycle_targets": [
+    "yard_shell",
+    "yard_ui",
+    "settings_editor"
+  ],
+  "build_log": "settings-groups",
+  "label": "settings-groups",
+  "issues": {
+    "linux": 0,
+    "windows": 0
+  },
+  "cases": {
+    "linux": [
+      "settings-groups-pages",
+      "settings-groups-search",
+      "settings-groups-advanced",
+      "settings-groups-keyboard-a11y",
+      "settings-groups-trace"
+    ],
+    "windows": [
+      "settings-groups-pages",
+      "settings-groups-search",
+      "settings-groups-advanced",
+      "settings-groups-keyboard-a11y",
+      "settings-groups-trace"
+    ]
+  },
+  "runner": {
+    "settings-groups-pages": {
+      "value": "1"
+    },
+    "settings-groups-search": {
+      "value": "1"
+    },
+    "settings-groups-advanced": {
+      "value": "1"
+    },
+    "settings-groups-keyboard-a11y": {
+      "value": "1"
+    },
+    "settings-groups-trace": {
+      "value": "1"
+    }
+  },
+  "check_trace_errors": true
+}
