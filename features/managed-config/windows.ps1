@@ -168,7 +168,7 @@ function Run-FeatureCase([string]$Name) {
                     # Finding/invoking an option is not evidence that its content rendered.
                     Observe-Managed $section
                 }
-                [Windows.Forms.SendKeys]::SendWait('{ESC}')
+                [Windows.Forms.SendKeys]::SendWait('^w')
                 if ($managedCase -eq 'locked') {
                     Click-Yard 'Change theme mode'
                     Trace managed-config-tour-change --message "change refused" --level INFO --event-field reason=managed

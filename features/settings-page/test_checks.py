@@ -122,6 +122,12 @@ class PageEvidence(unittest.TestCase):
             with self.subTest(change=change), self.assertRaises(AssertionError):
                 check(rows, 'filtered', value='language.locale')
 
+    def test_escape_keeps_settings_until_tab_close(self):
+        rows = [node('Settings', 'panel'), node('Search settings', 'entry', True)]
+        rows[1]['placeholder'] = 'Search settings'
+        check(rows, 'open')
+        with self.assertRaises(AssertionError): check(rows, 'closed')
+
     def test_empty_and_escape_require_native_evidence(self):
         rows = self.rows[:2] + [node('No settings match', 'label')]
         check(rows, 'empty')

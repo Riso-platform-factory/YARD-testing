@@ -1,6 +1,6 @@
 # settings-ui runner coverage
 
-YARD `579536069424b23bd8f7feea2d7289ea102ca09d`.
+YARD `26e3fd0b611dc1e286bee718358dac674587b31d`.
 
 Both Linux and Windows open the Settings page with Ctrl+comma and require its native pane and focused search. The existing cases retain tour-section controls, switch/choice/text persistence, Sort keyboard acceptance and popup focus restoration, invalid-number refusal, reset isolation, external file reload, schema generation, schema-link preservation, and built-in theme/font/density/proxy checks. OCR reads the page rather than the former modal crop. Advanced now exposes its nested Flag control; file-reload writes a synthetic external file directly and verifies the rendered value and Reset.
 

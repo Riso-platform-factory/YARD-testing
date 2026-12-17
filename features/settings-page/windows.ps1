@@ -32,6 +32,8 @@ function Run-FeatureCase([string]$Name) {
             }
             settings-page-escape {
                 [Windows.Forms.SendKeys]::SendWait('{ESC}')
+                Assert-SettingsPage
+                [Windows.Forms.SendKeys]::SendWait('^w')
                 Trace page-close --field page=settings_editor.settings
                 Assert-SettingsPage closed
                 Read-Card returned @('Accessibility')

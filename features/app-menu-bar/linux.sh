@@ -598,7 +598,8 @@ print(json.dumps({"origin": {"x": 0, "y": 0}, "buttons": btns, "expect_present":
 
             amb_key Left
             trace menu-open --field id=app-menu-4 --field via=keyboard
-            amb_atspi find-menu --contains Minimize >/dev/null
+            amb_atspi find-menu --contains 'Select Next Page' > "$case_dir/window-menu.json"
+            "$python" -c 'import json,sys; names=[r["name"] for r in json.load(open(sys.argv[1]))["items"] if r["role"] != "separator"]; assert names[:3] == ["Select Next Page", "Select Previous Page", "Close Page"], names' "$case_dir/window-menu.json"
 
             amb_key Right
             trace menu-open --field id=app-menu-5 --field via=keyboard

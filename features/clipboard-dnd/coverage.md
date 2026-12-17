@@ -1,6 +1,6 @@
 # clipboard-dnd runner coverage
 
-YARD `579536069424b23bd8f7feea2d7289ea102ca09d`; `CLIPBOARD_TOUR`; target `clipboard_dnd_tour`.
+YARD `26e3fd0b611dc1e286bee718358dac674587b31d`; `CLIPBOARD_TOUR`; target `clipboard_dnd_tour`.
 
 Each named smoke case checks the rendered title by OCR and its init lifecycle group; captures a screenshot; checks operation fields for private data; the frame checks diagnostic ERRORs. No application evidence is staged.
 

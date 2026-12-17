@@ -1,5 +1,5 @@
 {
-  "commit": "579536069424b23bd8f7feea2d7289ea102ca09d",
+  "commit": "26e3fd0b611dc1e286bee718358dac674587b31d",
   "tour": "MIGRATE_TOUR",
   "lifecycle": "migrate_tour",
   "lifecycle_targets": [

@@ -1,0 +1,123 @@
+"""Judge native page-tab trees and completed-process traces."""
+import json
+import re
+from pathlib import Path
+import sys
+import time
+
+NAMES = {'en': ('Pages', 'Settings', 'Close Settings', 'Search settings'),
+         'vi': ('Các trang', 'Cài đặt', 'Đóng Cài đặt', 'Tìm cài đặt')}
+TABLIST = ('page tab list', 'ControlType.Tab')
+TAB = ('page tab', 'ControlType.TabItem')
+BUTTON = ('push button', 'ControlType.Button')
+
+
+def below(rows, node, ancestor):
+    parent = node.get('parent')
+    while parent is not None:
+        if parent == ancestor['id']:
+            return True
+        parent = rows[parent].get('parent')
+    return False
+
+
+def check(rows, phase, locale='en', title='yard'):
+    pages, settings, close, search = NAMES[locale]
+    lists = [r for r in rows if r['role'] in TABLIST and r['name'] == pages]
+    assert len(lists) == 1, 'Expected one named Pages tab list'
+    tabs = [r for r in rows if r['role'] in TAB and below(rows, r, lists[0])]
+    opened = phase in ('settings', 'escaped', 'root-open')
+    assert [r['name'] for r in tabs] == ([title, settings] if opened else [title]), 'Wrong tab count/order/names'
+    selected = settings if phase in ('settings', 'escaped') else title
+    assert [r['name'] for r in tabs if r['selected']] == [selected], 'Wrong native tab selection'
+    assert not any(r['role'] in BUTTON and below(rows, r, tabs[0]) for r in rows), 'Root tab has a close button'
+    if selected == settings:
+        assert any(r['name'] == close and r['role'] in BUTTON and below(rows, r, tabs[1])
+                   for r in rows), 'Missing named Settings tab close button'
+        assert any(r['name'] == settings and r['role'] in ('panel', 'pane', 'ControlType.Pane')
+                   for r in rows), 'Selected Settings body absent'
+        assert any(r['name'] == search and r['focused'] for r in rows), 'Settings focus absent'
+        assert not any(r['name'] in ('Close', 'Đóng') and r['role'] in BUTTON
+                       for r in rows), 'Settings has a standalone close button'
+    else:
+        assert not any(r['name'] == search for r in rows), 'Hidden Settings body remains exposed'
+        if phase in ('returned', 'root-open'):
+            assert any(r['name'] == 'Name' and r['focused'] for r in rows), 'Root Name focus not restored'
+
+
+def trace_check(directory):
+    directory = Path(directory)
+    logs = directory / 'home/logs'
+    paths = list(logs.glob('*.jsonl'))
+    assert paths, 'Missing lifecycle trace'
+    rows = [json.loads(line) for p in paths for line in p.read_text().splitlines() if line.strip()]
+    groups = {r['id']: r for r in rows if r.get('kind') == 'group-start'}
+    selections = [r for r in groups.values() if r.get('name') == 'page-select']
+    for via in ('key', 'open', 'close'):
+        assert any(r.get('fields', {}).get('via') == via and r['fields'].get('page')
+                   for r in selections), 'Missing page-select via=' + via
+    assert any(r.get('kind') == 'line' and r.get('level') == 'INFO'
+               and r.get('message') == 'refused'
+               and r.get('fields', {}).get('reason') == 'the root cannot be closed'
+               and groups.get(r.get('group'), {}).get('name') == 'page-close'
+               for r in rows), 'Missing INFO root-close refusal'
+    assert not any(r.get('level') == 'ERROR' for r in rows), 'Unexpected lifecycle ERROR'
+    # "yard" is also the product/module name; judge structured page values, not that substring.
+    for r in rows:
+        assert not any('title' in k.lower() for k in r.get('fields', {})), 'Title field leaked'
+        if r.get('kind') == 'line':
+            assert not re.search(r'\byard\b', r.get('message', '')), 'Root title logged in lifecycle message'
+            assert 'yard' not in r.get('fields', {}).values(), 'Root title logged as field'
+    for p in [*logs.glob('*'), directory / 'stdout.log', directory / 'stderr.log']:
+        if p.is_file():
+            data = p.read_text(errors='replace')
+            assert not any(title in data for title in ('Settings', 'Cài đặt')), 'Page title leaked in ' + p.name
+            assert not re.search(r'\bERROR\b', data), 'Unexpected ERROR in ' + p.name
+
+
+def observe(pid, output, phase, locale):
+    import gi
+    gi.require_version('Atspi', '2.0')
+    from gi.repository import Atspi, GLib
+    Atspi.init()
+    def walk(node, parent, rows):
+        state = node.get_state_set()
+        row = dict(id=len(rows), parent=parent, name=node.get_name() or '',
+                   role=node.get_role_name(), selected=state.contains(Atspi.StateType.SELECTED),
+                   focused=state.contains(Atspi.StateType.FOCUSED))
+        rows.append(row)
+        for i in range(node.get_child_count()):
+            child = node.get_child_at_index(i)
+            if child is not None:
+                walk(child, row['id'], rows)
+    deadline = time.monotonic() + 10
+    error = 'Application absent from AT-SPI'
+    while time.monotonic() < deadline:
+        rows = []
+        try:
+            desktop = Atspi.get_desktop(0)
+            if desktop is not None:
+                for i in range(desktop.get_child_count()):
+                    app = desktop.get_child_at_index(i)
+                    if app is not None and app.get_process_id() == int(pid):
+                        walk(app, None, rows)
+            Path(output).write_text(json.dumps(rows, ensure_ascii=False, indent=2))
+            check(rows, phase, locale)
+            return
+        except (AssertionError, GLib.Error) as caught:
+            error = str(caught)
+        time.sleep(.2)
+    raise SystemExit('Timed out observing page tabs: ' + error)
+
+
+if __name__ == '__main__':
+    operation, *args = sys.argv[1:]
+    if operation == 'observe':
+        observe(*args)
+    elif operation == 'tree':
+        check(json.loads(Path(args[0]).read_text(encoding='utf-8-sig')), *args[1:])
+    elif operation == 'trace':
+        trace_check(*args)
+    else:
+        raise SystemExit('Unknown page-tabs check: ' + operation)
+

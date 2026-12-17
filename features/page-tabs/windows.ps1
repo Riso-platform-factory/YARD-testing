@@ -1,0 +1,87 @@
+$pageTabsChecks = Join-Path $PSScriptRoot checks.py
+function Invoke-PageTabsCheck {
+    & python $pageTabsChecks @args
+    if ($LASTEXITCODE -ne 0) { throw 'Page tabs evidence check failed' }
+}
+function Read-PageTabsNode($Element, $Parent, $Rows) {
+    $id = $Rows.Count
+    $c = $Element.Current
+    $selected = Get-Pattern $Element ([System.Windows.Automation.SelectionItemPattern]::Pattern)
+    $Rows.Add([pscustomobject]@{ id=$id; parent=$Parent; name=$c.Name
+        role=$c.ControlType.ProgrammaticName; focused=$c.HasKeyboardFocus
+        selected=$(if ($selected) { $selected.Current.IsSelected } else { $false }) })
+    $walker = [System.Windows.Automation.TreeWalker]::RawViewWalker
+    $child = $walker.GetFirstChild($Element)
+    while ($child) {
+        Read-PageTabsNode $child $id $Rows
+        $child = $walker.GetNextSibling($child)
+    }
+}
+function Assert-PageTabs([string]$Phase, [string]$Locale='en') {
+    [void](Wait-Observation "Page tabs $Phase $Locale" {
+        $window = [System.Windows.Automation.AutomationElement]::FromHandle($script:yardHandle)
+        $rows = [System.Collections.Generic.List[object]]::new()
+        Read-PageTabsNode $window $null $rows
+        $path = Join-Path $caseDir "$Locale-$Phase-uia.json"
+        ConvertTo-Json -InputObject @($rows.ToArray()) -Depth 8 | Set-Content -Encoding UTF8 $path
+        & python $pageTabsChecks tree $path $Phase $Locale
+        $LASTEXITCODE -eq 0
+    })
+}
+function Set-PageTabsLocale([string]$Locale) {
+    & python (Join-Path $PSScriptRoot '../i18n/checks.py') seed (Join-Path $caseDir home) $Locale
+    if ($LASTEXITCODE -ne 0) { throw 'Locale fixture failed' }
+}
+function Run-FeatureCase([string]$Name) {
+    [void](Run-Case $Name {
+        Set-PageTabsLocale en
+        try {
+            Start-Yard $feature.tour 1
+            Trace a11y-tour-init
+            Assert-PageTabs root
+            $field = Wait-TourElement 'root Name input' @{Name='Name'; ControlType=[System.Windows.Automation.ControlType]::Edit}
+            $field.SetFocus()
+            if ($Name -ne 'page-tabs-root') {
+                [Windows.Forms.SendKeys]::SendWait('^,')
+                Assert-PageTabs settings
+                [Windows.Forms.SendKeys]::SendWait('{ESC}')
+                Assert-PageTabs escaped
+                [Windows.Forms.SendKeys]::SendWait('^{TAB}')
+                Assert-PageTabs root-open
+                [Windows.Forms.SendKeys]::SendWait('^{TAB}')
+                Assert-PageTabs settings
+                [Windows.Forms.SendKeys]::SendWait('^+{TAB}')
+                Assert-PageTabs root-open
+                [Windows.Forms.SendKeys]::SendWait('^+{TAB}')
+                Assert-PageTabs settings
+                [Windows.Forms.SendKeys]::SendWait('^w')
+                Assert-PageTabs returned
+            }
+            if ($Name -eq 'page-tabs-a11y') {
+                Set-PageTabsLocale vi
+                Trace locale-apply --field resolved=vi --message applied
+                Assert-PageTabs root vi
+                [Windows.Forms.SendKeys]::SendWait('^,')
+                Assert-PageTabs settings vi
+                [Windows.Forms.SendKeys]::SendWait('^w')
+                Assert-PageTabs returned vi
+                Set-PageTabsLocale en
+                Trace locale-apply --field resolved=en --message applied
+                Assert-PageTabs returned
+            }
+            if ($Name -eq 'page-tabs-trace') {
+                [Windows.Forms.SendKeys]::SendWait('^w')
+                Trace page-close --message refused --level INFO --event-field 'reason=the root cannot be closed'
+                Assert-PageTabs returned
+            }
+            Capture final $script:yardWindow
+            [Windows.Forms.SendKeys]::SendWait('^+w')
+            if (-not $script:app.WaitForExit(10000)) { throw 'YARD window did not close' }
+            $script:app.WaitForExit()
+            if ($Name -eq 'page-tabs-trace') { Invoke-PageTabsCheck trace $caseDir }
+        } finally {
+            Set-PageTabsLocale en
+        }
+    })
+}
+

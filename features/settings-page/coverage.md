@@ -1,14 +1,14 @@
 # settings-page runner coverage
 
-YARD `579536069424b23bd8f7feea2d7289ea102ca09d`.
+YARD `26e3fd0b611dc1e286bee718358dac674587b31d`.
 
 The three cases run on both Linux and Windows using the real accessibility tour. Each checks a11y-tour-init, the previous Accessibility card, settings-editor-open and page-open, a native Settings pane, and a focused Search settings input. Every case captures screenshots, scans operation privacy, and uses the frame's diagnostic ERROR checks. Completed-process reporting additionally scans lifecycle, rotated diagnostic logs, stdout and stderr for the synthetic no-match query.
 
 - settings-page-open opens with Ctrl+comma and verifies native search focus.
 - settings-page-search types language.locale, checks its native input value, matching Locale and absence of Proxy, captures the filtered page, then types a unique nonsense query and requires No settings match with no matching settings fields.
-- settings-page-escape focuses the previous Name input first, opens Settings, sends Escape, checks page-close, absence of search and restored native Name focus, and captures the returned Accessibility card.
+- settings-page-escape focuses the previous Name input first, opens Settings, sends Escape and verifies Settings remains open, then sends Ctrl+W and checks page-close, absence of search and restored native Name focus, and captures the returned Accessibility card.
 
-A person still checks Cmd+comma on macOS, menu and palette entry points, repeated opening without duplicate pages, the close button, accent-insensitive English/Vietnamese search, responsive layouts, list/map and nested editing, value sources, Follow system, repair, extension descriptions, Settings field help/invalid state/live announcements and real screen-reader speech. No runtime pass is claimed before the runner executes these cases.
+A person still checks Cmd+comma on macOS, menu and palette entry points, repeated opening without duplicate pages, the tab close button, accent-insensitive English/Vietnamese search, responsive layouts, list/map and nested editing, value sources, Follow system, repair, extension descriptions, Settings field help/invalid state/live announcements and real screen-reader speech. No runtime pass is claimed before the runner executes these cases.
 
 Run 49957887490 triage: each case still requires the focused search to be empty, with the full native label and placeholder metadata. Visible placeholder evidence comes from a crop of the native field bounds (AT-SPI on Linux, UIA on Windows), saved as page-search.png with its OCR transcript. Single-line OCR accepts one missing or substituted first glyph because the caret can overlap it; every remaining character of Search settings must still be recognized from pixels. Blank crops, metadata alone, wrong suffixes and extra surrounding words fail. The full page screenshot remains page.png. Other captions retain exact OCR expectations.
 

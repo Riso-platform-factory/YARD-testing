@@ -22,7 +22,7 @@ managed_case_run() {
             "$python" "$feature_root/$slug/linux-a11y.py" "$app_pid" section "$section"
             wait_until 12 managed_observe "$section"
         done
-        timeout 5s xdotool key --clearmodifiers Escape
+        timeout 5s xdotool key --clearmodifiers ctrl+w
         if [[ $managed_case == locked ]]; then
             click 'Change theme mode'
             trace managed-config-tour-change --message "change refused" --level INFO --event-field reason=managed

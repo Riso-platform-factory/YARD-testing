@@ -8,7 +8,7 @@ def check(rows, phase, search="Search settings", value=None):
     fields = [r for r in rows if r['name'] == search and r['role'] in
               ('entry', 'text', 'ControlType.Edit')]
     if phase == 'closed':
-        assert not fields, 'Settings search remains after Escape'
+        assert not fields, 'Settings search remains after closing its tab'
         assert any(r['name'] == 'Name' and r['focused'] for r in rows), 'Previous Name focus was not restored'
         return
     assert len(fields) == 1, 'Expected one Settings search input'

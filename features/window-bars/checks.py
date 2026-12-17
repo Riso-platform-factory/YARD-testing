@@ -152,7 +152,14 @@ def check_joined_colors(args):
     tb = rel(spec["title_bar"])
     sb = rel(spec["status_bar"])
     mid_x = (tb[0] + tb[2]) // 2
-    tb_mid_rgb, _, _ = dominant_rgb(rows, channels, width, height, mid_x - 30, tb[1] + 2, mid_x + 30, tb[3] - 2)
+    # Native bounds identify genuinely empty page-strip space after the root tab.
+    strip = rel(spec["page_strip"])
+    root = rel(spec["root_tab"])
+    empty_left, empty_right = root[2] + 4, strip[2] - 8
+    if empty_right - empty_left < 8:
+        raise SystemExit("No empty title-bar page-strip space available for color sample")
+    tb_mid_rgb, _, _ = dominant_rgb(rows, channels, width, height,
+                                   empty_left, strip[1] + 3, empty_right, strip[3] - 3)
     sb_mid_rgb, _, _ = dominant_rgb(rows, channels, width, height, mid_x - 30, sb[1] + 2, mid_x + 30, sb[3] - 2)
 
     if mode == "open":

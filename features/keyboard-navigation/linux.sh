@@ -56,6 +56,8 @@ kbnav_case() {
 
             # Tab forward through all enabled controls, skipping Disabled and wrapping to Button.
             kbnav_key Tab
+            kbnav_atspi wait-focus --name yard --role 'page tab' >/dev/null
+            kbnav_key Tab
             info=$(kbnav_atspi wait-focus --name Button --role 'push button')
             id_a=$(kbnav_json "$info" identity)
             after_size=$(kbnav_bounds_size "$info")
@@ -87,9 +89,13 @@ kbnav_case() {
 
             # Wrapping must skip Disabled and return to Button.
             kbnav_key Tab
+            kbnav_atspi wait-focus --name yard --role 'page tab' >/dev/null
+            kbnav_key Tab
             kbnav_atspi wait-focus --identity "$id_a" >/dev/null
 
             # Shift+Tab walks the exact same order backwards.
+            kbnav_key shift+Tab
+            kbnav_atspi wait-focus --name yard --role 'page tab' >/dev/null
             kbnav_key shift+Tab
             kbnav_atspi wait-focus --identity "$id_e" >/dev/null
             kbnav_key shift+Tab
@@ -122,7 +128,11 @@ kbnav_case() {
 
             # Tab out of text input moves focus without inserting a tab character.
             kbnav_key Tab
+            kbnav_atspi wait-focus --name yard --role 'page tab' >/dev/null
+            kbnav_key Tab
             kbnav_atspi wait-focus --identity "$id_a" >/dev/null
+            kbnav_key shift+Tab
+            kbnav_atspi wait-focus --name yard --role 'page tab' >/dev/null
             kbnav_key shift+Tab
             info=$(kbnav_atspi wait-focus --identity "$id_e")
             kbnav_key Return
@@ -133,7 +143,9 @@ kbnav_case() {
             kbnav_start controls
             trace keyboard-nav-tour-init --field mode=controls
 
-            # Tab four times to reach Choice dropdown.
+            # The root page tab is the first stop before the body controls.
+            kbnav_key Tab
+            kbnav_atspi wait-focus --name yard --role 'page tab' >/dev/null
             kbnav_key Tab Tab Tab Tab
             info=$(kbnav_atspi wait-focus --name Choice)
             id_d=$(kbnav_json "$info" identity)
@@ -159,6 +171,8 @@ kbnav_case() {
             kbnav_start modal
             trace keyboard-nav-tour-init --field mode=modal
 
+            kbnav_key Tab
+            kbnav_atspi wait-focus --name yard --role 'page tab' >/dev/null
             kbnav_key Tab
             info=$(kbnav_atspi wait-focus --name 'Open modal with fields' --role 'push button')
             id_a=$(kbnav_json "$info" identity)
@@ -258,6 +272,8 @@ kbnav_case() {
 
             # Tab bar is one stop: lands on Alpha.
             kbnav_key Tab
+            kbnav_atspi wait-focus --name yard --role 'page tab' >/dev/null
+            kbnav_key Tab
             info=$(kbnav_atspi wait-focus --name Alpha)
             id_a=$(kbnav_json "$info" identity)
             sleep 0.15
@@ -330,6 +346,8 @@ kbnav_case() {
                 printf 'Arrows inside Tour input moved focus: %s\n' "$info" >&2
                 return 1
             }
+            kbnav_key Tab
+            kbnav_atspi wait-focus --name yard --role 'page tab' >/dev/null
             kbnav_key Tab
             kbnav_atspi wait-focus --identity "$id_a" >/dev/null
             kbnav_check trace composites "$case_dir/home"

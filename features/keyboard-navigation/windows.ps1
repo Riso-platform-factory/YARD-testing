@@ -205,6 +205,8 @@ function Run-KbNavCase([string]$Name) {
 
                 # Tab forward through enabled controls, skipping Disabled and wrapping to Button.
                 Send-KbNavKey Tab
+                [void](Wait-KbNavFocus -Name 'yard')
+                Send-KbNavKey Tab
                 $fBtn = Wait-KbNavFocus -Name 'Button' -ControlType 'ControlType.Button'
                 if ([Math]::Abs($fBtn.Bounds.Width - $beforeRect.Width) -gt 1 -or
                     [Math]::Abs($fBtn.Bounds.Height - $beforeRect.Height) -gt 1) {
@@ -229,9 +231,13 @@ function Run-KbNavCase([string]$Name) {
 
                 # Wrap skips Disabled and returns to Button.
                 Send-KbNavKey Tab
+                [void](Wait-KbNavFocus -Name 'yard')
+                Send-KbNavKey Tab
                 [void](Wait-KbNavFocus -Identity $fBtn.Identity)
 
                 # Shift+Tab walks backwards in exact order.
+                Send-KbNavKey Tab @('Shift')
+                [void](Wait-KbNavFocus -Name 'yard')
                 Send-KbNavKey Tab @('Shift')
                 [void](Wait-KbNavFocus -Identity $fInput.Identity)
                 Send-KbNavKey Tab @('Shift')
@@ -265,7 +271,11 @@ function Run-KbNavCase([string]$Name) {
 
                 # Tab leaves text input without inserting a tab character.
                 Send-KbNavKey Tab
+                [void](Wait-KbNavFocus -Name 'yard')
+                Send-KbNavKey Tab
                 [void](Wait-KbNavFocus -Identity $fBtn.Identity)
+                Send-KbNavKey Tab @('Shift')
+                [void](Wait-KbNavFocus -Name 'yard')
                 Send-KbNavKey Tab @('Shift')
                 [void](Wait-KbNavFocus -Identity $fInput.Identity)
                 Send-KbNavKey Return
@@ -275,6 +285,8 @@ function Run-KbNavCase([string]$Name) {
             kbnav-dropdown {
                 Start-Yard $feature.tour controls
                 Trace keyboard-nav-tour-init --field mode=controls
+                Send-KbNavKey Tab
+                [void](Wait-KbNavFocus -Name 'yard')
                 foreach ($i in 1..4) { Send-KbNavKey Tab }
                 $fDrop = Wait-KbNavFocus -Name 'Choice'
                 Send-KbNavKey Space
@@ -314,6 +326,8 @@ function Run-KbNavCase([string]$Name) {
                 Start-Yard $feature.tour modal
                 Trace keyboard-nav-tour-init --field mode=modal
 
+                Send-KbNavKey Tab
+                [void](Wait-KbNavFocus -Name 'yard')
                 Send-KbNavKey Tab
                 $fOpen = Wait-KbNavFocus -Name 'Open modal with fields' -ControlType 'ControlType.Button'
                 Send-KbNavKey Return
@@ -400,6 +414,8 @@ function Run-KbNavCase([string]$Name) {
 
                 # Tab bar is one stop: lands on Alpha.
                 Send-KbNavKey Tab
+                [void](Wait-KbNavFocus -Name 'yard')
+                Send-KbNavKey Tab
                 $fAlpha = Wait-KbNavFocus -Name 'Alpha'
                 Start-Sleep -Milliseconds 150
                 Capture-KbNavRect 'tab-alpha' $fAlpha.Bounds
@@ -458,6 +474,8 @@ function Run-KbNavCase([string]$Name) {
                 Send-KbNavKey End
                 Start-Sleep -Milliseconds 120
                 if ((Get-KbNavFocus).Identity -cne $fInput.Identity) { throw 'Arrows in Tour input moved focus.' }
+                Send-KbNavKey Tab
+                [void](Wait-KbNavFocus -Name 'yard')
                 Send-KbNavKey Tab
                 [void](Wait-KbNavFocus -Identity $fAlpha.Identity)
                 Invoke-KbNavCheck trace composites (Join-Path $caseDir home)

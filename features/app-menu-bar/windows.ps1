@@ -1054,7 +1054,10 @@ function Run-FeatureCase([string]$Name) {
 
                 Send-AmbKey Left
                 Trace menu-open --field id=app-menu-4 --field via=keyboard
-                [void](Wait-AmbMenu 'Minimize')
+                $windowMenu = Wait-AmbMenu 'Select Next Page'
+                $pageActions = @($windowMenu.items | Where-Object { $_.Current.ControlType -eq [System.Windows.Automation.ControlType]::MenuItem } | Select-Object -First 3 | ForEach-Object { $_.Current.Name })
+                if (($pageActions -join '|') -cne 'Select Next Page|Select Previous Page|Close Page') { throw 'Window menu page actions are missing or out of order' }
+                ConvertTo-Json -InputObject $pageActions | Set-Content -Encoding UTF8 (Join-Path $caseDir window-menu.json)
 
                 Send-AmbKey Right
                 Trace menu-open --field id=app-menu-5 --field via=keyboard

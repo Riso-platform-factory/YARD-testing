@@ -376,6 +376,8 @@ function Run-WbCase([string]$Name) {
             $spec = @{
                 origin = $origin
                 title_bar = (Get-WbRect $tb.Current.BoundingRectangle)
+                page_strip = (Get-WbRect (Wait-WbNode -Name 'Pages' -ControlType 'ControlType.Tab').Current.BoundingRectangle)
+                root_tab = (Get-WbRect (Wait-WbNode -Name 'yard' -ControlType 'ControlType.TabItem').Current.BoundingRectangle)
                 status_bar = (Get-WbRect $sb.Current.BoundingRectangle)
                 left_side_bar = (Get-WbRect $lb.Current.BoundingRectangle)
                 right_side_bar = (Get-WbRect $rb.Current.BoundingRectangle)
@@ -390,6 +392,8 @@ function Run-WbCase([string]$Name) {
             $spec2 = @{
                 origin = $origin2
                 title_bar = (Get-WbRect $tb.Current.BoundingRectangle)
+                page_strip = (Get-WbRect (Wait-WbNode -Name 'Pages' -ControlType 'ControlType.Tab').Current.BoundingRectangle)
+                root_tab = (Get-WbRect (Wait-WbNode -Name 'yard' -ControlType 'ControlType.TabItem').Current.BoundingRectangle)
                 status_bar = (Get-WbRect $sb.Current.BoundingRectangle)
                 sample_left_x = $sampleLeftX
             } | ConvertTo-Json -Compress -Depth 4
@@ -493,26 +497,21 @@ function Run-WbCase([string]$Name) {
             Click-WbNode (Wait-WbNode -Name 'Workspace' -ControlType 'ControlType.Button')
             Trace item-click --field extension=window_bars_tour --field id=tour-activity --message dispatching
             Trace page-open --field page=workspace --message opened
-            Trace page-bars --field page=workspace --field title_bar=tabs --field status_bar=items
+            Trace page-bars --field page=workspace --field status_bar=tabs
 
             [void](Wait-WbNode -Name 'a.rs')
             $tabB = Wait-WbNode -Name 'b.rs'
             $tabC = Wait-WbNode -Name 'c.rs'
-            [void](Wait-WbNode -Name 'Workspace · a.rs')
             [void](Wait-WbNode -Name 'Close page' -ControlType 'ControlType.Button')
 
-            $mid = Wait-WbNode -Name 'Title Bar · Middle'
-            $toggle = Wait-WbNode -Name 'Toggle Left Side Bar' -ControlType 'ControlType.Button'
-            Driver-Log "Page claimed middle: Title Bar · Middle x=$($mid.Current.BoundingRectangle.X), Toggle Left x=$($toggle.Current.BoundingRectangle.X)"
-            if ($mid.Current.BoundingRectangle.X -ge $toggle.Current.BoundingRectangle.X) {
-                throw "Expected Title Bar · Middle left of Toggle Left Side Bar."
-            }
+            [void](Wait-WbNode -Name 'Workspace' -ControlType 'ControlType.TabItem')
+            Wait-WbAbsent -Name 'Status Bar · Middle'
             Capture page-open $script:yardWindow
 
             # Select b.rs.
             Click-WbNode $tabB
             Trace window-bars-tour-select --field tab=b.rs --message selected
-            [void](Wait-WbNode -Name 'Workspace · b.rs')
+            [void](Wait-WbNode -Name 'Tab: b.rs')
 
             # Hover c.rs and click its close button.
             $cb = $tabC.Current.BoundingRectangle
@@ -540,7 +539,6 @@ function Run-WbCase([string]$Name) {
             [void](Wait-WbNode -Name 'Close page' -ControlType 'ControlType.Button')
             [void](Wait-WbNode -Name 'Search' -NotControlType 'ControlType.Button')
             [void](Wait-WbNode -Name 'Explorer' -NotControlType 'ControlType.Button')
-            [void](Wait-WbNode -Name 'Workspace · a.rs')
             Capture page-remembered $script:yardWindow
 
             # Close page and verify bar middles return.
@@ -548,7 +546,6 @@ function Run-WbCase([string]$Name) {
             Trace page-close --field page=workspace --message closed
             Wait-WbAbsent -Name 'Close page' -ControlType 'ControlType.Button'
             Wait-WbAbsent -Name 'a.rs'
-            Wait-WbAbsent -Name 'Workspace · a.rs'
             [void](Wait-WbNode -Name 'Title Bar · Middle')
             [void](Wait-WbNode -Name 'Status Bar · Middle')
             Capture page-closed $script:yardWindow

@@ -36,6 +36,8 @@ settings_page_case() {
             ;;
         settings-page-escape)
             timeout 5s xdotool key --clearmodifiers Escape
+            settings_page_observe open
+            timeout 5s xdotool key --clearmodifiers ctrl+w
             trace page-close --field page=settings_editor.settings
             settings_page_observe closed
             card returned Accessibility

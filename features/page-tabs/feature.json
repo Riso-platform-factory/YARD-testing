@@ -1,0 +1,46 @@
+{
+  "commit": "26e3fd0b611dc1e286bee718358dac674587b31d",
+  "tour": "A11Y_TOUR",
+  "lifecycle": "a11y_tour",
+  "lifecycle_targets": [
+    "yard_shell",
+    "yard_ui",
+    "settings_editor"
+  ],
+  "build_log": "page-tabs",
+  "label": "page-tabs",
+  "issues": {
+    "linux": 0,
+    "windows": 0
+  },
+  "cases": {
+    "linux": [
+      "page-tabs-root",
+      "page-tabs-settings",
+      "page-tabs-a11y",
+      "page-tabs-trace"
+    ],
+    "windows": [
+      "page-tabs-root",
+      "page-tabs-settings",
+      "page-tabs-a11y",
+      "page-tabs-trace"
+    ]
+  },
+  "runner": {
+    "page-tabs-root": {
+      "value": "1"
+    },
+    "page-tabs-settings": {
+      "value": "1"
+    },
+    "page-tabs-a11y": {
+      "value": "1"
+    },
+    "page-tabs-trace": {
+      "value": "1"
+    }
+  },
+  "check_trace_errors": true
+}
+

@@ -1,6 +1,6 @@
 # i18n runner coverage
 
-YARD `579536069424b23bd8f7feea2d7289ea102ca09d`.
+YARD `26e3fd0b611dc1e286bee718358dac674587b31d`.
 
 Linux and Windows open the Settings page in Vietnamese and require the localized search to be focused. The locale control is a dropdown: select English by its endonym rather than typing a tag into the former text field. The open page, localized field names, saved locale, immediate language application and rebuilt menu-title traces remain checked. Existing toast, palette, fallback and catalog cases retain their checks.
 
