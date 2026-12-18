@@ -168,19 +168,32 @@ class TraceEvidence(unittest.TestCase):
             write(good)
             trace_check(root)
             non_settings = good + [
+                dict(kind='group-start', id=8, name='settings-watch', fields={}),
                 dict(kind='group-start', id=9, name='system-events-start', fields=dict(backend='system')),
+                dict(kind='group-start', id=10, parent=8, name='theme-apply', fields=dict(mode='system', theme='One Light')),
+                dict(kind='line', group=10, target='yard_ui::theme_setting', message='applied', fields={}),
                 dict(kind='line', group=9, target='yard_shell::system_events', message='read system field',
                      fields=dict(field='power_source', value='Unavailable')),
                 dict(kind='line', group=9, target='yard_ui::a11y_preferences', message='effective preferences',
                      fields=dict(high_contrast=False, text_scale=1.0)),
+                dict(kind='group-start', id=11, name='settings-register', fields=dict(section='system_events_tour')),
             ]
             write(non_settings)
+            (root / 'stderr.log').write_text(
+                '5.521s ▶ [app-startup > app-init > settings-watch > theme-apply{mode=system, theme=One Light}]\n',
+                encoding='utf-8',
+            )
             trace_check(root)
+            (root / 'stderr.log').unlink()
             for bad in (good[:1], [], good+[dict(kind='line',fields=dict(value='private'))],
                         good+[dict(kind='line',target='settings_editor::editor',message='changed',fields=dict(value='private'))],
                         [dict(good[0],level='DEBUG'),good[1]],
                         good+[dict(kind='line',message='s44-nomatch-7291')],
-                        good+[dict(kind='line',target='settings_editor::editor',message='search',fields=dict(page='system'))]):
+                        good+[dict(kind='group-start',id=20,name='settings-search',fields=dict(filter='system'))],
+                        good+[dict(kind='line',group=0,target='yard_settings::sections',message='filtered system',fields={})],
+                        good+[dict(kind='line',group=0,target='yard_settings::sections',message='ok',fields=dict(items=['system']))],
+                        good+[dict(kind='line',target='settings_editor::editor',message='search',fields=dict(page='system'))],
+                        good+[dict(kind='line',group=99,target='settings_editor::editor',message='system',fields={})]):
                 write(bad)
                 with self.assertRaises(AssertionError): trace_check(root)
             write(good)
@@ -189,6 +202,13 @@ class TraceEvidence(unittest.TestCase):
                 p.write_text('S44-private-value-7291')
                 with self.subTest(filename=filename), self.assertRaises(AssertionError): trace_check(root)
                 p.unlink()
+
+    def test_windows_settings_groups_checks_visible_area_and_taskbar_failure(self):
+        ps = Path(__file__).with_name('windows.ps1').read_text(encoding='utf-8-sig')
+        self.assertIn('Get-PointerTargetVisibility $Node $script:yardHandle', ps)
+        self.assertIn('Assert-PointerTargetVisible $node $script:yardHandle $Name', ps)
+        self.assertIn('Focused Advanced button not scrolled into view (settings-groups.md:70)', ps)
+        self.assertIn('under the taskbar', ps)
 
 
 class DriverAndReport(unittest.TestCase):

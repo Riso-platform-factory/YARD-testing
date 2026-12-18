@@ -42,8 +42,23 @@ public static class DesktopInput {
     struct MouseInput { public int X, Y; public uint Data, Flags, Time; public UIntPtr Extra; }
     [StructLayout(LayoutKind.Sequential)]
     struct Input { public uint Type; public MouseInput Mouse; }
+    [StructLayout(LayoutKind.Sequential)]
+    struct WindowRect { public int Left, Top, Right, Bottom; }
+    [DllImport("user32.dll", SetLastError = true)]
+    static extern bool GetWindowRect(IntPtr window, out WindowRect rect);
+    [DllImport("user32.dll")]
+    public static extern bool IsZoomed(IntPtr window);
+    [DllImport("user32.dll")]
+    public static extern bool ShowWindow(IntPtr window, int command);
+    [DllImport("user32.dll", SetLastError = true)]
+    public static extern bool MoveWindow(IntPtr window, int x, int y, int width, int height, bool repaint);
     [DllImport("shell32.dll", CharSet = CharSet.Unicode)]
     public static extern int SetCurrentProcessExplicitAppUserModelID(string appId);
+    public static int[] GetWindowBounds(IntPtr window) {
+        WindowRect rect;
+        if (!GetWindowRect(window, out rect)) return null;
+        return new int[] { rect.Left, rect.Top, rect.Right, rect.Bottom };
+    }
     public static IntPtr FindWindow(uint processId, string windowClass, string title) {
         IntPtr result = IntPtr.Zero;
         EnumWindows(delegate(IntPtr window, IntPtr state) {
@@ -308,9 +323,142 @@ function Get-Pattern($Element, $Pattern) {
     if ($Element.TryGetCurrentPattern($Pattern, [ref]$value)) { return $value }
 }
 
+function Get-WorkArea([IntPtr]$Handle = [IntPtr]::Zero) {
+    if ($Handle -ne [IntPtr]::Zero) {
+        $area = [System.Windows.Forms.Screen]::FromHandle($Handle).WorkingArea
+        if ($area.Width -gt 0 -and $area.Height -gt 0) { return $area }
+    }
+    [System.Windows.Forms.Screen]::PrimaryScreen.WorkingArea
+}
+
+function Fit-YardWindowToWorkArea([IntPtr]$Handle) {
+    $wa = Get-WorkArea $Handle
+    if ($wa.Width -le 0 -or $wa.Height -le 0) { return }
+    $bounds = [DesktopInput]::GetWindowBounds($Handle)
+    if ([DesktopInput]::IsZoomed($Handle)) {
+        if ($bounds -and $bounds[0] -ge ($wa.Left - 12) -and $bounds[1] -ge ($wa.Top - 12) -and
+            $bounds[2] -le ($wa.Right + 12) -and $bounds[3] -le ($wa.Bottom + 12)) {
+            return
+        }
+        [void][DesktopInput]::ShowWindow($Handle, 9)
+        Start-Sleep -Milliseconds 100
+        $bounds = [DesktopInput]::GetWindowBounds($Handle)
+    }
+    if ($bounds -and ($bounds[2] - $bounds[0]) -gt 0 -and ($bounds[3] - $bounds[1]) -gt 0) {
+        $curW = $bounds[2] - $bounds[0]
+        $curH = $bounds[3] - $bounds[1]
+        $targetW = [Math]::Min($curW, $wa.Width)
+        $targetH = [Math]::Min($curH, $wa.Height)
+        $targetX = [Math]::Max($wa.Left, [Math]::Min($wa.Right - $targetW, $bounds[0]))
+        $targetY = [Math]::Max($wa.Top, [Math]::Min($wa.Bottom - $targetH, $bounds[1]))
+        if ($bounds[0] -eq $targetX -and $bounds[1] -eq $targetY -and $curW -eq $targetW -and $curH -eq $targetH) {
+            return
+        }
+    } else {
+        $targetX = $wa.X
+        $targetY = $wa.Y
+        $targetW = $wa.Width
+        $targetH = $wa.Height
+    }
+    if (-not [DesktopInput]::MoveWindow($Handle, $targetX, $targetY, $targetW, $targetH, $true)) {
+        throw "MoveWindow to fit work area ($targetX,$targetY ${targetW}x${targetH}) failed."
+    }
+    Start-Sleep -Milliseconds 200
+    Driver-Log "Fitted YARD window to work area ($targetX,$targetY ${targetW}x${targetH}; WorkingArea=$($wa.X),$($wa.Y) $($wa.Width)x$($wa.Height))."
+}
+
+function Test-ElementInWindow($Element, [IntPtr]$Handle) {
+    if (-not $Element -or $Handle -eq [IntPtr]::Zero) { return $false }
+    $target = $Handle.ToInt64()
+    $walker = [System.Windows.Automation.TreeWalker]::RawViewWalker
+    $node = $Element
+    while ($node) {
+        try {
+            if ($node.Current.NativeWindowHandle -eq $target) { return $true }
+            $node = $walker.GetParent($node)
+        } catch [System.Windows.Automation.ElementNotAvailableException] {
+            return $false
+        }
+    }
+    $false
+}
+
+function Get-PointVisibility([int]$X, [int]$Y, [IntPtr]$Handle) {
+    $windowBounds = [System.Windows.Automation.AutomationElement]::FromHandle($Handle).Current.BoundingRectangle
+    $workArea = Get-WorkArea $Handle
+    $inWindow = (-not $windowBounds.IsEmpty) -and ($X -ge $windowBounds.Left) -and ($X -lt $windowBounds.Right) -and ($Y -ge $windowBounds.Top) -and ($Y -lt $windowBounds.Bottom)
+    $inWorkArea = ($workArea.Width -gt 0 -and $workArea.Height -gt 0) -and $workArea.Contains($X, $Y)
+    [pscustomobject]@{
+        Valid = ($inWindow -and $inWorkArea)
+        InWindow = $inWindow
+        InWorkArea = $inWorkArea
+        X = $X
+        Y = $Y
+        WorkArea = $workArea
+    }
+}
+
+function Assert-PointInWindowAndWorkArea([int]$X, [int]$Y, [IntPtr]$Handle, [string]$Label = '') {
+    $vis = Get-PointVisibility $X $Y $Handle
+    if ($vis.Valid) { return $vis }
+    $target = if ($Label) { "Pointer target '$Label'" } else { 'Pointer target' }
+    if (-not $vis.InWindow -and -not $vis.InWorkArea) {
+        throw "$target at ($X, $Y) is outside YARD and outside screen work area (under the taskbar)"
+    }
+    if (-not $vis.InWorkArea) {
+        throw "$target at ($X, $Y) is outside screen work area (under the taskbar)"
+    }
+    throw "$target at ($X, $Y) is outside YARD"
+}
+
+function Get-PointerTargetVisibility($Element, [IntPtr]$Handle) {
+    $bounds = $Element.Current.BoundingRectangle
+    if ($bounds.IsEmpty -or $bounds.Width -le 0 -or $bounds.Height -le 0 -or
+        [double]::IsNaN($bounds.Left) -or [double]::IsNaN($bounds.Top) -or
+        [double]::IsInfinity($bounds.Width) -or [double]::IsInfinity($bounds.Height)) {
+        return [pscustomobject]@{
+            Valid = $false; HasBounds = $false; InWindow = $false; InWorkArea = $false
+            X = 0; Y = 0; WorkArea = (Get-WorkArea $Handle)
+        }
+    }
+    $cx = [int]($bounds.Left + $bounds.Width / 2)
+    $cy = [int]($bounds.Top + $bounds.Height / 2)
+    $vis = Get-PointVisibility $cx $cy $Handle
+    [pscustomobject]@{
+        Valid = $vis.Valid
+        HasBounds = $true
+        InWindow = $vis.InWindow
+        InWorkArea = $vis.InWorkArea
+        X = $cx
+        Y = $cy
+        WorkArea = $vis.WorkArea
+    }
+}
+
+function Assert-PointerTargetVisible($Element, [IntPtr]$Handle, [string]$Label = '') {
+    $name = if ($Label) { $Label } else { $Element.Current.Name }
+    $vis = Get-PointerTargetVisibility $Element $Handle
+    if (-not $vis.HasBounds) {
+        throw "Pointer target '$name' has no visible bounds"
+    }
+    if ($vis.Valid) { return $vis }
+    Assert-PointInWindowAndWorkArea $vis.X $vis.Y $Handle $name
+}
+
 function Click-Element($Element) {
     $bounds = $Element.Current.BoundingRectangle
-    if ($bounds.IsEmpty -or $Element.Current.IsOffscreen) {
+    if ($bounds.IsEmpty -or $bounds.Width -le 0 -or $bounds.Height -le 0) {
+        throw "No visible bounds for '$($Element.Current.Name)'"
+    }
+    if ($script:yardHandle -and $script:yardHandle -ne [IntPtr]::Zero -and (Test-ElementInWindow $Element $script:yardHandle)) {
+        $vis = Assert-PointerTargetVisible $Element $script:yardHandle
+        if ($Element.Current.IsOffscreen) {
+            throw "No visible bounds for '$($Element.Current.Name)'"
+        }
+        [DesktopInput]::Click($vis.X, $vis.Y)
+        return
+    }
+    if ($Element.Current.IsOffscreen) {
         throw "No visible bounds for '$($Element.Current.Name)'"
     }
     [DesktopInput]::Click([int]($bounds.X + $bounds.Width / 2), [int]($bounds.Y + $bounds.Height / 2))
@@ -390,11 +538,12 @@ function Click-Yard([string]$Label, [switch]$Mouse) {
     } while ($timer.Elapsed.TotalSeconds -lt 12)
     if ($button) {
         if ($Mouse) {
+            [void](Assert-PointerTargetVisible $button $handle $Label)
             $bounds = $button.Current.BoundingRectangle
-            if ($bounds.IsEmpty) { throw "Cannot send a mouse click to '$Label' without UIA bounds" }
             $scale = [DesktopInput]::GetDpiForWindow($handle) / 96.0
             $x = [int]($bounds.Left + [Math]::Min(16 * $scale, $bounds.Width / 2))
             $y = [int]($bounds.Y + $bounds.Height / 2)
+            [void](Assert-PointInWindowAndWorkArea $x $y $handle $Label)
             Focus-Window $handle
             [DesktopInput]::ClickWithSendInput($x, $y)
             Driver-Log "YARD button '$Label': SendInput mouse click at ($x, $y), near the left-aligned label"
@@ -443,7 +592,7 @@ function Click-Yard([string]$Label, [switch]$Mouse) {
     $row = if ($Label -eq 'Dismiss') { 74 } else { 48 }
     $x = [int]($bounds.Left + 24 * $scale)
     $y = [int]($bounds.Top + $row * $scale)
-    if ($x -ge $bounds.Right -or $y -ge $bounds.Bottom) { throw "Fallback point is outside YARD HWND $handle" }
+    [void](Assert-PointInWindowAndWorkArea $x $y $handle $Label)
     Driver-Log "Coordinate fallback: no usable UIA bounds for '$Label'; click its card row at ($x, $y)."
     [DesktopInput]::ClickWithSendInput($x, $y)
 }
@@ -490,7 +639,10 @@ function Click-YardVisibleLabel([string]$Label, [string]$Image) {
     $area = $script:yardWindow.Current.BoundingRectangle
     $pixels = [Drawing.Rectangle]::FromLTRB([int]$area.Left, [int]$area.Top, [int]$area.Right, [int]$area.Bottom)
     $origin = ([Drawing.Rectangle]::Intersect([System.Windows.Forms.SystemInformation]::VirtualScreen, $pixels)).Location
-    [DesktopInput]::ClickWithSendInput(($origin.X + $point.x), ($origin.Y + $point.y))
+    $clickX = [int]($origin.X + $point.x)
+    $clickY = [int]($origin.Y + $point.y)
+    [void](Assert-PointInWindowAndWorkArea $clickX $clickY $script:yardHandle $Label)
+    [DesktopInput]::ClickWithSendInput($clickX, $clickY)
     Driver-Log "Clicked uniquely visible '$Label' using $Image.png and its OCR coordinates."
 }
 
@@ -665,6 +817,7 @@ function Start-Yard([string]$TourVariable, [string]$Tour, [string[]]$LaunchArgum
         if ($window -ne [IntPtr]::Zero) { $window }
     } 20
     Driver-Log "Found YARD HWND $handle"
+    Fit-YardWindowToWorkArea $handle
     Focus-Window $handle
     $script:yardHandle = $handle
     $script:yardWindow = [System.Windows.Automation.AutomationElement]::FromHandle($handle)

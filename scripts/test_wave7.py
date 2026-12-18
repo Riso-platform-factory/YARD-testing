@@ -999,6 +999,15 @@ sample_find_second_window
         self.assertIn('ctrl+q', tt)
         self.assertIn("'^q'", tt_win)
 
+    def test_windows_harness_fits_work_area_and_guards_pointer_targets(self):
+        repo = Path(__file__).parents[1]
+        win = (repo / 'scripts/windows.ps1').read_text(encoding='utf-8')
+        self.assertIn('PrimaryScreen.WorkingArea', win)
+        self.assertIn('Fit-YardWindowToWorkArea $handle', win)
+        self.assertIn('Test-ElementInWindow $Element $script:yardHandle', win)
+        self.assertIn('Assert-PointerTargetVisible $Element $script:yardHandle', win)
+        self.assertIn('under the taskbar', win)
+
 
 if __name__ == '__main__':
     unittest.main()

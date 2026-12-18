@@ -56,13 +56,11 @@ function Get-GroupsNode([string]$Name, $Type) {
     }
 }
 function Test-GroupsNodeInWindow($Node) {
-    $b = $Node.Current.BoundingRectangle
-    $w = [System.Windows.Automation.AutomationElement]::FromHandle($script:yardHandle).Current.BoundingRectangle
-    -not $b.IsEmpty -and $b.Width -gt 0 -and $b.Height -gt 0 -and $w.Contains($b.Left + $b.Width/2, $b.Top + $b.Height/2)
+    (Get-PointerTargetVisibility $Node $script:yardHandle).Valid
 }
 function Click-GroupsNode([string]$Name, $Type) {
     $node = Get-GroupsNode $Name $Type
-    if (-not (Test-GroupsNodeInWindow $node)) { throw 'Pointer target outside YARD' }
+    [void](Assert-PointerTargetVisible $node $script:yardHandle $Name)
     Click-Element $node
 }
 function Capture-GroupsNetwork([string]$Name) {
@@ -139,16 +137,24 @@ function Run-FeatureCase([string]$Name) {
                     } while ($scrollTimer.Elapsed.TotalMilliseconds -lt 1000)
                     if (-not $inView) {
                         $node = Get-GroupsNode Advanced ([System.Windows.Automation.ControlType]::Button)
+                        $vis = Get-PointerTargetVisibility $node $script:yardHandle
                         if ($node.Current.HasKeyboardFocus) {
+                            if ($vis.InWindow -and -not $vis.InWorkArea) {
+                                throw "Focused Advanced button not scrolled into view (settings-groups.md:70): target at ($($vis.X), $($vis.Y)) is outside screen work area (under the taskbar)"
+                            }
                             throw 'Focused Advanced button not scrolled into view (settings-groups.md:70)'
                         }
-                        throw 'Pointer target outside YARD'
+                        [void](Assert-PointerTargetVisible $node $script:yardHandle 'Advanced')
                     }
                     [Windows.Forms.SendKeys]::SendWait('{ENTER}')
                     Assert-Groups expanded appearance
                     Capture expanded $script:yardWindow
                     $node = Get-GroupsNode Advanced ([System.Windows.Automation.ControlType]::Button)
-                    if ($node.Current.HasKeyboardFocus -and -not (Test-GroupsNodeInWindow $node)) {
+                    $vis = Get-PointerTargetVisibility $node $script:yardHandle
+                    if ($node.Current.HasKeyboardFocus -and -not $vis.Valid) {
+                        if ($vis.InWindow -and -not $vis.InWorkArea) {
+                            throw "Focused Advanced button not scrolled into view (settings-groups.md:70): target at ($($vis.X), $($vis.Y)) is outside screen work area (under the taskbar)"
+                        }
                         throw 'Focused Advanced button not scrolled into view (settings-groups.md:70)'
                     }
                     Click-GroupsNode Advanced ([System.Windows.Automation.ControlType]::Button)

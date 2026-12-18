@@ -92,11 +92,29 @@ def check(rows, phase, locale='en', page='general'):
                                          'ControlType.Edit', 'ControlType.ComboBox', 'ControlType.Button', 'ControlType.CheckBox'), 'Tab missed page control'
 
 
+def _is_settings_identifier(text):
+    return isinstance(text, str) and text.startswith(('settings-', 'settings_editor'))
+
+
+def _has_search_text(value):
+    if isinstance(value, str):
+        return bool(re.search(r'\bsystem\b', value, re.IGNORECASE))
+    if isinstance(value, dict):
+        return any(_has_search_text(v) for v in value.values())
+    if isinstance(value, list):
+        return any(_has_search_text(v) for v in value)
+    return False
+
+
 def trace_check(directory):
     directory = Path(directory)
     paths = list((directory / 'home/logs').glob('*.jsonl'))
     assert paths, 'Missing lifecycle trace'
-    records = [json.loads(line) for p in paths for line in p.read_text(encoding="utf-8-sig").splitlines() if line.strip()]
+    per_file = [
+        (p, [json.loads(line) for line in p.read_text(encoding="utf-8-sig").splitlines() if line.strip()])
+        for p in paths
+    ]
+    records = [r for _, file_records in per_file for r in file_records]
     selections = [r for r in records if r.get('kind') == 'group-start' and r.get('name') == 'settings-page-select']
     # GroupStart has no level field in this pin; the source uses info_span!.
     assert selections and all(set(r.get('fields', {})) == {'page'} for r in selections), 'Missing page-only selections'
@@ -113,13 +131,29 @@ def trace_check(directory):
             if (r.get('target'), r.get('message')) in non_settings_lines:
                 continue
             assert not any(forbidden.search(k.lower()) for k in r.get('fields', {})), 'Value/search field logged'
+    for p, file_records in per_file:
+        group_names = {
+            r['id']: r.get('name') or ''
+            for r in file_records
+            if r.get('kind') == 'group-start' and 'id' in r
+        }
+        for r in file_records:
+            kind = r.get('kind')
+            if kind == 'group-start':
+                is_settings = _is_settings_identifier(r.get('name')) or _is_settings_identifier(r.get('target'))
+            else:
+                is_settings = (
+                    _is_settings_identifier(r.get('target'))
+                    or _is_settings_identifier(group_names.get(r.get('group')))
+                )
+            if not is_settings:
+                continue
+            assert not _has_search_text(r.get('message')), 'Search text leaked in ' + p.name
+            assert not _has_search_text(r.get('fields', {})), 'Search text leaked in ' + p.name
     for p in [*(directory / 'home/logs').glob('*'), directory / 'stdout.log', directory / 'stderr.log']:
         if p.is_file():
             data = p.read_text(encoding="utf-8-sig", errors='replace')
             assert not any(marker in data for marker in ('s44-nomatch-7291', 'S44-private-value-7291')), 'Private input leaked in ' + p.name
-            # system is a common metadata word: reject it as a quoted field/message value.
-            scrubbed = re.sub(r'"backend":\s*"system"', '"backend":"<sys>"', data)
-            assert not re.search(r'(?::\s*|=)"system"', scrubbed), 'Search text leaked in ' + p.name
 
 
 def dim_check(before, after):
