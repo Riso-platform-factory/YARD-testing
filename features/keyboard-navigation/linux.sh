@@ -286,9 +286,11 @@ kbnav_case() {
             kbnav_start composites
             trace keyboard-nav-tour-init --field mode=composites
 
-            # Tab bar is one stop: lands on Alpha.
+            # Pages tab -> Cases tab -> card Tab bar (one stop: lands on Alpha).
             kbnav_key F6
             kbnav_atspi wait-focus --name 'Keyboard navigation' --role 'page tab' >/dev/null
+            kbnav_key Tab
+            kbnav_atspi wait-focus --name composites --role 'page tab' >/dev/null
             kbnav_key Tab
             info=$(kbnav_atspi wait-focus --name Alpha)
             id_a=$(kbnav_json "$info" identity)
@@ -366,6 +368,8 @@ kbnav_case() {
             kbnav_atspi wait-focus --name Dismiss --role 'push button' >/dev/null
             kbnav_key Tab
             kbnav_atspi wait-focus --name 'Keyboard navigation' --role 'page tab' >/dev/null
+            kbnav_key Tab
+            kbnav_atspi wait-focus --name composites --role 'page tab' >/dev/null
             kbnav_key Tab
             kbnav_atspi wait-focus --identity "$id_a" >/dev/null
             kbnav_check trace composites "$case_dir/home"

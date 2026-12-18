@@ -955,6 +955,50 @@ sample_find_second_window
                         if scenario != 'other-error-in-shutdown':
                             self.assertEqual(known, [])
 
+    def test_non_ascii_powershell_scripts_have_utf8_bom(self):
+        repo = Path(__file__).parents[1]
+        missing = []
+        for path in sorted(repo.rglob('*.ps1')):
+            if '.temp' in path.parts:
+                continue
+            raw = path.read_bytes()
+            has_bom = raw.startswith(b'\xef\xbb\xbf')
+            body = raw[3:] if has_bom else raw
+            if any(byte >= 128 for byte in body) and not has_bom:
+                missing.append(str(path.relative_to(repo)))
+        self.assertEqual(missing, [], f'Non-ASCII PowerShell scripts without UTF-8 BOM: {missing}')
+
+    def test_breadcrumb_chevron_ocr_variants_match_and_wrong_page_fails(self):
+        obs = module('tour-observe')
+        for sample in ('Settings › General', 'Settings » General', 'Settings >» General', 'Settings > General'):
+            self.assertTrue(obs.contains(sample, 'Settings › General'), sample)
+        for wrong in ('Settings » Appearance', 'Settings General'):
+            self.assertFalse(obs.contains(wrong, 'Settings › General'), wrong)
+
+        report = module('results')
+        img = self.home / 'step-3-caption.png'
+        img.write_bytes(b'')
+        for sample in ('Settings » General\n', 'Settings >» General\n'):
+            with patch.object(report, 'run_ocr', return_value=sample):
+                report.ocr(SimpleNamespace(engine='tesseract', image=str(img), text=['Settings › General'],
+                                           phrase=True, wrapped_phrase=False, focused_placeholder=False))
+        for wrong in ('Settings » Appearance\n', 'Settings General\n'):
+            with patch.object(report, 'run_ocr', return_value=wrong), self.assertRaises(SystemExit):
+                report.ocr(SimpleNamespace(engine='tesseract', image=str(img), text=['Settings › General'],
+                                           phrase=True, wrapped_phrase=False, focused_placeholder=False))
+
+    def test_linux_case_functions_are_not_subshells_and_cases_and_close_quits(self):
+        repo = Path(__file__).parents[1]
+        sg = (repo / 'features/settings-groups/linux.sh').read_text(encoding='utf-8')
+        tt = (repo / 'features/tour-tabs/linux.sh').read_text(encoding='utf-8')
+        tt_win = (repo / 'features/tour-tabs/windows.ps1').read_text(encoding='utf-8-sig')
+        self.assertIn('settings_groups_case() {', sg)
+        self.assertNotIn('settings_groups_case() (', sg)
+        self.assertIn('tour_tabs_case() {', tt)
+        self.assertNotIn('tour_tabs_case() (', tt)
+        self.assertIn('ctrl+q', tt)
+        self.assertIn("'^q'", tt_win)
+
 
 if __name__ == '__main__':
     unittest.main()

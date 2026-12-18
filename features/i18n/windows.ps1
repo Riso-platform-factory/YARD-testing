@@ -9,16 +9,33 @@ function Invoke-I18nCheck {
     Driver-Log ($output -join ' ')
 }
 
+function Save-I18nGreetingCrop([string]$ImagePath) {
+    $original = [Drawing.Bitmap]::new($ImagePath)
+    try {
+        $scaled = [Drawing.Bitmap]::new([int]([Math]::Round($original.Width * 1.5)), [int]([Math]::Round($original.Height * 1.5)))
+        $graphics = [Drawing.Graphics]::FromImage($scaled)
+        try {
+            $graphics.InterpolationMode = [Drawing.Drawing2D.InterpolationMode]::HighQualityBicubic
+            $graphics.DrawImage($original, 0, 0, $scaled.Width, $scaled.Height)
+            $path = [IO.Path]::Combine([IO.Path]::GetDirectoryName($ImagePath), ([IO.Path]::GetFileNameWithoutExtension($ImagePath) + '-card.png'))
+            $scaled.Save($path, [Drawing.Imaging.ImageFormat]::Png)
+            return $path
+        } finally { $graphics.Dispose(); $scaled.Dispose() }
+    } finally { $original.Dispose() }
+}
+
 function Read-I18nCard([string]$Image, [string]$Operation, [string[]]$Expected) {
     $timer = [Diagnostics.Stopwatch]::StartNew()
     do {
-        if ($Operation -eq 'greeting' -and $Expected[1] -eq 'en') {
+        $targetPath = Join-Path $caseDir "$Image.png"
+        if ($Operation -eq 'greeting') {
             $scale = [DesktopInput]::GetDpiForWindow($script:yardHandle) / 96.0
-            $region = [Drawing.Rectangle]::new(0, [int](32 * $scale), [int](340 * $scale), [int](300 * $scale))
+            $region = [Drawing.Rectangle]::new(0, [int](32 * $scale), [int](360 * $scale), [int](320 * $scale))
             Capture $Image $script:yardWindow $region
+            $targetPath = Save-I18nGreetingCrop $targetPath
         } else { Capture $Image $script:yardWindow }
         try {
-            Invoke-I18nCheck $Operation $tesseract (Join-Path $caseDir "$Image.png") @Expected
+            Invoke-I18nCheck $Operation $tesseract $targetPath @Expected
             return
         } catch {
             $lastError = $_

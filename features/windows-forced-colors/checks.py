@@ -1347,58 +1347,108 @@ def check_logs(tour_case, home, os_name=None, extra_palette_paths=()):
     assert applies, f"{tour_case}: missing a11y-apply group"
     assert snapshots, f"{tour_case}: missing color-snapshot group"
 
+    def in_shutdown_tour_stop(group_id):
+        current = group_id
+        seen = set()
+        while current is not None and current not in seen:
+            seen.add(current)
+            grp = groups.get(current)
+            if not grp:
+                break
+            if (
+                grp.get("name") == "tour-stop"
+                and grp.get("fields", {}).get("tour") == "windows_forced_colors_tour"
+                and grp.get("fields", {}).get("reason") in ("close", "quit")
+            ):
+                return True
+            current = grp.get("parent")
+        return False
+
+    active_applies = [g for g in applies if not in_shutdown_tour_stop(g["id"])]
+    active_snapshots = [g for g in snapshots if not in_shutdown_tour_stop(g["id"])]
+    shutdown_applies = [g for g in applies if in_shutdown_tour_stop(g["id"])]
+    shutdown_snapshots = [g for g in snapshots if in_shutdown_tour_stop(g["id"])]
+
     # 3. Case-specific group/count assertions.
     if tour_case in FIXED_CASES:
-        startup_reads = [
+        fixture_reads = [
             r for r in palette_reads
             if record_index[id(groups[r["group"]])] > init_idx
-            and r["fields"] == {"trigger": "startup", "available": True, "changed": True}
+            and groups[r["group"]].get("fields", {}).get("source") == "test"
+            and r["fields"].get("trigger") in ("startup", "notification")
+            and r["fields"].get("available") is True
+            and r["fields"].get("changed") is True
         ]
-        assert startup_reads, (
-            f"{tour_case}: missing startup palette read (available=True, changed=True) after {INIT_GROUP}: {palette_reads}"
+        assert fixture_reads, (
+            f"{tour_case}: missing test-fixture palette read (available=True, changed=True) after {INIT_GROUP}: {palette_reads}"
         )
-        pref_id = startup_reads[-1]["group"]
+        pref_id = fixture_reads[-1]["group"]
         pref_applies = [g for g in applies if is_descendant(groups, g["id"], pref_id)]
         pref_snapshots = [g for g in snapshots if is_descendant(groups, g["id"], pref_id)]
         assert pref_applies and pref_applies[-1]["fields"].get("forced_colors") is True, (
-            f"{tour_case}: expected a11y-apply forced_colors=True under startup a11y-preferences: {pref_applies}"
+            f"{tour_case}: expected a11y-apply forced_colors=True under fixture a11y-preferences: {pref_applies}"
         )
         assert pref_snapshots and pref_snapshots[-1]["fields"].get("forced_colors") is True, (
-            f"{tour_case}: expected color-snapshot forced_colors=True under startup a11y-preferences: {pref_snapshots}"
+            f"{tour_case}: expected color-snapshot forced_colors=True under fixture a11y-preferences: {pref_snapshots}"
         )
-        assert applies[-1]["fields"].get("forced_colors") is True, f"{tour_case}: last a11y-apply: {applies[-1]}"
-        assert snapshots[-1]["fields"].get("forced_colors") is True, f"{tour_case}: last color-snapshot: {snapshots[-1]}"
+        assert active_applies and active_applies[-1]["fields"].get("forced_colors") is True, (
+            f"{tour_case}: last active a11y-apply: {active_applies[-1] if active_applies else None}"
+        )
+        assert active_snapshots and active_snapshots[-1]["fields"].get("forced_colors") is True, (
+            f"{tour_case}: last active color-snapshot: {active_snapshots[-1] if active_snapshots else None}"
+        )
+        if shutdown_applies:
+            assert shutdown_applies[-1]["fields"].get("forced_colors") is False, (
+                f"{tour_case}: shutdown tour-stop did not clear forced_colors: {shutdown_applies[-1]}"
+            )
+        if shutdown_snapshots:
+            assert shutdown_snapshots[-1]["fields"].get("forced_colors") is False, (
+                f"{tour_case}: shutdown tour-stop snapshot kept forced_colors: {shutdown_snapshots[-1]}"
+            )
 
     elif tour_case == "unavailable":
-        startup_reads = [
+        fixture_reads = [
             r for r in palette_reads
             if record_index[id(groups[r["group"]])] > init_idx
-            and r["fields"] == {"trigger": "startup", "available": False, "changed": False}
+            and groups[r["group"]].get("fields", {}).get("source") == "test"
+            and r["fields"].get("trigger") in ("startup", "notification")
+            and r["fields"].get("available") is False
+            and r["fields"].get("changed") is False
         ]
-        assert startup_reads, (
-            f"unavailable: missing startup palette read (available=False, changed=False) after {INIT_GROUP}: {palette_reads}"
+        assert fixture_reads, (
+            f"unavailable: missing test-fixture palette read (available=False, changed=False) after {INIT_GROUP}: {palette_reads}"
         )
-        pref_id = startup_reads[-1]["group"]
+        pref_id = fixture_reads[-1]["group"]
         pref_applies = [g for g in applies if is_descendant(groups, g["id"], pref_id)]
         pref_snapshots = [g for g in snapshots if is_descendant(groups, g["id"], pref_id)]
         assert pref_applies and pref_applies[-1]["fields"].get("forced_colors") is False, (
-            f"unavailable: expected a11y-apply forced_colors=False under startup a11y-preferences: {pref_applies}"
+            f"unavailable: expected a11y-apply forced_colors=False under fixture a11y-preferences: {pref_applies}"
         )
         assert pref_applies[-1]["fields"].get("high_contrast") is True, (
-            f"unavailable: expected high_contrast=True fallback under startup a11y-preferences: {pref_applies[-1]}"
+            f"unavailable: expected high_contrast=True fallback under fixture a11y-preferences: {pref_applies[-1]}"
         )
         assert pref_snapshots and pref_snapshots[-1]["fields"].get("forced_colors") is False, (
-            f"unavailable: expected color-snapshot forced_colors=False under startup a11y-preferences: {pref_snapshots}"
+            f"unavailable: expected color-snapshot forced_colors=False under fixture a11y-preferences: {pref_snapshots}"
         )
         assert "high contrast" in str(pref_snapshots[-1]["fields"].get("theme", "")).casefold(), (
-            f"unavailable: expected bundled high-contrast theme under startup a11y-preferences: {pref_snapshots[-1]}"
+            f"unavailable: expected bundled high-contrast theme under fixture a11y-preferences: {pref_snapshots[-1]}"
         )
-        assert applies[-1]["fields"].get("forced_colors") is False, f"unavailable: last a11y-apply: {applies[-1]}"
-        assert applies[-1]["fields"].get("high_contrast") is True, f"unavailable: last a11y-apply high_contrast: {applies[-1]}"
-        assert snapshots[-1]["fields"].get("forced_colors") is False, f"unavailable: last color-snapshot: {snapshots[-1]}"
-        assert "high contrast" in str(snapshots[-1]["fields"].get("theme", "")).casefold(), (
-            f"unavailable: last color-snapshot theme: {snapshots[-1]}"
+        assert active_applies and active_applies[-1]["fields"].get("forced_colors") is False, (
+            f"unavailable: last active a11y-apply: {active_applies[-1] if active_applies else None}"
         )
+        assert active_applies[-1]["fields"].get("high_contrast") is True, (
+            f"unavailable: last active a11y-apply high_contrast: {active_applies[-1]}"
+        )
+        assert active_snapshots and active_snapshots[-1]["fields"].get("forced_colors") is False, (
+            f"unavailable: last active color-snapshot: {active_snapshots[-1] if active_snapshots else None}"
+        )
+        assert "high contrast" in str(active_snapshots[-1]["fields"].get("theme", "")).casefold(), (
+            f"unavailable: last active color-snapshot theme: {active_snapshots[-1]}"
+        )
+        if shutdown_applies:
+            assert shutdown_applies[-1]["fields"].get("forced_colors") is False, (
+                f"unavailable: shutdown tour-stop set forced_colors: {shutdown_applies[-1]}"
+            )
 
     elif tour_case == "transition":
         step_groups = groups_named(STEP_GROUP)
@@ -1563,6 +1613,13 @@ def check_logs(tour_case, home, os_name=None, extra_palette_paths=()):
             scrubbed = dict(fields)
             if name == INIT_GROUP and allowed_init_slug and scrubbed.get("case") == allowed_init_slug:
                 scrubbed.pop("case", None)
+            elif (
+                name == "tour-case"
+                and allowed_init_slug
+                and scrubbed.get("tour") == "windows_forced_colors_tour"
+                and scrubbed.get("case") == allowed_init_slug
+            ):
+                scrubbed.pop("case", None)
             entry = f"group {name} {json.dumps(scrubbed, sort_keys=True)}".lower()
             all_entries.append(("lifecycle.jsonl", entry))
             if is_scoped_group_name(name):
@@ -1597,6 +1654,10 @@ def check_logs(tour_case, home, os_name=None, extra_palette_paths=()):
                 stripped = stripped.replace(
                     f"{INIT_GROUP}{{case={allowed_init_slug}}}",
                     f"{INIT_GROUP}{{}}",
+                )
+                stripped = stripped.replace(
+                    f"tour-case{{tour=windows_forced_colors_tour, case={allowed_init_slug}}}",
+                    "tour-case{tour=windows_forced_colors_tour}",
                 )
             low = stripped.lower()
             all_entries.append((stream_name, low))

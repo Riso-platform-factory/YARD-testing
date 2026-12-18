@@ -20,15 +20,24 @@ function Read-PageTabsNode($Element, $Parent, $Rows) {
     }
 }
 function Assert-PageTabs([string]$Phase, [string]$Locale='en') {
-    [void](Wait-Observation "Page tabs $Phase $Locale" {
-        $window = [System.Windows.Automation.AutomationElement]::FromHandle($script:yardHandle)
-        $rows = [System.Collections.Generic.List[object]]::new()
-        Read-PageTabsNode $window $null $rows
-        $path = Join-Path $caseDir "$Locale-$Phase-uia.json"
-        ConvertTo-Json -InputObject @($rows.ToArray()) -Depth 8 | Set-Content -Encoding UTF8 $path
-        & python $pageTabsChecks tree $path $Phase $Locale
-        $LASTEXITCODE -eq 0
-    })
+    $state = @{ error = '' }
+    try {
+        [void](Wait-Observation "Page tabs $Phase $Locale" {
+            $window = [System.Windows.Automation.AutomationElement]::FromHandle($script:yardHandle)
+            $rows = [System.Collections.Generic.List[object]]::new()
+            Read-PageTabsNode $window $null $rows
+            $path = Join-Path $caseDir "$Locale-$Phase-uia.json"
+            ConvertTo-Json -InputObject @($rows.ToArray()) -Depth 8 | Set-Content -Encoding UTF8 $path
+            $ErrorActionPreference = 'Continue'
+            $output = & python -X utf8 $pageTabsChecks tree $path $Phase $Locale 2>&1
+            if ($LASTEXITCODE -eq 0) { return $true }
+            $state.error = (($output | ForEach-Object { "$_" }) | Select-Object -Last 3) -join ' '
+            $false
+        })
+    } catch {
+        if ($state.error) { throw "$($_.Exception.Message): $($state.error)" }
+        throw
+    }
 }
 function Set-PageTabsLocale([string]$Locale) {
     & python (Join-Path $PSScriptRoot '../i18n/checks.py') seed (Join-Path $caseDir home) $Locale

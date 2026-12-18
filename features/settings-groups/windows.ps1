@@ -23,15 +23,24 @@ function Read-GroupsNode($Element, $Parent, $Rows) {
     }
 }
 function Assert-Groups([string]$Phase, [string]$Page='general', [string]$Locale='en') {
-    [void](Wait-Observation "Settings groups $Phase $Page $Locale" {
-        $script:yardWindow = [System.Windows.Automation.AutomationElement]::FromHandle($script:yardHandle)
-        $rows = [System.Collections.Generic.List[object]]::new()
-        Read-GroupsNode $script:yardWindow $null $rows
-        $path = Join-Path $caseDir "$Locale-$Phase-$Page-uia.json"
-        ConvertTo-Json -InputObject @($rows.ToArray()) -Depth 8 | Set-Content -Encoding UTF8 $path
-        & python $groupsChecks tree $path $Phase $Locale $Page
-        $LASTEXITCODE -eq 0
-    })
+    $state = @{ error = '' }
+    try {
+        [void](Wait-Observation "Settings groups $Phase $Page $Locale" {
+            $script:yardWindow = [System.Windows.Automation.AutomationElement]::FromHandle($script:yardHandle)
+            $rows = [System.Collections.Generic.List[object]]::new()
+            Read-GroupsNode $script:yardWindow $null $rows
+            $path = Join-Path $caseDir "$Locale-$Phase-$Page-uia.json"
+            ConvertTo-Json -InputObject @($rows.ToArray()) -Depth 8 | Set-Content -Encoding UTF8 $path
+            $ErrorActionPreference = 'Continue'
+            $output = & python -X utf8 $groupsChecks tree $path $Phase $Locale $Page 2>&1
+            if ($LASTEXITCODE -eq 0) { return $true }
+            $state.error = (($output | ForEach-Object { "$_" }) | Select-Object -Last 3) -join ' '
+            $false
+        })
+    } catch {
+        if ($state.error) { throw "$($_.Exception.Message): $($state.error)" }
+        throw
+    }
 }
 function Get-GroupsNode([string]$Name, $Type) {
     Wait-Observation "Settings node $Name" {
@@ -151,15 +160,10 @@ function Run-FeatureCase([string]$Name) {
             [Windows.Forms.SendKeys]::SendWait('^+w')
             if (-not $script:app.WaitForExit(10000)) { throw 'YARD window did not close' }
             $script:app.WaitForExit()
+            $script:app = $null
             if ($Name -eq 'settings-groups-trace') { Invoke-GroupsCheck trace $caseDir }
         } finally {
-            try {
-                if ($script:app -and -not $script:app.HasExited) {
-                    Focus-Window $script:yardHandle
-                    [Windows.Forms.SendKeys]::SendWait('^+w')
-                    if (-not $script:app.WaitForExit(10000)) { throw 'YARD cleanup did not close the window' }
-                }
-            } finally { Set-GroupsLocale en }
+            Set-GroupsLocale en
         }
     })
 }

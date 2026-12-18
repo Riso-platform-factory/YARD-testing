@@ -26,6 +26,12 @@ i18n_capture() {
     i18n_check "$operation" tesseract "$image" "$@"
 }
 
+i18n_caption() {
+    local image=$1 expected=$2
+    timeout 8s import -window "$yard_window" -resize 200% "$case_dir/$image.png" &&
+        "$python" "$scripts/tour-observe.py" "$case_dir/$image.png" "$expected" --pid "$app_pid"
+}
+
 i18n_key() {
     timeout 5s xdotool key --clearmodifiers "$@"
 }
@@ -67,11 +73,11 @@ i18n_case() {
         click 'Đổi ngôn ngữ'
         i18n_locale en system
         i18n_check verify "$home" system
-        card system 'Language: System (en)'
+        wait_until 10 i18n_caption system 'Language: System (en)'
         click 'Change language'
         trace locale-apply --field status=matched --field source=setting --message applied
         i18n_check verify "$home" en
-        card english 'Language: English (en)'
+        wait_until 10 i18n_caption english 'Language: English (en)'
         return
     fi
     if [[ $case_name == i18n-toast ]]; then

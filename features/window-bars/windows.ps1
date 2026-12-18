@@ -1,4 +1,4 @@
-$wbChecks = Join-Path $PSScriptRoot checks.py
+﻿$wbChecks = Join-Path $PSScriptRoot checks.py
 
 if (-not ('WbNative' -as [type])) {
     Add-Type -TypeDefinition @'

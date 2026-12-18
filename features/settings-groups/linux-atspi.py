@@ -17,13 +17,40 @@ def command(*args):
     subprocess.run(args, check=True, timeout=8)
 
 
+def output_of(*args):
+    return subprocess.check_output(args, text=True, timeout=8).strip()
+
+
+def window_box(pid):
+    wids = [line.strip() for line in output_of('xdotool', 'search', '--onlyvisible', '--pid', str(pid)).splitlines() if line.strip().isdigit()]
+    boxes = []
+    for wid in wids:
+        vals = {}
+        try:
+            for line in output_of('xwininfo', '-id', wid).splitlines():
+                s = line.strip()
+                if s.startswith('Absolute upper-left X:'): vals['x'] = int(s.split(':', 1)[1].strip())
+                elif s.startswith('Absolute upper-left Y:'): vals['y'] = int(s.split(':', 1)[1].strip())
+                elif s.startswith('Width:'): vals['w'] = int(s.split(':', 1)[1].strip())
+                elif s.startswith('Height:'): vals['h'] = int(s.split(':', 1)[1].strip())
+        except (ValueError, subprocess.SubprocessError):
+            vals = {}
+        if len(vals) != 4:
+            geometry = dict(line.split('=', 1) for line in output_of('xdotool', 'getwindowgeometry', '--shell', wid).splitlines() if '=' in line)
+            vals = dict(x=int(geometry['X']), y=int(geometry['Y']), w=int(geometry['WIDTH']), h=int(geometry['HEIGHT']))
+        if vals['w'] > 50 and vals['h'] > 50:
+            boxes.append((wid, vals['x'], vals['y'], vals['w'], vals['h']))
+    assert boxes, 'No visible YARD window'
+    return max(boxes, key=lambda item: item[3] * item[4])
+
+
 def snapshot(pid):
     rows = []
     def walk(node, parent):
         state = node.get_state_set()
         content = read_atspi_text(node, Atspi)
         component = node.get_component_iface()
-        b = component.get_extents(Atspi.CoordType.SCREEN) if component else None
+        b = component.get_extents(Atspi.CoordType.WINDOW) if component else None
         expandable = state.contains(Atspi.StateType.EXPANDABLE)
         row = dict(id=len(rows), parent=parent, name=node.get_name() or '', role=node.get_role_name(),
                    focused=state.contains(Atspi.StateType.FOCUSED), selected=state.contains(Atspi.StateType.SELECTED),
@@ -65,15 +92,15 @@ def run(pid, directory, case, locale):
     def click(name, roles, rows):
         node = one(rows, name, roles)
         x,y,w,h = node['bounds']
-        window = next(r for r in rows if r['role'] in ('frame', 'window'))['bounds']
-        wx,wy,ww,wh = window
-        assert w > 0 and h > 0 and wx <= x+w/2 < wx+ww and wy <= y+h/2 < wy+wh, 'Pointer target outside YARD'
-        command('xdotool', 'mousemove', '--sync', str(int(x+w/2)), str(int(y+h/2)), 'click', '1')
+        _,wx,wy,ww,wh = window_box(pid)
+        assert w > 0 and h > 0 and 0 <= x+w/2 < ww and 0 <= y+h/2 < wh, 'Pointer target outside YARD'
+        command('xdotool', 'mousemove', '--sync', str(wx+int(x+w/2)), str(wy+int(y+h/2)), 'click', '1')
     def shot(name): command('import', '-window', 'root', str(directory / (locale+'-'+name+'.png')))
     def network_crop(rows, name):
         x,y,w,h = one(rows, 'Network', OPTIONS)['bounds']
+        wid = window_box(pid)[0]
         # Exclude the icon and row border, retaining the label only.
-        command('import', '-window', 'root', '-crop', f'{max(1,w-48)}x{max(1,h-8)}+{x+40}+{y+4}', str(directory / (name+'.png')))
+        command('import', '-window', wid, '-crop', f'{max(1,w-48)}x{max(1,h-8)}+{x+40}+{y+4}', str(directory / (name+'.png')))
     rows = observe('page')
     shot('general')
     if case.endswith('keyboard-a11y'):

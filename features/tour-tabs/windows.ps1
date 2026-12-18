@@ -34,15 +34,24 @@ function Assert-TourTabs($Spec, [string]$Label) {
     # Pass JSON as a file to preserve quotes across native PowerShell invocation.
     $specPath = Join-Path $caseDir "$Label-spec.json"
     $specJson | Set-Content -Encoding UTF8 $specPath
-    [void](Wait-Observation "Tour evidence $Label" {
-        $root = [System.Windows.Automation.AutomationElement]::FromHandle($script:yardHandle)
-        $rows = [System.Collections.Generic.List[object]]::new()
-        Read-TourTabsNode $root $null $rows
-        $path = Join-Path $caseDir "$Label-uia.json"
-        ConvertTo-Json -InputObject @($rows.ToArray()) -Depth 8 | Set-Content -Encoding UTF8 $path
-        & python $tourTabsChecks tree $path "@$specPath"
-        $LASTEXITCODE -eq 0
-    })
+    $state = @{ error = '' }
+    try {
+        [void](Wait-Observation "Tour evidence $Label" {
+            $root = [System.Windows.Automation.AutomationElement]::FromHandle($script:yardHandle)
+            $rows = [System.Collections.Generic.List[object]]::new()
+            Read-TourTabsNode $root $null $rows
+            $path = Join-Path $caseDir "$Label-uia.json"
+            ConvertTo-Json -InputObject @($rows.ToArray()) -Depth 8 | Set-Content -Encoding UTF8 $path
+            $ErrorActionPreference = 'Continue'
+            $output = & python -X utf8 $tourTabsChecks tree $path "@$specPath" 2>&1
+            if ($LASTEXITCODE -eq 0) { return $true }
+            $state.error = (($output | ForEach-Object { "$_" }) | Select-Object -Last 3) -join ' '
+            $false
+        })
+    } catch {
+        if ($state.error) { throw "$($_.Exception.Message): $($state.error)" }
+        throw
+    }
     Capture $Label ([System.Windows.Automation.AutomationElement]::FromHandle($script:yardHandle))
 }
 function Invoke-TourTabsChild {
@@ -116,11 +125,17 @@ function Invoke-TourTabsScenario([string]$Scenario) {
         }
         $i++
     }
-    [Windows.Forms.SendKeys]::SendWait('^+w')
+    Focus-Window $script:yardHandle
+    $exitKey = if ($Scenario -eq 'cases-and-close') { '^q' } else { '^+w' }
+    [Windows.Forms.SendKeys]::SendWait($exitKey)
     if (-not $script:app.WaitForExit(15000)) { throw 'YARD did not close' }
     $script:app.WaitForExit()
-    & python $tourTabsChecks trace $caseDir $Scenario
-    if ($LASTEXITCODE -ne 0) { throw 'Tour trace evidence failed' }
+    $script:app = $null
+    $ErrorActionPreference = 'Continue'
+    $traceOutput = & python -X utf8 $tourTabsChecks trace $caseDir $Scenario 2>&1
+    $traceExit = $LASTEXITCODE
+    $ErrorActionPreference = 'Stop'
+    if ($traceExit -ne 0) { throw ("Tour trace evidence failed: " + (($traceOutput | ForEach-Object { "$_" }) -join ' ')) }
 }
 function Run-FeatureCase([string]$Name) {
     [void](Run-Case $Name {
@@ -128,7 +143,7 @@ function Run-FeatureCase([string]$Name) {
         $homePath = Join-Path $caseDir home
         Remove-Item Env:DATA_TABLE_TOUR, Env:RICH_TEXT_TOUR -ErrorAction SilentlyContinue
         $locale = if ($Name -eq 'tour-tabs-language') { 'vi' } else { 'en' }
-        & python (Join-Path $tourTabsRoot ../i18n/checks.py) seed $homePath $locale
+        & python -X utf8 (Join-Path $tourTabsRoot ../i18n/checks.py) seed $homePath $locale
         if ($LASTEXITCODE -ne 0) { throw 'Locale fixture failed' }
         try {
             if ($Name -eq 'tour-tabs-variables') { $env:DATA_TABLE_TOUR='selection'; $env:RICH_TEXT_TOUR='links' }
@@ -141,14 +156,9 @@ function Run-FeatureCase([string]$Name) {
                 Invoke-TourTabsScenario unknown
             }
         } finally {
-            if ($script:app -and -not $script:app.HasExited) {
-                Focus-Window $script:yardHandle
-                [Windows.Forms.SendKeys]::SendWait('^+w')
-                if (-not $script:app.WaitForExit(15000)) { Stop-TestProcess $script:app }
-            }
             $caseDir = $originalDirectory
             Remove-Item Env:DATA_TABLE_TOUR, Env:RICH_TEXT_TOUR -ErrorAction SilentlyContinue
-            & python (Join-Path $tourTabsRoot ../i18n/checks.py) seed $homePath en
+            & python -X utf8 (Join-Path $tourTabsRoot ../i18n/checks.py) seed $homePath en
         }
     })
 }

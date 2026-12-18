@@ -10,8 +10,8 @@ def contains(text, expected):
     if expected == 'Registered':
         # "Not registered" is the opposite state, not acceptable evidence.
         return any(line.strip().casefold() == 'registered' for line in text.splitlines())
-    normalized = ' '.join(text.casefold().replace('›','>').split())
-    needle = ' '.join(expected.casefold().replace('›','>').split())
+    normalized = ' '.join(re.sub(r'[›»>]+', '>', text.casefold()).split())
+    needle = ' '.join(re.sub(r'[›»>]+', '>', expected.casefold()).split())
     return re.search(r'(?<!\w)' + re.escape(needle) + r'(?!\w)', normalized) is not None
 
 

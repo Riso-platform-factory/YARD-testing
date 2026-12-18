@@ -434,6 +434,123 @@ class WindowsForcedColorsChecksTest(unittest.TestCase):
                 with self.assertRaisesRegex(AssertionError, "log privacy violations"):
                     checks.check_logs("live", home, os_name="windows", extra_palette_paths=[str(extra_pal)])
 
+    def test_logs_allows_s45_tour_case_span_and_windows_case_button_and_shutdown_stop(self):
+        # 1. Fixed case with S45 tour-case span (Linux/Windows) + Windows trigger=notification + shutdown tour-stop restore.
+        for slug in ("aquatic", "desert", "dusk", "night-sky", "custom"):
+            with self.subTest(slug=slug):
+                home = self.root / f"forced-colors-{slug}" / "home"
+                records = [
+                    dict(kind="run-start", t=10, name="yard", version="0.1.0", identifier="vn.risotech.yard", os="windows"),
+                    dict(kind="group-start", t=20, id=1, parent=None, name="app-startup", fields={}, thread="main"),
+                    dict(kind="group-start", t=22, id=2, parent=1, name="a11y-preferences", fields={"source": "windows"}, thread="main"),
+                    dict(kind="line", t=23, group=2, level="DEBUG", target="yard_ui::a11y_preferences", message="",
+                         fields={"trigger": "startup", "available": False, "changed": False}),
+                    dict(kind="group-start", t=24, id=3, parent=2, name="a11y-apply",
+                         fields={"forced_colors": False, "high_contrast": False}, thread="main"),
+                    dict(kind="group-end", t=25, id=3, outcome="success"),
+                    dict(kind="group-end", t=26, id=2, outcome="success"),
+                    dict(kind="group-start", t=30, id=5, parent=1, name="windows-forced-colors-tour-init",
+                         fields={"case": slug}, thread="main"),
+                    dict(kind="group-end", t=31, id=5, outcome="success"),
+                    dict(kind="group-start", t=40, id=10, parent=None, name="tour-case",
+                         fields={"tour": "windows_forced_colors_tour", "case": slug}, thread="main"),
+                    dict(kind="group-start", t=41, id=11, parent=10, name="windows-forced-colors-tour-init",
+                         fields={"case": slug}, thread="main"),
+                    dict(kind="group-end", t=42, id=11, outcome="success"),
+                    dict(kind="group-start", t=43, id=12, parent=10, name="a11y-preferences",
+                         fields={"source": "test"}, thread="main"),
+                    dict(kind="line", t=44, group=12, level="DEBUG", target="yard_ui::a11y_preferences", message="",
+                         fields={"trigger": "notification", "available": True, "changed": True}),
+                    dict(kind="group-start", t=45, id=13, parent=12, name="a11y-apply",
+                         fields={"forced_colors": True, "high_contrast": True}, thread="main"),
+                    dict(kind="group-start", t=46, id=14, parent=13, name="color-snapshot",
+                         fields={"theme": "One Dark", "forced_colors": True}, thread="main"),
+                    dict(kind="group-end", t=47, id=14, outcome="success"),
+                    dict(kind="group-end", t=48, id=13, outcome="success"),
+                    dict(kind="group-end", t=49, id=12, outcome="success"),
+                    dict(kind="group-end", t=50, id=10, outcome="success"),
+                    dict(kind="group-start", t=60, id=20, parent=None, name="tour-stop",
+                         fields={"tour": "windows_forced_colors_tour", "reason": "close"}, thread="main"),
+                    dict(kind="group-start", t=61, id=21, parent=20, name="a11y-preferences",
+                         fields={"source": "windows"}, thread="main"),
+                    dict(kind="line", t=62, group=21, level="DEBUG", target="yard_ui::a11y_preferences", message="",
+                         fields={"trigger": "startup", "available": False, "changed": False}),
+                    dict(kind="group-start", t=63, id=22, parent=21, name="a11y-apply",
+                         fields={"forced_colors": False, "high_contrast": False}, thread="main"),
+                    dict(kind="group-start", t=64, id=23, parent=22, name="color-snapshot",
+                         fields={"theme": "One Dark", "forced_colors": False}, thread="main"),
+                    dict(kind="group-end", t=65, id=23, outcome="success"),
+                    dict(kind="group-end", t=66, id=22, outcome="success"),
+                    dict(kind="group-end", t=67, id=21, outcome="success"),
+                    dict(kind="group-end", t=68, id=20, outcome="success"),
+                    dict(kind="group-end", t=70, id=1, outcome="success"),
+                    dict(kind="run-end", t=71),
+                ]
+                stderr = (
+                    f"  1.000s ▶ [app-running > tour-case{{tour=windows_forced_colors_tour, case={slug}}} "
+                    f"> a11y-preferences{{source=test}} > a11y-apply{{forced_colors=true}}]\n"
+                )
+                write_trace(home, records, stderr=stderr)
+                checks.check_logs(slug, home, os_name="windows")
+
+                if slug in checks.THEME_CASE_SLUGS:
+                    # Same case name in a different span or outside tour-case still fails privacy.
+                    bad_stderr = (
+                        f"  1.000s ▶ [app-running > tour-case{{tour=other_tour, case={slug}}} "
+                        f"> a11y-preferences{{source=test}}]\n"
+                    )
+                    write_trace(home, records, stderr=bad_stderr)
+                    with self.assertRaisesRegex(AssertionError, "log privacy violations"):
+                        checks.check_logs(slug, home, os_name="windows")
+
+        # 2. Unavailable case with Windows trigger=notification under source=test and shutdown tour-stop restore.
+        home = self.root / "forced-colors-unavailable-s45" / "home"
+        records = [
+            dict(kind="run-start", t=10, name="yard", version="0.1.0", identifier="vn.risotech.yard", os="windows"),
+            dict(kind="group-start", t=20, id=1, parent=None, name="app-startup", fields={}, thread="main"),
+            dict(kind="group-start", t=30, id=5, parent=1, name="windows-forced-colors-tour-init",
+                 fields={"case": "unavailable"}, thread="main"),
+            dict(kind="group-end", t=31, id=5, outcome="success"),
+            dict(kind="group-start", t=40, id=10, parent=None, name="tour-case",
+                 fields={"tour": "windows_forced_colors_tour", "case": "unavailable"}, thread="main"),
+            dict(kind="group-start", t=41, id=11, parent=10, name="windows-forced-colors-tour-init",
+                 fields={"case": "unavailable"}, thread="main"),
+            dict(kind="group-end", t=42, id=11, outcome="success"),
+            dict(kind="group-start", t=43, id=12, parent=10, name="a11y-preferences",
+                 fields={"source": "test"}, thread="main"),
+            dict(kind="line", t=44, group=12, level="WARN", target="yard_ui::a11y_preferences",
+                 message=checks.UNAVAILABLE_WARN, fields={}),
+            dict(kind="line", t=45, group=12, level="DEBUG", target="yard_ui::a11y_preferences", message="",
+                 fields={"trigger": "notification", "available": False, "changed": False}),
+            dict(kind="group-start", t=46, id=13, parent=12, name="a11y-apply",
+                 fields={"forced_colors": False, "high_contrast": True}, thread="main"),
+            dict(kind="group-start", t=47, id=14, parent=13, name="color-snapshot",
+                 fields={"theme": "Dark High Contrast", "forced_colors": False}, thread="main"),
+            dict(kind="group-end", t=48, id=14, outcome="success"),
+            dict(kind="group-end", t=49, id=13, outcome="success"),
+            dict(kind="group-end", t=50, id=12, outcome="success"),
+            dict(kind="group-end", t=51, id=10, outcome="success"),
+            dict(kind="group-start", t=60, id=20, parent=None, name="tour-stop",
+                 fields={"tour": "windows_forced_colors_tour", "reason": "close"}, thread="main"),
+            dict(kind="group-start", t=61, id=21, parent=20, name="a11y-preferences",
+                 fields={"source": "windows"}, thread="main"),
+            dict(kind="line", t=62, group=21, level="DEBUG", target="yard_ui::a11y_preferences", message="",
+                 fields={"trigger": "startup", "available": False, "changed": False}),
+            dict(kind="group-start", t=63, id=22, parent=21, name="a11y-apply",
+                 fields={"forced_colors": False, "high_contrast": False}, thread="main"),
+            dict(kind="group-start", t=64, id=23, parent=22, name="color-snapshot",
+                 fields={"theme": "One Dark", "forced_colors": False}, thread="main"),
+            dict(kind="group-end", t=65, id=23, outcome="success"),
+            dict(kind="group-end", t=66, id=22, outcome="success"),
+            dict(kind="group-end", t=67, id=21, outcome="success"),
+            dict(kind="group-end", t=68, id=20, outcome="success"),
+            dict(kind="group-end", t=70, id=1, outcome="success"),
+            dict(kind="run-end", t=71),
+        ]
+        warn_diag = f"2026-12-15T00:00:01Z WARN  [yard_ui::a11y_preferences] {checks.UNAVAILABLE_WARN}\n"
+        write_trace(home, records, yard_log=warn_diag)
+        checks.check_logs("unavailable", home, os_name="windows")
+
     def test_report_attaches_live_syscolors_and_preserves_failure(self):
         live_dir = self.root / "forced-colors-live"
         live_dir.mkdir()

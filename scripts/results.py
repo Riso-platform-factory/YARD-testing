@@ -182,8 +182,15 @@ def ocr(args):
             match = next((n for n, line in enumerate(lines)
                           if normalize_path(expected) == normalize_path(line)), None)
         elif args.phrase or args.wrapped_phrase:
-            needle = r"(?<!\w)" + re.escape(expected.casefold().rstrip(".")) + r"(?!\w)"
-            match = next((n for n, line in enumerate(lines) if re.search(needle, line)), None)
+            target = expected.casefold().rstrip(".")
+            if "›" in target:
+                target = re.sub(r"[›»>]+", ">", target)
+                needle = r"(?<!\w)" + re.escape(target) + r"(?!\w)"
+                match = next((n for n, line in enumerate(lines)
+                              if re.search(needle, re.sub(r"[›»>]+", ">", line))), None)
+            else:
+                needle = r"(?<!\w)" + re.escape(target) + r"(?!\w)"
+                match = next((n for n, line in enumerate(lines) if re.search(needle, line)), None)
         else:
             match = next((n for n, line in enumerate(lines) if expected.casefold() == line), None)
         if match is None:

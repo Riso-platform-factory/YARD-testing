@@ -31,7 +31,7 @@ while time.monotonic() < deadline:
                 if (node.get_name() or "") == wanted and node.get_role_name() == 'push button':
                     comp = node.get_component_iface()
                     if comp is not None:
-                        b = comp.get_extents(Atspi.CoordType.SCREEN)
+                        b = comp.get_extents(Atspi.CoordType.WINDOW)
                         if b.width > 0 and b.height > 0:
                             print(f"{b.width}x{b.height}+{b.x}+{b.y}")
                             raise SystemExit(0)
@@ -45,7 +45,7 @@ while time.monotonic() < deadline:
 raise SystemExit(f"AT-SPI bounds not found for {wanted!r}")
 PY
 )
-    timeout 8s import -window root -crop "$crop" "$case_dir/$out.png"
+    timeout 8s import -window "$yard_window" -crop "$crop" "$case_dir/$out.png"
 }
 
 icons_case() {

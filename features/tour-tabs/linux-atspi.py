@@ -17,7 +17,7 @@ def snapshot(pid):
     rows=[]
     def walk(node,parent):
         state=node.get_state_set();content=read_atspi_text(node,Atspi);component=node.get_component_iface()
-        b=component.get_extents(Atspi.CoordType.SCREEN) if component else None
+        b=component.get_extents(Atspi.CoordType.WINDOW) if component else None
         row=dict(id=len(rows),parent=parent,name=node.get_name() or '',description=node.get_description() or '',role=node.get_role_name(),
                  focused=state.contains(Atspi.StateType.FOCUSED),selected=state.contains(Atspi.StateType.SELECTED),
                  text=content,value=content if node.get_role_name() in ('entry','text') else '',bounds=[b.x,b.y,b.width,b.height] if b else None)
@@ -35,16 +35,35 @@ def snapshot(pid):
 def command(*args): return subprocess.check_output(args,text=True,timeout=8).strip()
 
 
+def window_box(pid):
+    wids=[line.strip() for line in command('xdotool','search','--onlyvisible','--pid',str(pid)).splitlines() if line.strip().isdigit()]
+    boxes=[]
+    for wid in wids:
+        vals={}
+        try:
+            for line in command('xwininfo','-id',wid).splitlines():
+                s=line.strip()
+                if s.startswith('Absolute upper-left X:'): vals['x']=int(s.split(':',1)[1].strip())
+                elif s.startswith('Absolute upper-left Y:'): vals['y']=int(s.split(':',1)[1].strip())
+                elif s.startswith('Width:'): vals['w']=int(s.split(':',1)[1].strip())
+                elif s.startswith('Height:'): vals['h']=int(s.split(':',1)[1].strip())
+        except (ValueError,subprocess.SubprocessError): vals={}
+        if len(vals)!=4:
+            geometry=dict(line.split('=',1) for line in command('xdotool','getwindowgeometry','--shell',wid).splitlines() if '=' in line)
+            vals=dict(x=int(geometry['X']),y=int(geometry['Y']),w=int(geometry['WIDTH']),h=int(geometry['HEIGHT']))
+        if vals['w']>50 and vals['h']>50: boxes.append((wid,vals['x'],vals['y'],vals['w'],vals['h']))
+    assert boxes,'No visible YARD window'
+    return max(boxes,key=lambda item:item[3]*item[4])
+
+
 def run(pid,directory,scenario):
     Atspi.init();directory=Path(directory)
     def key(value):command('xdotool','key','--clearmodifiers',value)
     def click(node):
         x,y,w,h=node['bounds']
-        window=command('xdotool','search','--onlyvisible','--pid',str(pid)).splitlines()[0]
-        geometry=dict(line.split('=',1) for line in command('xdotool','getwindowgeometry','--shell',window).splitlines() if '=' in line)
-        wx,wy,ww,wh=(int(geometry[k]) for k in ('X','Y','WIDTH','HEIGHT'))
-        assert w>0 and h>0 and wx<=x+w/2<wx+ww and wy<=y+h/2<wy+wh,'Pointer target outside YARD'
-        command('xdotool','mousemove','--sync',str(int(x+w/2)),str(int(y+h/2)),'click','1')
+        _,wx,wy,ww,wh=window_box(pid)
+        assert w>0 and h>0 and 0<=x+w/2<ww and 0<=y+h/2<wh,'Pointer target outside YARD'
+        command('xdotool','mousemove','--sync',str(wx+int(x+w/2)),str(wy+int(y+h/2)),'click','1')
     def wait_for(fn):
         deadline=time.monotonic()+12;error='No native evidence'
         while time.monotonic()<deadline:
@@ -61,7 +80,7 @@ def run(pid,directory,scenario):
                 rows=snapshot(pid);(directory/f'{scenario}-{i}-atspi.json').write_text(json.dumps(rows,ensure_ascii=False,indent=2))
                 check(rows,step['spec'])
             wait_for(observe)
-            window=command('xdotool','search','--onlyvisible','--pid',str(pid)).splitlines()[0]
+            window=window_box(pid)[0]
             command('import','-window',window,str(directory/f'{scenario}-{i}.png'))
         elif op=='search':
             names=('Search tours','Tìm chuyến tham quan')
@@ -91,10 +110,10 @@ def run(pid,directory,scenario):
                 assert not any(r['name']=='Tours' and r['role'] in ('list','list box') for r in child_rows),'Own-window variable lost its root'
                 (directory/'child-atspi.json').write_text(json.dumps(child_rows,indent=2))
             finally:
-                window=command('xdotool','search','--onlyvisible','--pid',str(child)).splitlines()[0]
+                window=window_box(child)[0]
                 command('xdotool','windowactivate','--sync',window);key('ctrl+shift+w')
                 wait_for(lambda:None if not snapshot(child) else (_ for _ in ()).throw(AssertionError('Child remains open')))
-                main=command('xdotool','search','--onlyvisible','--pid',str(pid)).splitlines()[0]
+                main=window_box(pid)[0]
                 command('xdotool','windowactivate','--sync',main)
 
 

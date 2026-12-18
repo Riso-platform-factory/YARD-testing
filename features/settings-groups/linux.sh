@@ -1,9 +1,8 @@
 # shellcheck shell=bash
 # shellcheck disable=SC2154,SC2329
 settings_groups_gone() { ! kill -0 "$1" 2>/dev/null; }
-settings_groups_case() (
+settings_groups_case() {
     local home="$case_dir/home"
-    trap '"$python" "$feature_root/i18n/checks.py" seed "$home" en; stop_process "${app_pid:-}"' EXIT
     export "$tour_variable=1"
     "$python" "$feature_root/i18n/checks.py" seed "$home" en
     # Pin a dark palette for the before/after dimming comparison.
@@ -24,5 +23,5 @@ settings_groups_case() (
     if [[ $case_name == settings-groups-trace ]]; then
         "$python" "$feature_root/settings-groups/checks.py" trace "$case_dir"
     fi
-)
+}
 prepare_case() { run_case "$case_name" settings_groups_case; }

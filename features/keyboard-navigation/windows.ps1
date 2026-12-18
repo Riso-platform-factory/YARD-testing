@@ -430,9 +430,11 @@ function Run-KbNavCase([string]$Name) {
                 Start-Yard $feature.tour composites
                 Trace keyboard-nav-tour-init --field mode=composites
 
-                # Tab bar is one stop: lands on Alpha.
+                # Pages tab -> Cases tab -> card Tab bar (one stop: lands on Alpha).
                 Send-KbNavKey F6
                 [void](Wait-KbNavFocus -Name 'Keyboard navigation')
+                Send-KbNavKey Tab
+                [void](Wait-KbNavFocus -Name 'composites' -ControlType 'ControlType.TabItem')
                 Send-KbNavKey Tab
                 $fAlpha = Wait-KbNavFocus -Name 'Alpha'
                 Start-Sleep -Milliseconds 150
@@ -496,6 +498,8 @@ function Run-KbNavCase([string]$Name) {
                 [void](Wait-KbNavFocus -Name 'Dismiss')
                 Send-KbNavKey Tab
                 [void](Wait-KbNavFocus -Name 'Keyboard navigation')
+                Send-KbNavKey Tab
+                [void](Wait-KbNavFocus -Name 'composites' -ControlType 'ControlType.TabItem')
                 Send-KbNavKey Tab
                 [void](Wait-KbNavFocus -Identity $fAlpha.Identity)
                 Invoke-KbNavCheck trace composites (Join-Path $caseDir home)
