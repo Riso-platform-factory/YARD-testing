@@ -1,7 +1,13 @@
 ﻿$pageTabsChecks = Join-Path $PSScriptRoot checks.py
 function Invoke-PageTabsCheck {
-    & python $pageTabsChecks @args
-    if ($LASTEXITCODE -ne 0) { throw 'Page tabs evidence check failed' }
+    $ErrorActionPreference = 'Continue'
+    $output = & python -X utf8 $pageTabsChecks @args 2>&1
+    $code = $LASTEXITCODE
+    $ErrorActionPreference = 'Stop'
+    if ($code -ne 0) {
+        $detail = (($output | ForEach-Object { "$_" }) | Select-Object -Last 6) -join ' '
+        throw "Page tabs evidence check failed: $detail"
+    }
 }
 function Read-PageTabsNode($Element, $Parent, $Rows) {
     $id = $Rows.Count
@@ -89,6 +95,7 @@ function Run-FeatureCase([string]$Name) {
             [Windows.Forms.SendKeys]::SendWait('^+w')
             if (-not $script:app.WaitForExit(10000)) { throw 'YARD window did not close' }
             $script:app.WaitForExit()
+            $script:app = $null
             if ($Name -eq 'page-tabs-trace') { Invoke-PageTabsCheck trace $caseDir }
         } finally {
             Set-PageTabsLocale en

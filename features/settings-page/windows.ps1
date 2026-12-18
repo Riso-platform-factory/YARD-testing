@@ -28,7 +28,7 @@ function Run-FeatureCase([string]$Name) {
                 Capture filtered
                 [Windows.Forms.SendKeys]::SendWait('^azzzyardsettingsnomatchzzz')
                 Assert-SettingsPage empty 'Search settings' zzzyardsettingsnomatchzzz
-                Read-Card empty @('No settings match')
+                Read-Card empty @('No settings match') -Phrase
             }
             settings-page-escape {
                 [Windows.Forms.SendKeys]::SendWait('{ESC}')

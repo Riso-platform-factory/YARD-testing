@@ -6,15 +6,22 @@ settings_check() {
 }
 
 settings_target() {
-    a11y select "$1" --pid "$app_pid"
+    local role=${2:-}
+    if [[ -n $role ]]; then
+        a11y select "$1" --pid "$app_pid" --role "$role"
+    else
+        a11y select "$1" --pid "$app_pid"
+    fi
     printf 'Clicked AT-SPI control %s\n' "$1"
 }
 
 settings_recognize() {
     local image=$1
     shift
-    timeout 8s import -window "$yard_window" -resize 200% "$case_dir/$image.png" &&
-        "$python" "$scripts/results.py" ocr tesseract "$case_dir/$image.png" "$@" --phrase
+    timeout 8s import -window "$yard_window" -resize 200% "$case_dir/$image.png" || return
+    "$python" "$scripts/results.py" ocr tesseract "$case_dir/$image.png" "$@" --phrase && return
+    timeout 6s convert "$case_dir/$image.png" -colorspace gray -level 25%,90% "$case_dir/$image-contrast.png" &&
+        "$python" "$scripts/results.py" ocr tesseract "$case_dir/$image-contrast.png" "$@" --phrase
 }
 
 settings_focus_is() {
@@ -29,7 +36,7 @@ settings_key() {
 }
 
 settings_input() {
-    settings_target "$1"
+    settings_target "$1" entry
     settings_key ctrl+a BackSpace
     if [[ -n $2 ]]; then timeout 5s xdotool type --clearmodifiers "$2"; fi
     if [[ ${3:-} != blur ]]; then settings_key Return; fi
@@ -59,7 +66,7 @@ settings_case() {
     trace settings-editor-open --message opened
     "$python" "$feature_root/settings-page/linux-a11y.py" "$app_pid" open "$case_dir/settings-open-atspi.json"
     if [[ $case_name != settings-builtins ]]; then
-        settings_target 'Settings editor tour'
+        settings_target 'Settings editor tour' 'list item'
     fi
     local field label previous_focus
     case "$case_name" in
@@ -67,22 +74,22 @@ settings_case() {
             card editor 'Settings' 'Preview' 'Page size'
             ;;
         settings-edit)
-            settings_target Preview
-            settings_target Sort
-            settings_target date
+            settings_target Preview 'toggle button'
+            settings_target Sort 'combo box'
+            settings_target date 'check menu item'
             settings_input 'Page size' 25
             settings_input Greeting Runner-fixture-greeting blur
-            settings_target 'Page size'
+            settings_target 'Page size' entry
             for field in preview sort page_size greeting; do settings_change "$field"; done
             wait_until 5 settings_check edits
             for label in Preview Sort 'Page size' Greeting; do
-                a11y name "Reset $label" --pid "$app_pid"
+                a11y name "Reset $label" --pid "$app_pid" --role 'push button'
             done
             wait_until 8 settings_recognize modified 'Preview Modified Reset' 'Sort Modified Reset' 'Page size Modified Reset' 'Greeting Modified Reset'
             ;;
         settings-sort-keys)
-            settings_target Sort
-            a11y name date --pid "$app_pid"
+            settings_target Sort 'combo box'
+            a11y name date --pid "$app_pid" --role 'check menu item'
             sleep 0.2
             settings_key Down Return
             settings_change sort
@@ -91,14 +98,14 @@ settings_case() {
             wait_until 8 settings_recognize sort-saved date
             # The popover remembers the focus when it opens on mouse-up.
             # The control processing mouse-down may already have changed focus.
-            a11y select Sort --pid "$app_pid" --press-only
+            a11y select Sort --pid "$app_pid" --role 'combo box' --press-only
             if ! previous_focus=$(a11y current-focus '' --pid "$app_pid"); then
                 timeout 5s xdotool mouseup 1
                 return 1
             fi
             printf 'AT-SPI focus before opening Sort: %s\n' "$previous_focus"
             timeout 5s xdotool mouseup 1
-            a11y name name --pid "$app_pid"
+            a11y name name --pid "$app_pid" --role 'check menu item'
             sleep 0.2
             settings_key Escape
             a11y absent name --pid "$app_pid"
@@ -113,7 +120,7 @@ settings_case() {
             settings_check page
             ;;
         settings-reset)
-            settings_target 'Reset Page size'
+            settings_target 'Reset Page size' 'push button'
             trace settings-reset --field section=settings_editor_tour --field field=page_size --message reset
             wait_until 5 settings_check reset
             card reset 10
@@ -123,43 +130,43 @@ settings_case() {
             settings_check reload
             trace settings-reload --message changed --event-field section=settings_editor_tour
             wait_until 8 settings_recognize reloaded Runner-fixture-reloaded 'Advanced Modified Reset'
-            a11y name 'Reset Advanced' --pid "$app_pid"
-            a11y name Flag --pid "$app_pid"
+            a11y name 'Reset Advanced' --pid "$app_pid" --role 'push button'
+            a11y name Flag --pid "$app_pid" --role 'toggle button'
             ;;
         settings-completion)
             settings_check schema
-            settings_target Preview
+            settings_target Preview 'toggle button'
             settings_change preview
             wait_until 5 settings_check schema-link
             printf 'The schema and its preserved reference were verified. This runner does not drive VS Code completion.\n'
             return 77
             ;;
         settings-builtins)
-            settings_target Appearance
-            settings_target Mode
-            settings_target Light
+            settings_target Appearance 'list item'
+            settings_target Mode 'combo box'
+            settings_target Light 'check menu item'
             settings_change mode theme
             trace theme-apply --field mode=light --message applied
             wait_until 5 settings_check mode
-            card theme-mode Light
+            wait_until 8 settings_recognize theme-mode Light
             settings_input 'Ui font size' 18
             settings_change ui_font_size theme
             wait_until 5 settings_check font
             settings_input 'Ui font size' ''
             trace settings-reset --field section=theme --field field=ui_font_size --message reset
             wait_until 5 settings_check mode
-            settings_target 'Ui density'
-            settings_target compact
+            settings_target 'Ui density' 'combo box'
+            settings_target compact 'check menu item'
             settings_change ui_density theme
             wait_until 5 settings_check density
-            settings_target 'Ui density'
-            settings_target 'Use default'
+            settings_target 'Ui density' 'combo box'
+            settings_target 'Use default' 'check menu item'
             trace settings-reset --field section=theme --field field=ui_density --message reset
             wait_until 5 settings_check mode
-            settings_target Network
-            card network Proxy
-            settings_target Proxy
-            a11y focused Proxy --pid "$app_pid"
+            settings_target Network 'list item'
+            wait_until 8 settings_recognize network Proxy
+            settings_target Proxy entry
+            a11y focused Proxy --pid "$app_pid" --role entry
             ;;
     esac
 }

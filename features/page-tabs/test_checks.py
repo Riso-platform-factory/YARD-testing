@@ -126,17 +126,33 @@ class TraceEvidence(unittest.TestCase):
                  message='app identity set', fields=dict(name='yard', identifier='vn.risotech.yard')),
             dict(kind='line', level='DEBUG', target='yard_shell::shell',
                  message='action handled', fields=dict(extension='yard')),
+            dict(kind='line', level='DEBUG', target='yard_layout::tree',
+                 message='root placed', fields=dict(node='window', component='yard.window', extension='yard')),
+            dict(kind='line', level='DEBUG', target='yard_layout::tree',
+                 message='node placed', fields=dict(node='body', component='yard.body', extension='yard')),
+            dict(kind='line', level='DEBUG', target='yard_shell::shell',
+                 message='action handled', fields=dict(extension='tour_list', action='tour_list::OpenSettingsEditorTour')),
+            dict(kind='line', level='DEBUG', target='yard_shell::shell',
+                 message='action handled', fields=dict(extension='tour_list', action='tour_list::OpenSettingsTour')),
             dict(kind='line', level='ERROR', target='gpui_linux::linux::x11::client',
                  message='Found no xinput mouse pointers.', fields={})]
         self.write(rows)
-        (self.root / 'stderr.log').write_text('task_name=org.freedesktop.portal.Settings proxy caching')
+        (self.root / 'stderr.log').write_text(
+            'task_name=org.freedesktop.portal.Settings proxy caching\n'
+            'action=tour_list::OpenSettingsEditorTour action=tour_list::OpenSettingsTour'
+        )
         trace_check(self.root)
         rows[-1]['group'] = 3
         self.write(rows)
         with self.assertRaises(AssertionError):
             trace_check(self.root)
         rows[-1].pop('group')
-        rows[-2]['group'] = 3
+        rows[-5]['group'] = 3
+        self.write(rows)
+        with self.assertRaises(AssertionError):
+            trace_check(self.root)
+        rows[-5].pop('group')
+        rows[-6]['group'] = 3
         self.write(rows)
         with self.assertRaises(AssertionError):
             trace_check(self.root)

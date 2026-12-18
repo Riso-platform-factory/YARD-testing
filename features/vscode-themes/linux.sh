@@ -52,19 +52,19 @@ themes_case() {
             timeout 5s xdotool key --clearmodifiers ctrl+comma
             trace settings-editor-open --message opened
             "$python" "$feature_root/settings-page/linux-a11y.py" "$app_pid" open "$case_dir/settings-open-atspi.json"
-            a11y select Appearance --pid "$app_pid"
+            a11y select Appearance --pid "$app_pid" --role 'list item'
 
-            a11y select Dark --pid "$app_pid"
+            a11y select Dark --pid "$app_pid" --role 'combo box'
             for label in 'Dark+' 'Dark Modern' 'Dark High Contrast (High Contrast)' 'One Dark' 'Themes Tour VS Code'; do
-                a11y name "$label" --pid "$app_pid"
+                a11y name "$label" --pid "$app_pid" --role 'check menu item'
             done
             shot dark-dropdown
             timeout 5s xdotool key --clearmodifiers Escape
             a11y absent 'Themes Tour VS Code' --pid "$app_pid"
 
-            a11y select Light --pid "$app_pid"
+            a11y select Light --pid "$app_pid" --role 'combo box'
             for label in 'Light+' 'Light Modern' 'Light High Contrast (High Contrast)' 'One Light' 'Themes Tour Zed'; do
-                a11y name "$label" --pid "$app_pid"
+                a11y name "$label" --pid "$app_pid" --role 'check menu item'
             done
             shot light-dropdown
             timeout 5s xdotool key --clearmodifiers Escape

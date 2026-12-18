@@ -23,6 +23,15 @@ i18n_capture() {
             +repage -resize 150% -colorspace gray -auto-level "$crop" || return
         image=$crop
     fi
+    if [[ $operation == phrase ]]; then
+        local width height alt="${image%.png}-contrast.png"
+        read -r width height < <(identify -format '%w %h\n' "$image") || return
+        timeout 6s convert "$image" \
+            -crop "$((width - width * 18 / 100))x${height}+$((width * 18 / 100))+0" \
+            +repage -colorspace gray -gamma 0.5 "$alt" || return
+        i18n_check phrase tesseract "$image" "$1" --alt "$alt" "${@:2}"
+        return
+    fi
     i18n_check "$operation" tesseract "$image" "$@"
 }
 
@@ -109,14 +118,14 @@ i18n_case() {
             i18n_key ctrl+comma
             trace settings-editor-open --message opened
             "$python" "$feature_root/settings-page/linux-a11y.py" "$app_pid" open "$case_dir/settings-open-atspi.json" 'Tìm cài đặt'
-            a11y select 'Chung' --pid "$app_pid"
-            wait_until 8 i18n_capture settings-vi screen vie 'Cài đặt' 'Ngôn ngữ' 'Mã ngôn ngữ'
-            a11y select 'Mã ngôn ngữ' --pid "$app_pid"
-            a11y select English --pid "$app_pid"
+            a11y select 'Chung' --pid "$app_pid" --role 'list item'
+            wait_until 8 i18n_capture settings-vi phrase vie 'Cài đặt' 'Ngôn ngữ' 'Mã ngôn ngữ'
+            a11y select 'Mã ngôn ngữ' --pid "$app_pid" --role 'combo box'
+            a11y select English --pid "$app_pid" --role 'check menu item'
             trace settings-editor-change --field section=language --field field=locale
             i18n_locale en
             i18n_check verify "$home" en
-            card settings-en Settings Language Locale
+            wait_until 8 i18n_capture settings-en phrase eng Settings Language Locale
             a11y name File --pid "$app_pid" --role 'menu item'
             a11y name View --pid "$app_pid" --role 'menu item'
             printf 'The open editor and the rebuilt English menu titles were verified. GPUI exposes no native application menu on Linux.\n'

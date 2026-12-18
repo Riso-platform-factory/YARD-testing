@@ -94,7 +94,7 @@ def run(pid, directory, case, locale):
         x,y,w,h = node['bounds']
         _,wx,wy,ww,wh = window_box(pid)
         assert w > 0 and h > 0 and 0 <= x+w/2 < ww and 0 <= y+h/2 < wh, 'Pointer target outside YARD'
-        command('xdotool', 'mousemove', '--sync', str(wx+int(x+w/2)), str(wy+int(y+h/2)), 'click', '1')
+        command('xdotool', 'mousemove', str(wx+int(x+w/2)), str(wy+int(y+h/2)), 'click', '1')
     def shot(name): command('import', '-window', 'root', str(directory / (locale+'-'+name+'.png')))
     def network_crop(rows, name):
         x,y,w,h = one(rows, 'Network', OPTIONS)['bounds']
@@ -150,18 +150,24 @@ def run(pid, directory, case, locale):
             rows = observe('page', 'appearance')
             shot('cleared')
             if case.endswith('trace'):
-                # Refuse a private draft, then clear it to restore the default.
+                # Refuse a private draft: confirm the draft before Return (numeric parse errors revert to published text).
                 click('Ui font size', ('entry', 'text'), rows)
                 key('ctrl+a')
                 command('xdotool', 'type', '--clearmodifiers', 'S44-private-value-7291')
-                key('Return')
                 deadline = time.monotonic() + 5
                 while time.monotonic() < deadline:
                     draft = one(snapshot(pid), 'Ui font size', ('entry', 'text'))
                     if draft['value'] == 'S44-private-value-7291': break
                     time.sleep(.15)
                 else: raise AssertionError('Private value draft was not exercised')
-                key('ctrl+a', 'BackSpace', 'Return')
+                key('Return')
+                deadline = time.monotonic() + 5
+                while time.monotonic() < deadline:
+                    snap = snapshot(pid)
+                    draft = one(snap, 'Ui font size', ('entry', 'text'))
+                    if draft['value'] == '' and any(display_text(r) == 'Enter a number.' for r in snap): break
+                    time.sleep(.15)
+                else: raise AssertionError('Refused private font draft error was not observed')
                 rows = observe('page', 'appearance')
                 click('Network', OPTIONS, rows)
                 observe('page', 'network')

@@ -45,14 +45,22 @@ function Read-I18nCard([string]$Image, [string]$Operation, [string[]]$Expected) 
     throw $lastError
 }
 
-function Find-I18nControl([string]$Label) {
+function Find-I18nControl([string]$Label, $ControlType = $null) {
     Wait-Observation "localized control '$Label'" {
         $script:yardWindow = [System.Windows.Automation.AutomationElement]::FromHandle($script:yardHandle)
-        Find-YardButton $script:yardWindow $Label -AnyControlType
+        if ($ControlType) {
+            $found = Find-Element $script:yardWindow @{ Name = $Label; ControlType = $ControlType; IsOffscreen = $false }
+            if ($found) { return $found }
+            Get-RawUiaDescendants $script:yardWindow | Where-Object {
+                $_.Current.Name -ceq $Label -and $_.Current.ControlType -eq $ControlType -and -not $_.Current.IsOffscreen
+            } | Select-Object -First 1
+        } else {
+            Find-YardButton $script:yardWindow $Label -AnyControlType
+        }
     }
 }
 
-function Click-I18nControl([string]$Label) {
+function Click-I18nControl([string]$Label, $ControlType = $null) {
     if ($Label -eq 'Change language') {
         Focus-Window $script:yardHandle
         $script:yardWindow = [System.Windows.Automation.AutomationElement]::FromHandle($script:yardHandle)
@@ -63,8 +71,11 @@ function Click-I18nControl([string]$Label) {
             Click-YardVisibleLabel $Label 'change-language'
             return
         }
-    } else { $control = Find-I18nControl $Label }
-    if ($Label -eq 'Ngôn ngữ' -or $Label -eq 'Mã ngôn ngữ') {
+    } else { $control = Find-I18nControl $Label $ControlType }
+    if ($Label -eq 'Ngôn ngữ' -or $Label -eq 'Mã ngôn ngữ' -or
+        $ControlType -in @([System.Windows.Automation.ControlType]::ListItem,
+                           [System.Windows.Automation.ControlType]::ComboBox,
+                           [System.Windows.Automation.ControlType]::CheckBox)) {
         Click-Element $control
     } else { Invoke-Element $control }
     Driver-Log "Activated UI Automation control '$Label'"
@@ -148,17 +159,17 @@ function Run-I18nCase([string]$Name) {
             Send-I18nKey '^,'
             Trace settings-editor-open --message opened
             Assert-SettingsPage open 'Tìm cài đặt'
-            Click-I18nControl 'Chung'
-            Read-I18nCard settings-vi screen @('vie', 'Cài đặt', 'Ngôn ngữ')
-            $null = Find-I18nControl 'Mã ngôn ngữ'
+            Click-I18nControl 'Chung' ([System.Windows.Automation.ControlType]::ListItem)
+            Read-I18nCard settings-vi phrase @('vie', 'Cài đặt', 'Ngôn ngữ')
+            $null = Find-I18nControl 'Mã ngôn ngữ' ([System.Windows.Automation.ControlType]::ComboBox)
             Driver-Log 'UI Automation verified the Vietnamese locale field name.'
-            Click-I18nControl 'Mã ngôn ngữ'
-            Click-I18nControl English
+            Click-I18nControl 'Mã ngôn ngữ' ([System.Windows.Automation.ControlType]::ComboBox)
+            Click-I18nControl English ([System.Windows.Automation.ControlType]::CheckBox)
             Trace settings-editor-change --field section=language --field field=locale
             Trace-I18nLocale en
             Invoke-I18nCheck verify $homePath en
-            Read-Card settings-en @('Settings', 'Language')
-            $null = Find-I18nControl Locale
+            Read-Card settings-en @('Settings', 'Language') -Phrase
+            $null = Find-I18nControl Locale ([System.Windows.Automation.ControlType]::ComboBox)
             Driver-Log 'UI Automation verified the English locale field name.'
             throw [DesktopInputUnavailableException]::new('The open editor and the rebuilt English menu titles were verified. GPUI exposes no native application menu on Windows.')
         }

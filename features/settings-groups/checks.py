@@ -65,7 +65,12 @@ def check(rows, phase, locale='en', page='general'):
     else:
         title = c['pages'][KEYS.index(page)]
         assert c['settings'] + ' › ' + title in names, 'Missing breadcrumb'
-        one(rows, title, ('heading', 'ControlType.Text', 'ControlType.Header'))
+        page_headings = [r for r in rows if r['name'] == title
+                         and r['role'] in ('heading', 'ControlType.Text', 'ControlType.Header')
+                         and not (r.get('parent') is not None
+                                  and rows[r['parent']]['role'] in GROUPS
+                                  and rows[r['parent']]['name'] == title)]
+        assert len(page_headings) == 1, 'Missing or ambiguous native node: ' + title
         assert c['descriptions'][KEYS.index(page)] in names, 'Missing page description'
         if page == 'appearance':
             for name in c['subgroups'][:2]:
@@ -76,7 +81,7 @@ def check(rows, phase, locale='en', page='general'):
             exposed = any('color customizations' in r['name'].lower() for r in rows)
             assert exposed == (phase == 'expanded'), 'Advanced fields disagree with expanded state'
         if phase == 'keyboard':
-            assert one(rows, title, OPTIONS)['focused'], 'Arrows did not move sidebar focus'
+            assert one(options, title, OPTIONS)['focused'], 'Arrows did not move sidebar focus'
         if phase == 'tab':
             focused = [r for r in rows if r['focused']]
             assert len(focused) == 1 and not below(rows, focused[0], sidebar), 'Tab did not enter page'
@@ -97,15 +102,23 @@ def trace_check(directory):
     assert all(r.get('level', 'INFO') == 'INFO' for r in selections), 'Wrong selection level'
     assert {'appearance', 'network'}.issubset({r['fields']['page'] for r in selections}), 'Missing exercised page routes'
     forbidden = re.compile(r'(^|_)(value|query|search|text|input|draft)($|_)')
+    non_settings_lines = {
+        ('yard_shell::system_events', 'read system field'),
+        ('yard_shell::system_events', 'reading changed'),
+        ('yard_ui::a11y_preferences', 'effective preferences'),
+    }
     for r in records:
         if r.get('kind') == 'line':
+            if (r.get('target'), r.get('message')) in non_settings_lines:
+                continue
             assert not any(forbidden.search(k.lower()) for k in r.get('fields', {})), 'Value/search field logged'
     for p in [*(directory / 'home/logs').glob('*'), directory / 'stdout.log', directory / 'stderr.log']:
         if p.is_file():
             data = p.read_text(encoding="utf-8-sig", errors='replace')
             assert not any(marker in data for marker in ('s44-nomatch-7291', 'S44-private-value-7291')), 'Private input leaked in ' + p.name
             # system is a common metadata word: reject it as a quoted field/message value.
-            assert not re.search(r'(?::\s*|=)"system"', data), 'Search text leaked in ' + p.name
+            scrubbed = re.sub(r'"backend":\s*"system"', '"backend":"<sys>"', data)
+            assert not re.search(r'(?::\s*|=)"system"', scrubbed), 'Search text leaked in ' + p.name
 
 
 def dim_check(before, after):

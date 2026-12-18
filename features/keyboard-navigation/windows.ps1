@@ -203,9 +203,11 @@ function Run-KbNavCase([string]$Name) {
                 Capture-KbNavRect 'button-click' $beforeRect
                 Invoke-KbNavCheck ring (Join-Path $caseDir 'button-click.png') 'Button after mouse click' absent
 
-                # Tab forward through enabled controls, skipping Disabled and wrapping to Button.
+                # Tab forward through Cases tab and enabled controls, skipping Disabled and wrapping to Button.
                 Send-KbNavKey F6
                 [void](Wait-KbNavFocus -Name 'Keyboard navigation')
+                Send-KbNavKey Tab
+                [void](Wait-KbNavFocus -Name 'controls' -ControlType 'ControlType.TabItem')
                 Send-KbNavKey Tab
                 $fBtn = Wait-KbNavFocus -Name 'Button' -ControlType 'ControlType.Button'
                 if ([Math]::Abs($fBtn.Bounds.Width - $beforeRect.Width) -gt 1 -or
@@ -229,15 +231,19 @@ function Run-KbNavCase([string]$Name) {
                 Send-KbNavKey Tab
                 $fInput = Wait-KbNavFocus -Name 'Tour input'
 
-                # Wrap skips Disabled and returns to Button.
+                # Wrap skips Disabled and returns through Keyboard navigation and Cases tab to Button.
                 Send-KbNavKey Tab
                 [void](Wait-KbNavFocus -Name 'Dismiss')
                 Send-KbNavKey Tab
                 [void](Wait-KbNavFocus -Name 'Keyboard navigation')
                 Send-KbNavKey Tab
+                [void](Wait-KbNavFocus -Name 'controls' -ControlType 'ControlType.TabItem')
+                Send-KbNavKey Tab
                 [void](Wait-KbNavFocus -Identity $fBtn.Identity)
 
                 # Shift+Tab walks backwards in exact order.
+                Send-KbNavKey Tab @('Shift')
+                [void](Wait-KbNavFocus -Name 'controls' -ControlType 'ControlType.TabItem')
                 Send-KbNavKey Tab @('Shift')
                 [void](Wait-KbNavFocus -Name 'Keyboard navigation')
                 Send-KbNavKey Tab @('Shift')
@@ -279,7 +285,11 @@ function Run-KbNavCase([string]$Name) {
                 Send-KbNavKey Tab
                 [void](Wait-KbNavFocus -Name 'Keyboard navigation')
                 Send-KbNavKey Tab
+                [void](Wait-KbNavFocus -Name 'controls' -ControlType 'ControlType.TabItem')
+                Send-KbNavKey Tab
                 [void](Wait-KbNavFocus -Identity $fBtn.Identity)
+                Send-KbNavKey Tab @('Shift')
+                [void](Wait-KbNavFocus -Name 'controls' -ControlType 'ControlType.TabItem')
                 Send-KbNavKey Tab @('Shift')
                 [void](Wait-KbNavFocus -Name 'Keyboard navigation')
                 Send-KbNavKey Tab @('Shift')
@@ -295,6 +305,8 @@ function Run-KbNavCase([string]$Name) {
                 Trace keyboard-nav-tour-init --field mode=controls
                 Send-KbNavKey F6
                 [void](Wait-KbNavFocus -Name 'Keyboard navigation')
+                Send-KbNavKey Tab
+                [void](Wait-KbNavFocus -Name 'controls' -ControlType 'ControlType.TabItem')
                 foreach ($i in 1..4) { Send-KbNavKey Tab }
                 $fDrop = Wait-KbNavFocus -Name 'Choice'
                 Send-KbNavKey Space
@@ -336,6 +348,8 @@ function Run-KbNavCase([string]$Name) {
 
                 Send-KbNavKey F6
                 [void](Wait-KbNavFocus -Name 'Keyboard navigation')
+                Send-KbNavKey Tab
+                [void](Wait-KbNavFocus -Name 'modal' -ControlType 'ControlType.TabItem')
                 Send-KbNavKey Tab
                 $fOpen = Wait-KbNavFocus -Name 'Open modal with fields' -ControlType 'ControlType.Button'
                 Send-KbNavKey Return

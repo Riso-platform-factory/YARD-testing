@@ -1,7 +1,13 @@
 ﻿$groupsChecks = Join-Path $PSScriptRoot checks.py
 function Invoke-GroupsCheck {
-    & python $groupsChecks @args
-    if ($LASTEXITCODE -ne 0) { throw 'Settings groups evidence failed' }
+    $ErrorActionPreference = 'Continue'
+    $output = & python -X utf8 $groupsChecks @args 2>&1
+    $code = $LASTEXITCODE
+    $ErrorActionPreference = 'Stop'
+    if ($code -ne 0) {
+        $detail = (($output | ForEach-Object { "$_" }) | Select-Object -Last 6) -join ' '
+        throw "Settings groups evidence failed: $detail"
+    }
 }
 function Read-GroupsNode($Element, $Parent, $Rows) {
     $id = $Rows.Count
@@ -142,13 +148,21 @@ function Run-FeatureCase([string]$Name) {
                     Capture cleared $script:yardWindow
                     if ($Name -eq 'settings-groups-trace') {
                         Click-GroupsNode 'Ui font size' ([System.Windows.Automation.ControlType]::Edit)
-                        [Windows.Forms.SendKeys]::SendWait('^aS44-private-value-7291{ENTER}')
-                        [void](Wait-Observation 'private refused font draft' {
+                        [Windows.Forms.SendKeys]::SendWait('^aS44-private-value-7291')
+                        [void](Wait-Observation 'private font draft entered' {
                             $node = Get-GroupsNode 'Ui font size' ([System.Windows.Automation.ControlType]::Edit)
                             $pattern = Get-Pattern $node ([System.Windows.Automation.ValuePattern]::Pattern)
                             $pattern -and $pattern.Current.Value -ceq 'S44-private-value-7291'
                         })
-                        [Windows.Forms.SendKeys]::SendWait('^a{BACKSPACE}{ENTER}')
+                        [Windows.Forms.SendKeys]::SendWait('{ENTER}')
+                        [void](Wait-Observation 'private refused font draft error' {
+                            $root = [System.Windows.Automation.AutomationElement]::FromHandle($script:yardHandle)
+                            $node = Get-GroupsNode 'Ui font size' ([System.Windows.Automation.ControlType]::Edit)
+                            $pattern = Get-Pattern $node ([System.Windows.Automation.ValuePattern]::Pattern)
+                            $reverted = $pattern -and $pattern.Current.Value -ceq ''
+                            $err = @(Get-RawUiaDescendants $root | Where-Object { $_.Current.Name -ceq 'Enter a number.' })
+                            $reverted -and $err.Count -ge 1
+                        })
                         Assert-Groups page appearance
                         Click-GroupsNode Network ([System.Windows.Automation.ControlType]::ListItem)
                         Assert-Groups page network

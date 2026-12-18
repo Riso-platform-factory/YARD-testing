@@ -54,9 +54,11 @@ kbnav_case() {
             kbnav_atspi crop-control --name Button --role 'push button' --out "$case_dir/button-click.png" >/dev/null
             kbnav_check ring "$case_dir/button-click.png" 'Button after mouse click' absent
 
-            # Tab forward through all enabled controls, skipping Disabled and wrapping to Button.
+            # Tab forward through Cases tab and all enabled controls, skipping Disabled and wrapping to Button.
             kbnav_key F6
             kbnav_atspi wait-focus --name 'Keyboard navigation' --role 'page tab' >/dev/null
+            kbnav_key Tab
+            kbnav_atspi wait-focus --name controls --role 'page tab' >/dev/null
             kbnav_key Tab
             info=$(kbnav_atspi wait-focus --name Button --role 'push button')
             id_a=$(kbnav_json "$info" identity)
@@ -87,15 +89,19 @@ kbnav_case() {
             info=$(kbnav_atspi wait-focus --name 'Tour input')
             id_e=$(kbnav_json "$info" identity)
 
-            # Wrapping must skip Disabled and return to Button.
+            # Wrapping must skip Disabled and return through Keyboard navigation and Cases tab to Button.
             kbnav_key Tab
             kbnav_atspi wait-focus --name Dismiss --role 'push button' >/dev/null
             kbnav_key Tab
             kbnav_atspi wait-focus --name 'Keyboard navigation' --role 'page tab' >/dev/null
             kbnav_key Tab
+            kbnav_atspi wait-focus --name controls --role 'page tab' >/dev/null
+            kbnav_key Tab
             kbnav_atspi wait-focus --identity "$id_a" >/dev/null
 
             # Shift+Tab walks the exact same order backwards.
+            kbnav_key shift+Tab
+            kbnav_atspi wait-focus --name controls --role 'page tab' >/dev/null
             kbnav_key shift+Tab
             kbnav_atspi wait-focus --name 'Keyboard navigation' --role 'page tab' >/dev/null
             kbnav_key shift+Tab
@@ -136,7 +142,11 @@ kbnav_case() {
             kbnav_key Tab
             kbnav_atspi wait-focus --name 'Keyboard navigation' --role 'page tab' >/dev/null
             kbnav_key Tab
+            kbnav_atspi wait-focus --name controls --role 'page tab' >/dev/null
+            kbnav_key Tab
             kbnav_atspi wait-focus --identity "$id_a" >/dev/null
+            kbnav_key shift+Tab
+            kbnav_atspi wait-focus --name controls --role 'page tab' >/dev/null
             kbnav_key shift+Tab
             kbnav_atspi wait-focus --name 'Keyboard navigation' --role 'page tab' >/dev/null
             kbnav_key shift+Tab
@@ -151,9 +161,11 @@ kbnav_case() {
             kbnav_start controls
             trace keyboard-nav-tour-init --field mode=controls
 
-            # The root page tab is the first stop before the body controls.
+            # Pages tab -> Cases tab -> card controls in drawing order.
             kbnav_key F6
             kbnav_atspi wait-focus --name 'Keyboard navigation' --role 'page tab' >/dev/null
+            kbnav_key Tab
+            kbnav_atspi wait-focus --name controls --role 'page tab' >/dev/null
             kbnav_key Tab Tab Tab Tab
             info=$(kbnav_atspi wait-focus --name Choice)
             id_d=$(kbnav_json "$info" identity)
@@ -181,6 +193,8 @@ kbnav_case() {
 
             kbnav_key F6
             kbnav_atspi wait-focus --name 'Keyboard navigation' --role 'page tab' >/dev/null
+            kbnav_key Tab
+            kbnav_atspi wait-focus --name modal --role 'page tab' >/dev/null
             kbnav_key Tab
             info=$(kbnav_atspi wait-focus --name 'Open modal with fields' --role 'push button')
             id_a=$(kbnav_json "$info" identity)

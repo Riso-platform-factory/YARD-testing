@@ -76,10 +76,22 @@ function Capture-IconsControl([string]$Label, [string]$Image) {
     }
 }
 
-function Click-IconsControl([string]$Label) {
-    $control = Wait-Observation "UIA control '$Label'" {
-        $script:yardWindow = [System.Windows.Automation.AutomationElement]::FromHandle($script:yardHandle)
+function Find-IconsControl([string]$Label, $ControlType = $null) {
+    $script:yardWindow = [System.Windows.Automation.AutomationElement]::FromHandle($script:yardHandle)
+    if ($ControlType) {
+        $found = Find-Element $script:yardWindow @{ Name = $Label; ControlType = $ControlType; IsOffscreen = $false }
+        if ($found) { return $found }
+        Get-RawUiaDescendants $script:yardWindow | Where-Object {
+            $_.Current.Name -ceq $Label -and $_.Current.ControlType -eq $ControlType -and -not $_.Current.IsOffscreen
+        } | Select-Object -First 1
+    } else {
         Find-YardButton $script:yardWindow $Label -AnyControlType
+    }
+}
+
+function Click-IconsControl([string]$Label, $ControlType = $null) {
+    $control = Wait-Observation "UIA control '$Label'" {
+        Find-IconsControl $Label $ControlType
     } 6
     Click-Element $control
     Driver-Log "Clicked UI Automation control '$Label'"
@@ -169,12 +181,11 @@ function Run-IconsCase([string]$Name) {
             [System.Windows.Forms.SendKeys]::SendWait('^,')
             Trace settings-editor-open --message opened
             Assert-SettingsPage
-            Click-IconsControl Appearance
-            Click-IconsControl 'Product icon theme'
+            Click-IconsControl Appearance ([System.Windows.Automation.ControlType]::ListItem)
+            Click-IconsControl 'Product icon theme' ([System.Windows.Automation.ControlType]::ComboBox)
             foreach ($label in @('Default', 'Tour Outline')) {
                 $null = Wait-Observation "Product icon theme choice '$label'" {
-                    $script:yardWindow = [System.Windows.Automation.AutomationElement]::FromHandle($script:yardHandle)
-                    Find-YardButton $script:yardWindow $label -AnyControlType
+                    Find-IconsControl $label ([System.Windows.Automation.ControlType]::CheckBox)
                 } 6
                 Driver-Log "UI Automation exposed Product icon theme choice '$label'."
             }

@@ -73,6 +73,22 @@ class NativeEvidence(unittest.TestCase):
             for phase in ('search','empty'):
                 check(tree(system, page='appearance', phase=phase),phase,page='appearance')
 
+    def test_duplicate_page_and_subgroup_heading_disambiguates_accessibility(self):
+        for system in ('linux', 'windows'):
+            for locale, page in (('en', 'accessibility'), ('en', 'extensions'), ('vi', 'accessibility'), ('vi', 'extensions')):
+                rows = tree(system, locale, page, 'keyboard')
+                c = CATALOG[locale]
+                title = c['pages'][KEYS.index(page)]
+                tab_role = 'page tab' if system == 'linux' else 'ControlType.TabItem'
+                grp_role = 'panel' if system == 'linux' else 'ControlType.Group'
+                hdg_role = 'heading' if system == 'linux' else 'ControlType.Text'
+                rows.append(dict(id=len(rows), parent=None, name=title, role=tab_role, selected=False, focused=False, value=''))
+                subgroup_id = len(rows)
+                rows.append(dict(id=subgroup_id, parent=None, name=title, role=grp_role, selected=False, focused=False, value=''))
+                rows.append(dict(id=len(rows), parent=subgroup_id, name=title, role=hdg_role, selected=False, focused=False, value=''))
+                with self.subTest(system=system, locale=locale, page=page):
+                    check(rows, 'keyboard', locale, page)
+
     def test_bad_order_group_selection_and_sidebar_search_fail(self):
         good = tree()
         for kind in ('order','group','selected','search','breadcrumb','description','heading'):
@@ -130,9 +146,20 @@ class TraceEvidence(unittest.TestCase):
             def write(rows): path.write_text(''.join(json.dumps(r)+'\n' for r in rows))
             write(good)
             trace_check(root)
+            non_settings = good + [
+                dict(kind='group-start', id=9, name='system-events-start', fields=dict(backend='system')),
+                dict(kind='line', group=9, target='yard_shell::system_events', message='read system field',
+                     fields=dict(field='power_source', value='Unavailable')),
+                dict(kind='line', group=9, target='yard_ui::a11y_preferences', message='effective preferences',
+                     fields=dict(high_contrast=False, text_scale=1.0)),
+            ]
+            write(non_settings)
+            trace_check(root)
             for bad in (good[:1], [], good+[dict(kind='line',fields=dict(value='private'))],
+                        good+[dict(kind='line',target='settings_editor::editor',message='changed',fields=dict(value='private'))],
                         [dict(good[0],level='DEBUG'),good[1]],
-                        good+[dict(kind='line',message='s44-nomatch-7291')]):
+                        good+[dict(kind='line',message='s44-nomatch-7291')],
+                        good+[dict(kind='line',target='settings_editor::editor',message='search',fields=dict(page='system'))]):
                 write(bad)
                 with self.assertRaises(AssertionError): trace_check(root)
             write(good)

@@ -74,10 +74,22 @@ function Wait-ThemesPixels([string]$Image, [string]$Swatch, [string]$Bg) {
     throw $last
 }
 
-function Click-ThemesControl([string]$Label) {
-    $control = Wait-Observation "UIA control '$Label'" {
-        $script:yardWindow = [System.Windows.Automation.AutomationElement]::FromHandle($script:yardHandle)
+function Find-ThemesControl([string]$Label, $ControlType = $null) {
+    $script:yardWindow = [System.Windows.Automation.AutomationElement]::FromHandle($script:yardHandle)
+    if ($ControlType) {
+        $found = Find-Element $script:yardWindow @{ Name = $Label; ControlType = $ControlType; IsOffscreen = $false }
+        if ($found) { return $found }
+        Get-RawUiaDescendants $script:yardWindow | Where-Object {
+            $_.Current.Name -ceq $Label -and $_.Current.ControlType -eq $ControlType -and -not $_.Current.IsOffscreen
+        } | Select-Object -First 1
+    } else {
         Find-YardButton $script:yardWindow $Label -AnyControlType
+    }
+}
+
+function Click-ThemesControl([string]$Label, $ControlType = $null) {
+    $control = Wait-Observation "UIA control '$Label'" {
+        Find-ThemesControl $Label $ControlType
     } 6
     Click-Element $control
     Driver-Log "Clicked UI Automation control '$Label'"
@@ -118,13 +130,12 @@ function Run-ThemesCase([string]$Name) {
             [System.Windows.Forms.SendKeys]::SendWait('^,')
             Trace settings-editor-open --message opened
             Assert-SettingsPage
-            Click-ThemesControl Appearance
+            Click-ThemesControl Appearance ([System.Windows.Automation.ControlType]::ListItem)
 
-            Click-ThemesControl Dark
+            Click-ThemesControl Dark ([System.Windows.Automation.ControlType]::ComboBox)
             foreach ($label in @('Dark+', 'Dark Modern', 'Dark High Contrast (High Contrast)', 'One Dark', 'Themes Tour VS Code')) {
                 $null = Wait-Observation "Dark dropdown item '$label'" {
-                    $script:yardWindow = [System.Windows.Automation.AutomationElement]::FromHandle($script:yardHandle)
-                    Find-YardButton $script:yardWindow $label -AnyControlType
+                    Find-ThemesControl $label ([System.Windows.Automation.ControlType]::CheckBox)
                 } 6
                 Driver-Log "UI Automation exposed Dark choice '$label'."
             }
@@ -135,11 +146,10 @@ function Run-ThemesCase([string]$Name) {
                 -not (Find-YardButton $script:yardWindow 'Themes Tour VS Code' -AnyControlType)
             } 6
 
-            Click-ThemesControl Light
+            Click-ThemesControl Light ([System.Windows.Automation.ControlType]::ComboBox)
             foreach ($label in @('Light+', 'Light Modern', 'Light High Contrast (High Contrast)', 'One Light', 'Themes Tour Zed')) {
                 $null = Wait-Observation "Light dropdown item '$label'" {
-                    $script:yardWindow = [System.Windows.Automation.AutomationElement]::FromHandle($script:yardHandle)
-                    Find-YardButton $script:yardWindow $label -AnyControlType
+                    Find-ThemesControl $label ([System.Windows.Automation.ControlType]::CheckBox)
                 } 6
                 Driver-Log "UI Automation exposed Light choice '$label'."
             }

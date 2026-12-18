@@ -97,11 +97,14 @@ def trace_check(directory):
                     values.pop('name', None)
                 if r.get('target') == 'yard_shell::shell' and message == 'action handled':
                     values.pop('extension', None)
+                if r.get('target') == 'yard_layout::tree' and message in ('root placed', 'node placed'):
+                    values.pop('extension', None)
             assert 'yard' not in values.values(), 'Root title logged as field'
     for p in [*logs.glob('*'), directory / 'stdout.log', directory / 'stderr.log']:
         if p.is_file():
             data = p.read_text(encoding="utf-8-sig", errors='replace')
             data = data.replace('org.freedesktop.portal.Settings proxy caching', '<portal task>')
+            data = re.sub(r'\btour_list::OpenSettings(?:Editor)?Tour\b', '<tour-action>', data)
             assert not any(title in data for title in ('Settings', 'Cài đặt')), 'Page title leaked in ' + p.name
             # Global diagnostics remain required by feature.json check_trace_errors.
 

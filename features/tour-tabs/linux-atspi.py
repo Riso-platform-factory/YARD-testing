@@ -59,13 +59,38 @@ def window_box(pid):
 def run(pid,directory,scenario):
     Atspi.init();directory=Path(directory)
     def key(value):command('xdotool','key','--clearmodifiers',value)
+    def type_text(text):
+        buf=[]
+        for ch in text:
+            if ord(ch)<128: buf.append(ch)
+            else:
+                if buf:
+                    command('xdotool','type','--delay','25','--clearmodifiers','--',''.join(buf))
+                    buf.clear()
+                key(f'U{ord(ch):04x}')
+                time.sleep(.06)
+        if buf: command('xdotool','type','--delay','25','--clearmodifiers','--',''.join(buf))
+    def paste_text(text,verify):
+        proc=subprocess.Popen(['xclip','-selection','clipboard','-i','-quiet'],
+                              stdin=subprocess.PIPE,stdout=subprocess.DEVNULL,stderr=subprocess.DEVNULL)
+        try:
+            proc.stdin.write(text.encode('utf-8'))
+            proc.stdin.close()
+            time.sleep(.08)
+            key('ctrl+a');key('ctrl+v')
+            wait_for(verify,timeout=8)
+        finally:
+            if proc.poll() is None:
+                proc.terminate()
+                try: proc.wait(timeout=2)
+                except subprocess.TimeoutExpired: proc.kill()
     def click(node):
         x,y,w,h=node['bounds']
         _,wx,wy,ww,wh=window_box(pid)
         assert w>0 and h>0 and 0<=x+w/2<ww and 0<=y+h/2<wh,'Pointer target outside YARD'
-        command('xdotool','mousemove','--sync',str(wx+int(x+w/2)),str(wy+int(y+h/2)),'click','1')
-    def wait_for(fn):
-        deadline=time.monotonic()+12;error='No native evidence'
+        command('xdotool','mousemove',str(wx+int(x+w/2)),str(wy+int(y+h/2)),'click','1')
+    def wait_for(fn,timeout=12):
+        deadline=time.monotonic()+timeout;error='No native evidence'
         while time.monotonic()<deadline:
             try:return fn()
             except (AssertionError,GLib.Error,StopIteration) as e:error=str(e)
@@ -86,8 +111,19 @@ def run(pid,directory,scenario):
             names=('Search tours','Tìm chuyến tham quan')
             node=wait_for(lambda:next(r for r in snapshot(pid) if r['name'] in names and r['role'] in ('entry','text')))
             click(node);key('ctrl+a');key('BackSpace')
-            if step['text']:command('xdotool','type','--clearmodifiers',step['text'])
-            wait_for(lambda:one([r for r in snapshot(pid) if r.get('value')==step['text']],node['name']))
+            def verify_search():
+                entry=one(snapshot(pid),node['name'],('entry','text'))
+                assert entry.get('value')==step['text'],f"Search {node['name']!r} expected {step['text']!r}, got {entry.get('value')!r}"
+                return entry
+            if step['text']:
+                type_text(step['text'])
+                if not step['text'].isascii():
+                    try: wait_for(verify_search,timeout=2.5)
+                    except AssertionError: paste_text(step['text'],verify_search)
+                else:
+                    wait_for(verify_search)
+            else:
+                wait_for(verify_search)
         elif op in ('click','enter'):
             target=lambda:one(snapshot(pid),step['name'],roles[step['role']])
             if op=='click':click(wait_for(target))
@@ -97,8 +133,11 @@ def run(pid,directory,scenario):
                     key('Tab');time.sleep(.04)
                 else:raise AssertionError('Tour row not keyboard reachable')
                 key('Return')
-        elif op=='key':key(keys[step['key']])
-        elif op=='type':command('xdotool','type','--clearmodifiers',step['text'])
+        elif op=='key':
+            key(keys[step['key']])
+            if step['key']=='palette':
+                wait_for(lambda:one(snapshot(pid),'Command palette',('dialog',)))
+        elif op=='type':type_text(step['text'])
         elif op=='child':
             def child_pid():
                 rows=[json.loads(l) for l in (directory/'home/logs/lifecycle.jsonl').read_text(encoding="utf-8-sig").splitlines()]

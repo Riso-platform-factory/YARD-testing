@@ -13,25 +13,39 @@ function Send-SettingsKey([string]$Keys) {
     [System.Windows.Forms.Application]::DoEvents()
 }
 
-function Find-SettingsControl([string]$Label) {
+function Find-SettingsControl([string]$Label, $ControlType = $null) {
     Wait-Observation "settings control '$Label'" {
         $script:yardWindow = [System.Windows.Automation.AutomationElement]::FromHandle($script:yardHandle)
-        Find-YardButton $script:yardWindow $Label -AnyControlType
+        if ($ControlType) {
+            $found = Find-Element $script:yardWindow @{ Name = $Label; ControlType = $ControlType; IsOffscreen = $false }
+            if ($found) { return $found }
+            Get-RawUiaDescendants $script:yardWindow | Where-Object {
+                $_.Current.Name -ceq $Label -and $_.Current.ControlType -eq $ControlType -and -not $_.Current.IsOffscreen
+            } | Select-Object -First 1
+        } else {
+            Find-YardButton $script:yardWindow $Label -AnyControlType
+        }
     }
 }
 
-function Click-SettingsControl([string]$Label) {
+function Click-SettingsControl([string]$Label, $ControlType = $null) {
     if ($Label -eq 'Settings editor tour') {
         Focus-Window $script:yardHandle
         $script:yardWindow = [System.Windows.Automation.AutomationElement]::FromHandle($script:yardHandle)
-        $control = Find-YardButton $script:yardWindow $Label -AnyControlType
+        $targetType = if ($ControlType) { $ControlType } else { [System.Windows.Automation.ControlType]::ListItem }
+        $control = Find-Element $script:yardWindow @{ Name = $Label; ControlType = $targetType; IsOffscreen = $false }
+        if (-not $control) {
+            $control = Get-RawUiaDescendants $script:yardWindow | Where-Object {
+                $_.Current.Name -ceq $Label -and $_.Current.ControlType -eq $targetType -and -not $_.Current.IsOffscreen
+            } | Select-Object -First 1
+        }
         if (-not $control) {
             try { Write-UiaTree $script:yardWindow 'settings-section-uia.csv' -Raw }
             catch { Driver-Log "Could not capture the raw UIA tree for the settings section. $_" }
             Click-YardVisibleLabel $Label 'settings-section'
             return
         }
-    } else { $control = Find-SettingsControl $Label }
+    } else { $control = Find-SettingsControl $Label $ControlType }
     Click-Element $control
     Driver-Log "Clicked UI Automation control '$Label'"
 }
@@ -60,7 +74,7 @@ function Get-SettingsFocus {
 }
 
 function Set-SettingsInput([string]$Label, [string]$Value, [switch]$Blur) {
-    Click-SettingsControl $Label
+    Click-SettingsControl $Label ([System.Windows.Automation.ControlType]::Edit)
     Send-SettingsKey '^a{BACKSPACE}'
     if ($Value) { Send-SettingsKey $Value }
     if (-not $Blur) { Send-SettingsKey '{ENTER}' }
@@ -88,26 +102,31 @@ function Run-SettingsCase([string]$Name) {
     Send-SettingsKey '^,'
     Trace settings-editor-open --message opened
     Assert-SettingsPage
-    if ($Name -ne 'settings-builtins') { Click-SettingsControl 'Settings editor tour' }
+    $listItem = [System.Windows.Automation.ControlType]::ListItem
+    $comboBox = [System.Windows.Automation.ControlType]::ComboBox
+    $checkBox = [System.Windows.Automation.ControlType]::CheckBox
+    $btnType = [System.Windows.Automation.ControlType]::Button
+    $editBox = [System.Windows.Automation.ControlType]::Edit
+    if ($Name -ne 'settings-builtins') { Click-SettingsControl 'Settings editor tour' $listItem }
     switch ($Name) {
-        settings-open { Read-Card editor @('Settings', 'Preview', 'Page size') }
+        settings-open { Read-Card editor @('Settings', 'Preview', 'Page size') -Phrase }
         settings-edit {
-            Click-SettingsControl Preview
-            Click-SettingsControl Sort
-            Click-SettingsControl date
+            Click-SettingsControl Preview $btnType
+            Click-SettingsControl Sort $comboBox
+            Click-SettingsControl date $checkBox
             Set-SettingsInput 'Page size' 25
             Set-SettingsInput Greeting 'Runner-fixture-greeting' -Blur
-            Click-SettingsControl 'Page size'
+            Click-SettingsControl 'Page size' $editBox
             foreach ($field in 'preview', 'sort', 'page_size', 'greeting') { Trace-SettingsChange $field }
             Test-SettingsFile edits
             foreach ($label in 'Preview', 'Sort', 'Page size', 'Greeting') {
-                $null = Find-SettingsControl "Reset $label"
+                $null = Find-SettingsControl "Reset $label" $btnType
             }
             Read-Card modified @('Preview Modified Reset', 'Sort Modified Reset', 'Page size Modified Reset', 'Greeting Modified Reset') -Phrase
         }
         settings-sort-keys {
-            Click-SettingsControl Sort
-            $null = Find-SettingsControl date
+            Click-SettingsControl Sort $comboBox
+            $null = Find-SettingsControl date $checkBox
             Start-Sleep -Milliseconds 200
             Send-SettingsKey '{DOWN}{ENTER}'
             Trace-SettingsChange sort
@@ -119,8 +138,8 @@ function Run-SettingsCase([string]$Name) {
             $before = Wait-Observation 'stable focus before opening Sort' { Get-SettingsFocus }
             Driver-Log "UI Automation focus before Sort opened: $($before | ConvertTo-Json -Compress)."
             if (-not $before.InsideYard -or -not $before.RuntimeId) { throw 'No identifiable focus inside YARD before opening Sort.' }
-            Click-SettingsControl Sort
-            $null = Find-SettingsControl name
+            Click-SettingsControl Sort $comboBox
+            $null = Find-SettingsControl name $checkBox
             Start-Sleep -Milliseconds 200
             Send-SettingsKey '{ESC}'
             try {
@@ -149,10 +168,10 @@ function Run-SettingsCase([string]$Name) {
             Test-SettingsFile page
         }
         settings-reset {
-            Click-SettingsControl 'Reset Page size'
+            Click-SettingsControl 'Reset Page size' $btnType
             Trace settings-reset --field section=settings_editor_tour --field field=page_size --message reset
             Test-SettingsFile reset
-            Read-Card reset @('10')
+            Read-Card reset @('10') -Phrase
         }
         settings-file-reload {
             if (Test-Path (Join-Path $env:YARD_HOME 'config/settings.json')) { throw 'Expected a fresh configuration.' }
@@ -160,41 +179,41 @@ function Run-SettingsCase([string]$Name) {
             Focus-Window $script:yardHandle
             Trace settings-reload --message changed --event-field section=settings_editor_tour
             Read-Card reloaded @('Runner-fixture-reloaded', 'Advanced Modified Reset') -Phrase
-            $null = Find-SettingsControl 'Reset Advanced'
-            $null = Find-SettingsControl Flag
+            $null = Find-SettingsControl 'Reset Advanced' $btnType
+            $null = Find-SettingsControl Flag $btnType
         }
         settings-completion {
             Test-SettingsFile schema
-            Click-SettingsControl Preview
+            Click-SettingsControl Preview $btnType
             Trace-SettingsChange preview
             Test-SettingsFile schema-link
             throw [DesktopInputUnavailableException]::new('The schema and its preserved reference were verified. This runner does not drive VS Code completion.')
         }
         settings-builtins {
-            Click-SettingsControl Appearance
-            Click-SettingsControl Mode
-            Click-SettingsControl Light
+            Click-SettingsControl Appearance $listItem
+            Click-SettingsControl Mode $comboBox
+            Click-SettingsControl Light $checkBox
             Trace-SettingsChange mode theme
             Trace theme-apply --field mode=light --message applied
             Test-SettingsFile mode
-            Read-Card theme-mode @('Light')
+            Read-Card theme-mode @('Light') -Phrase
             Set-SettingsInput 'Ui font size' 18
             Trace-SettingsChange ui_font_size theme
             Test-SettingsFile font
             Set-SettingsInput 'Ui font size' ''
             Trace settings-reset --field section=theme --field field=ui_font_size --message reset
             Test-SettingsFile mode
-            Click-SettingsControl 'Ui density'
-            Click-SettingsControl compact
+            Click-SettingsControl 'Ui density' $comboBox
+            Click-SettingsControl compact $checkBox
             Trace-SettingsChange ui_density theme
             Test-SettingsFile density
-            Click-SettingsControl 'Ui density'
-            Click-SettingsControl 'Use default'
+            Click-SettingsControl 'Ui density' $comboBox
+            Click-SettingsControl 'Use default' $checkBox
             Trace settings-reset --field section=theme --field field=ui_density --message reset
             Test-SettingsFile mode
-            Click-SettingsControl Network
-            Read-Card network @('Proxy')
-            $proxy = Find-SettingsControl Proxy
+            Click-SettingsControl Network $listItem
+            Read-Card network @('Proxy') -Phrase
+            $proxy = Find-SettingsControl Proxy $editBox
             if ($proxy.Current.ControlType -ne [System.Windows.Automation.ControlType]::Edit) {
                 throw 'UI Automation did not expose Proxy as a text input.'
             }
