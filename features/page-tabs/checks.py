@@ -21,24 +21,26 @@ def below(rows, node, ancestor):
     return False
 
 
-def check(rows, phase, locale='en', title='yard'):
+def check(rows, phase, locale='en', title='Accessibility'):
     pages, settings, close, search = NAMES[locale]
     lists = [r for r in rows if r['role'] in TABLIST and r['name'] == pages]
     assert len(lists) == 1, 'Expected one named Pages tab list'
     tabs = [r for r in rows if r['role'] in TAB and below(rows, r, lists[0])]
     opened = phase in ('settings', 'escaped', 'root-open')
-    assert [r['name'] for r in tabs] == ([title, settings] if opened else [title]), 'Wrong tab count/order/names'
-    selected = settings if phase in ('settings', 'escaped') else title
+    root_title = 'Tours' if locale == 'en' else 'Các chuyến tham quan'
+    expected = [root_title] if phase == 'tour-closed' else [root_title, title] + ([settings] if opened else [])
+    assert [r['name'] for r in tabs] == expected, 'Wrong tab count/order/names'
+    selected = root_title if phase == 'tour-closed' else settings if phase in ('settings', 'escaped') else title
     assert [r['name'] for r in tabs if r['selected']] == [selected], 'Wrong native tab selection'
     assert not any(r['role'] in BUTTON and below(rows, r, tabs[0]) for r in rows), 'Root tab has a close button'
     if selected == settings:
-        assert any(r['name'] == close and r['role'] in BUTTON and below(rows, r, tabs[1])
+        assert any(r['name'] == close and r['role'] in BUTTON and below(rows, r, tabs[2])
                    for r in rows), 'Missing named Settings tab close button'
         assert any(r['name'] == settings and r['role'] in ('panel', 'pane', 'ControlType.Pane')
                    for r in rows), 'Selected Settings body absent'
         assert any(r['name'] == search and r['focused'] for r in rows), 'Settings focus absent'
         breadcrumb = 'Settings › General' if locale == 'en' else 'Cài đặt › Chung'
-        assert any(r['name'] == breadcrumb for r in rows), 'Initial Settings page is not General'
+        assert any((r.get('value', '') if r['role'] == 'label' and not r['name'] else r['name']) == breadcrumb for r in rows), 'Initial Settings page is not General'
         bodies = [r for r in rows if r['name'] == settings and
                   r['role'] in ('panel', 'pane', 'ControlType.Pane')]
         assert not any(r['name'] in ('Close', 'Đóng') and r['role'] in BUTTON
@@ -110,7 +112,8 @@ def observe(pid, output, phase, locale):
         state = node.get_state_set()
         row = dict(id=len(rows), parent=parent, name=node.get_name() or '',
                    role=node.get_role_name(), selected=state.contains(Atspi.StateType.SELECTED),
-                   focused=state.contains(Atspi.StateType.FOCUSED))
+                   focused=state.contains(Atspi.StateType.FOCUSED),
+                   value=Atspi.Text.get_text(node.get_text_iface(), 0, -1) if node.get_text_iface() else '')
         rows.append(row)
         for i in range(node.get_child_count()):
             child = node.get_child_at_index(i)

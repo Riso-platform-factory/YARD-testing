@@ -18,9 +18,10 @@ secrets_trace() {
 
 secrets_ready() {
     start_app
+    click "Start clean"
     if [[ $case_name == no-service ]]; then
         secrets_trace --field op=delete --level WARN --message 'secret store unavailable'
-        wait_until 10 secrets_capture ready status 'Startup cleanup · Unavailable · secret store unavailable'
+        wait_until 10 secrets_capture ready status 'Unavailable · secret store unavailable'
     else
         secrets_trace --field op=delete --message deleted
     fi

@@ -15,7 +15,7 @@ from unittest.mock import patch
 
 FEATURE_DIR = Path(__file__).resolve().parent
 REPO = FEATURE_DIR.parents[1]
-EXPECTED_COMMIT = "02b0d9430cff9acab245314a063e5435951af9a9"
+EXPECTED_COMMIT = "cec7282a5bbb11de1b51269c5345f73c52662350"
 
 
 def load_module(name, path):
@@ -2429,7 +2429,7 @@ class LinuxFlatpakTests(unittest.TestCase):
         self.assertEqual(feature["cases"]["linux"], list(checks.LINUX_CASES))
         self.assertEqual(feature["cases"]["windows"], [])
         self.assertEqual(feature["no_app_cases"], list(checks.NO_APP_CASES))
-        self.assertEqual(features_mod.issue_matrix(plan), [{'os': 'linux', 'issue': 105}])
+        self.assertEqual(features_mod.issue_matrix(plan), [])
 
         listed = (REPO / "features.txt").read_text(encoding="utf-8").strip().split(",")
         self.assertIn("linux-flatpak", listed)

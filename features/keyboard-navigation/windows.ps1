@@ -205,7 +205,9 @@ function Run-KbNavCase([string]$Name) {
 
                 # Tab forward through enabled controls, skipping Disabled and wrapping to Button.
                 Send-KbNavKey F6
-                [void](Wait-KbNavFocus -Name 'yard')
+                [void](Wait-KbNavFocus -Name 'Keyboard navigation')
+                Send-KbNavKey Tab
+                [void](Wait-KbNavFocus -Name $env:KEYBOARD_NAV_TOUR)
                 Send-KbNavKey Tab
                 $fBtn = Wait-KbNavFocus -Name 'Button' -ControlType 'ControlType.Button'
                 if ([Math]::Abs($fBtn.Bounds.Width - $beforeRect.Width) -gt 1 -or
@@ -233,13 +235,17 @@ function Run-KbNavCase([string]$Name) {
                 Send-KbNavKey Tab
                 [void](Wait-KbNavFocus -Name 'Dismiss')
                 Send-KbNavKey Tab
-                [void](Wait-KbNavFocus -Name 'yard')
+                [void](Wait-KbNavFocus -Name 'Keyboard navigation')
+                Send-KbNavKey Tab
+                [void](Wait-KbNavFocus -Name $env:KEYBOARD_NAV_TOUR)
                 Send-KbNavKey Tab
                 [void](Wait-KbNavFocus -Identity $fBtn.Identity)
 
                 # Shift+Tab walks backwards in exact order.
                 Send-KbNavKey Tab @('Shift')
-                [void](Wait-KbNavFocus -Name 'yard')
+                [void](Wait-KbNavFocus -Name $env:KEYBOARD_NAV_TOUR)
+                Send-KbNavKey Tab @('Shift')
+                [void](Wait-KbNavFocus -Name 'Keyboard navigation')
                 Send-KbNavKey Tab @('Shift')
                 [void](Wait-KbNavFocus -Name 'Dismiss')
                 Send-KbNavKey Tab @('Shift')
@@ -277,11 +283,15 @@ function Run-KbNavCase([string]$Name) {
                 Send-KbNavKey Tab
                 [void](Wait-KbNavFocus -Name 'Dismiss')
                 Send-KbNavKey Tab
-                [void](Wait-KbNavFocus -Name 'yard')
+                [void](Wait-KbNavFocus -Name 'Keyboard navigation')
+                Send-KbNavKey Tab
+                [void](Wait-KbNavFocus -Name $env:KEYBOARD_NAV_TOUR)
                 Send-KbNavKey Tab
                 [void](Wait-KbNavFocus -Identity $fBtn.Identity)
                 Send-KbNavKey Tab @('Shift')
-                [void](Wait-KbNavFocus -Name 'yard')
+                [void](Wait-KbNavFocus -Name $env:KEYBOARD_NAV_TOUR)
+                Send-KbNavKey Tab @('Shift')
+                [void](Wait-KbNavFocus -Name 'Keyboard navigation')
                 Send-KbNavKey Tab @('Shift')
                 [void](Wait-KbNavFocus -Name 'Dismiss')
                 Send-KbNavKey Tab @('Shift')
@@ -294,7 +304,9 @@ function Run-KbNavCase([string]$Name) {
                 Start-Yard $feature.tour controls
                 Trace keyboard-nav-tour-init --field mode=controls
                 Send-KbNavKey Tab
-                [void](Wait-KbNavFocus -Name 'yard')
+                [void](Wait-KbNavFocus -Name 'Keyboard navigation')
+                Send-KbNavKey Tab
+                [void](Wait-KbNavFocus -Name $env:KEYBOARD_NAV_TOUR)
                 foreach ($i in 1..4) { Send-KbNavKey Tab }
                 $fDrop = Wait-KbNavFocus -Name 'Choice'
                 Send-KbNavKey Space
@@ -335,7 +347,9 @@ function Run-KbNavCase([string]$Name) {
                 Trace keyboard-nav-tour-init --field mode=modal
 
                 Send-KbNavKey Tab
-                [void](Wait-KbNavFocus -Name 'yard')
+                [void](Wait-KbNavFocus -Name 'Keyboard navigation')
+                Send-KbNavKey Tab
+                [void](Wait-KbNavFocus -Name $env:KEYBOARD_NAV_TOUR)
                 Send-KbNavKey Tab
                 $fOpen = Wait-KbNavFocus -Name 'Open modal with fields' -ControlType 'ControlType.Button'
                 Send-KbNavKey Return
@@ -432,7 +446,9 @@ function Run-KbNavCase([string]$Name) {
 
                 # Tab bar is one stop: lands on Alpha.
                 Send-KbNavKey Tab
-                [void](Wait-KbNavFocus -Name 'yard')
+                [void](Wait-KbNavFocus -Name 'Keyboard navigation')
+                Send-KbNavKey Tab
+                [void](Wait-KbNavFocus -Name $env:KEYBOARD_NAV_TOUR)
                 Send-KbNavKey Tab
                 $fAlpha = Wait-KbNavFocus -Name 'Alpha'
                 Start-Sleep -Milliseconds 150
@@ -495,7 +511,9 @@ function Run-KbNavCase([string]$Name) {
                 Send-KbNavKey Tab
                 [void](Wait-KbNavFocus -Name 'Dismiss')
                 Send-KbNavKey Tab
-                [void](Wait-KbNavFocus -Name 'yard')
+                [void](Wait-KbNavFocus -Name 'Keyboard navigation')
+                Send-KbNavKey Tab
+                [void](Wait-KbNavFocus -Name $env:KEYBOARD_NAV_TOUR)
                 Send-KbNavKey Tab
                 [void](Wait-KbNavFocus -Identity $fAlpha.Identity)
                 Invoke-KbNavCheck trace composites (Join-Path $caseDir home)

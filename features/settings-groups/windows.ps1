@@ -1,4 +1,4 @@
-$groupsChecks = Join-Path $PSScriptRoot checks.py
+﻿$groupsChecks = Join-Path $PSScriptRoot checks.py
 function Invoke-GroupsCheck {
     & python $groupsChecks @args
     if ($LASTEXITCODE -ne 0) { throw 'Settings groups evidence failed' }
@@ -81,7 +81,7 @@ function Invoke-GroupsKeyboard([string]$Locale) {
 function Run-FeatureCase([string]$Name) {
     [void](Run-Case $Name {
         Set-GroupsLocale en
-        & python (Join-Path $PSScriptRoot '../theme-color-registry/checks.py') write-settings (Join-Path $caseDir home) '{"language":{"locale":"en"},"theme":{"mode":"dark"}}'
+        & python (Join-Path $PSScriptRoot '../theme-color-registry/checks.py') write-settings (Join-Path $caseDir home) 'base64:eyJsYW5ndWFnZSI6eyJsb2NhbGUiOiJlbiJ9LCJ0aGVtZSI6eyJtb2RlIjoiZGFyayJ9fQ=='
         if ($LASTEXITCODE -ne 0) { throw 'Dark palette fixture failed' }
         try {
             Start-Yard $feature.tour 1

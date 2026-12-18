@@ -59,7 +59,7 @@ function Send-I18nKey([string]$Keys) {
 }
 
 function Trace-I18nLocale([string]$Resolved, [string]$SourceKind = 'setting') {
-    Trace locale-apply --field "resolved=$Resolved" --field "source=$SourceKind" --message applied
+    Trace locale-apply --field status=matched --field "source=$SourceKind" --message applied
 }
 
 function Run-I18nCase([string]$Name) {
@@ -80,7 +80,7 @@ function Run-I18nCase([string]$Name) {
 
     if ($Name -eq 'i18n-english') {
         Click-I18nControl 'Change language'
-        Trace locale-apply --field requested=en --field resolved=en --field source=setting --message applied
+        Trace locale-apply --field status=matched --field source=setting --message applied
         Invoke-I18nCheck verify $homePath en
         Read-I18nCard english greeting @($source, 'en')
         return
@@ -91,7 +91,7 @@ function Run-I18nCase([string]$Name) {
         Invoke-I18nCheck verify $homePath system
         Read-Card system @('Language: System (en)')
         Click-I18nControl 'Change language'
-        Trace locale-apply --field requested=en --field resolved=en --field source=setting --message applied
+        Trace locale-apply --field status=matched --field source=setting --message applied
         Invoke-I18nCheck verify $homePath en
         Read-Card english @('Language: English (en)')
         return

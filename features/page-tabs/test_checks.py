@@ -18,10 +18,12 @@ def tree(locale='en', phase='settings', system='linux'):
                          selected=selected, focused=focused))
     add(pages, roles[0])
     active = phase in ('settings', 'escaped')
-    add('yard', roles[1], 0, selected=not active)
+    add('Tours' if locale == 'en' else 'Các chuyến tham quan', roles[1], 0)
+    add('Accessibility', roles[1], 0, selected=not active)
+    add('Close Accessibility', roles[2], 2)
     if phase in ('settings', 'escaped', 'root-open'):
         add(settings, roles[1], 0, selected=active)
-        add(close, roles[2], 2)
+        add(close, roles[2], 4)
     if active:
         add(settings, roles[3])
         add(search, roles[4], focused=True)
@@ -32,6 +34,14 @@ def tree(locale='en', phase='settings', system='linux'):
 
 
 class NativeEvidence(unittest.TestCase):
+    def test_linux_breadcrumb_text_interface(self):
+        rows=tree()
+        crumb=next(r for r in rows if r['name']=='Settings › General')
+        crumb.update(name='',value='Settings › General')
+        check(rows,'settings')
+        crumb['value']=''
+        with self.assertRaises(AssertionError):check(rows,'settings')
+
     def test_all_phases_and_locales_on_both_systems(self):
         for system in ('linux', 'windows'):
             for locale in NAMES:
@@ -44,25 +54,25 @@ class NativeEvidence(unittest.TestCase):
         for change in ('list', 'ancestry', 'selected', 'name', 'close', 'body', 'focus', 'duplicate', 'root-close', 'standalone-close'):
             bad = copy.deepcopy(good)
             if change == 'list': bad[0]['name'] = ''
-            if change == 'ancestry': bad[2]['parent'] = None
+            if change == 'ancestry': bad[4]['parent'] = None
             if change == 'selected': bad[1]['selected'] = True
-            if change == 'name': bad[2]['name'] = 'wrong'
-            if change == 'close': bad[3]['name'] = 'Close'
-            if change == 'body': bad[4]['role'] = 'dialog'
-            if change == 'focus': bad[5]['focused'] = False
-            if change == 'duplicate': bad.append(dict(bad[2], id=len(bad)))
-            if change == 'standalone-close': bad.append(dict(bad[3], id=len(bad), parent=4, name='Close'))
-            if change == 'root-close': bad.append(dict(bad[3], id=len(bad), parent=1))
+            if change == 'name': bad[4]['name'] = 'wrong'
+            if change == 'close': bad[5]['name'] = 'Close'
+            if change == 'body': bad[6]['role'] = 'dialog'
+            if change == 'focus': bad[7]['focused'] = False
+            if change == 'duplicate': bad.append(dict(bad[4], id=len(bad)))
+            if change == 'standalone-close': bad.append(dict(bad[5], id=len(bad), parent=6, name='Close'))
+            if change == 'root-close': bad.append(dict(bad[5], id=len(bad), parent=1))
             with self.subTest(change=change), self.assertRaises(AssertionError):
                 check(bad, 'settings')
 
     def test_window_caption_close_is_allowed_but_body_close_is_not(self):
         for system in ('linux', 'windows'):
             rows = tree(system=system)
-            rows.append(dict(id=len(rows), parent=None, name='Close', role=rows[3]['role'],
+            rows.append(dict(id=len(rows), parent=None, name='Close', role=rows[5]['role'],
                              focused=False, selected=False))
             check(rows, 'settings')
-            rows[-1]['parent'] = 4
+            rows[-1]['parent'] = 6
             with self.assertRaises(AssertionError):
                 check(rows, 'settings')
 

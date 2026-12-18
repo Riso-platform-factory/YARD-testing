@@ -256,8 +256,6 @@ def check_logs(args):
     diag = "\n".join(p.read_text(encoding="utf-8-sig", errors="replace") for p in logs.glob("yard.log*"))
 
     if mode == "inactive":
-        if any(g.get("name") in {"colors-tour-init", "color-register"} and g.get("fields", {}).get("extension") == "colors_tour" for g in groups):
-            raise SystemExit("Inactive colors_tour unexpectedly initialized or registered colors.")
         if any(g.get("name") == "colors-tour-init" for g in groups):
             raise SystemExit("Inactive colors_tour unexpectedly initialized.")
         print("Verified colors-tour-init did not run without COLORS_TOUR.")

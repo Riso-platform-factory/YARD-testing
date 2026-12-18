@@ -1,0 +1,57 @@
+{
+  "commit": "cec7282a5bbb11de1b51269c5345f73c52662350",
+  "tour": "TOUR_TABS_RUNNER",
+  "lifecycle": "yard",
+  "lifecycle_targets": [
+    "yard_shell",
+    "yard_ui",
+    "data_table_tour",
+    "rich_text_tour",
+    "layout_tour"
+  ],
+  "build_log": "tour-tabs",
+  "label": "tour-tabs",
+  "issues": {
+    "linux": 0,
+    "windows": 0
+  },
+  "cases": {
+    "linux": [
+      "tour-tabs-list",
+      "tour-tabs-open",
+      "tour-tabs-variables",
+      "tour-tabs-cases-and-close",
+      "tour-tabs-own-window",
+      "tour-tabs-language"
+    ],
+    "windows": [
+      "tour-tabs-list",
+      "tour-tabs-open",
+      "tour-tabs-variables",
+      "tour-tabs-cases-and-close",
+      "tour-tabs-own-window",
+      "tour-tabs-language"
+    ]
+  },
+  "runner": {
+    "tour-tabs-list": {
+      "value": ""
+    },
+    "tour-tabs-open": {
+      "value": ""
+    },
+    "tour-tabs-variables": {
+      "value": ""
+    },
+    "tour-tabs-cases-and-close": {
+      "value": ""
+    },
+    "tour-tabs-own-window": {
+      "value": ""
+    },
+    "tour-tabs-language": {
+      "value": ""
+    }
+  },
+  "check_trace_errors": true
+}

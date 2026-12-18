@@ -36,6 +36,7 @@ cache_case() {
             fi ;;
     esac
     if [[ -n $case_home ]]; then yard_platform_home=yes start_app; else start_app; fi
+    if [[ $case_name != cache-inactive ]]; then click "Write sample"; fi
     trace paths-resolve --message cache --event-field "path=$root"
     case "$case_name" in
         cache-inactive)

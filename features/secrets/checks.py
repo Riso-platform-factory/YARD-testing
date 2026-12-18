@@ -7,7 +7,7 @@ from pathlib import Path
 import re
 import subprocess
 
-BUTTONS = ("Set", "Get", "Overwrite", "Delete", "Set 2561 bytes", "Set invalid key")
+BUTTONS = ("Start clean", "Set", "Get", "Overwrite", "Delete", "Set 2561 bytes", "Set invalid key")
 APPLICATION = "vn.risotech.yard"
 ENTRY = "secrets_tour/tour-key"
 

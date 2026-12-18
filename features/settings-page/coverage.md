@@ -16,3 +16,6 @@ R8 after run 49965014033: focused-placeholder OCR preserves the raw native crop,
 
 
 S44 open checks require the localized General breadcrumb; filtered Locale evidence requires General › Language, reflecting search grouping and the new default page. Search focus and empty-state behavior remain required.
+
+
+S45: Settings breadcrumb checks read unnamed Linux labels through the AT-SPI Text interface; native adapter snapshots already preserve this value.

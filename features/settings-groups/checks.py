@@ -50,7 +50,7 @@ def check(rows, phase, locale='en', page='general'):
         assert below(rows, group, sidebar), 'Group outside sidebar'
         assert [r['name'] for r in options if below(rows, r, group)] == [c['pages'][i] for i in indexes], 'Wrong group membership'
     assert options[0]['id'] < options[3]['id'], 'Wrong group order'
-    names = [r['name'] for r in rows]
+    names = [r.get('value', '') if r['role'] == 'label' and not r['name'] else r['name'] for r in rows]
     if phase == 'search':
         assert search['value'] == 'system', 'Search did not receive query'
         assert 'Appearance › Theme' in names and 'Accessibility › Accessibility' in names, 'Missing cross-page search groups'

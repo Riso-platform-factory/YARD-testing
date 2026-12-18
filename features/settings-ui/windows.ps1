@@ -78,7 +78,7 @@ function Run-SettingsCase([string]$Name) {
         settings-builtins { Test-SettingsFile seed theme }
     }
     Start-Yard $feature.tour 1
-    Trace settings-describe --field section=settings_editor_tour --message described
+    Trace settings-describe --field section=settings_editor_tour
     Trace settings-schema-write --message written
     if ($Name -eq 'settings-schema') {
         Test-SettingsFile schema

@@ -1,11 +1,11 @@
 {
-  "commit": "02b0d9430cff9acab245314a063e5435951af9a9",
+  "commit": "cec7282a5bbb11de1b51269c5345f73c52662350",
   "tour": null,
   "build_log": "extension-test-kit",
   "label": "Extension test kit",
   "issues": {
-    "linux": 13,
-    "windows": 14
+    "linux": 0,
+    "windows": 0
   },
   "cases": {
     "linux": [

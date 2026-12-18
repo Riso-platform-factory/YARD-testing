@@ -46,13 +46,13 @@ function Run-FeatureCase([string]$Name) {
                 Assert-PageTabs settings
                 [Windows.Forms.SendKeys]::SendWait('{ESC}')
                 Assert-PageTabs escaped
-                [Windows.Forms.SendKeys]::SendWait('^{TAB}')
+                [Windows.Forms.SendKeys]::SendWait('^+{TAB}')
                 Assert-PageTabs root-open
                 [Windows.Forms.SendKeys]::SendWait('^{TAB}')
                 Assert-PageTabs settings
                 [Windows.Forms.SendKeys]::SendWait('^+{TAB}')
                 Assert-PageTabs root-open
-                [Windows.Forms.SendKeys]::SendWait('^+{TAB}')
+                [Windows.Forms.SendKeys]::SendWait('^{TAB}')
                 Assert-PageTabs settings
                 [Windows.Forms.SendKeys]::SendWait('^w')
                 Assert-PageTabs returned
@@ -69,8 +69,10 @@ function Run-FeatureCase([string]$Name) {
             }
             if ($Name -eq 'page-tabs-trace') {
                 [Windows.Forms.SendKeys]::SendWait('^w')
+                Assert-PageTabs tour-closed
+                [Windows.Forms.SendKeys]::SendWait('^w')
                 Trace page-close --message refused --level INFO --event-field 'reason=the root cannot be closed'
-                Assert-PageTabs returned
+                Assert-PageTabs tour-closed
             }
             Capture final $script:yardWindow
             [Windows.Forms.SendKeys]::SendWait('^+w')

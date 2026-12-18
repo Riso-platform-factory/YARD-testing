@@ -799,6 +799,8 @@ function Run-ForcedColorsCase([string]$Name) {
     Set-ForcedColorsWindowFull
     Move-ForcedColorsPointerAway
     Trace windows-forced-colors-tour-init --field "case=$tourCase"
+    $caseTab = Wait-TourElement "palette case" @{Name=$tourCase; ControlType=[System.Windows.Automation.ControlType]::TabItem}
+    Click-Element $caseTab
     if ($tourCase -eq 'unavailable') {
         Trace a11y-apply --field forced_colors=False --field high_contrast=True
         Trace color-snapshot --field forced_colors=False

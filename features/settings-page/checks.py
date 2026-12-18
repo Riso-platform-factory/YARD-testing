@@ -18,7 +18,7 @@ def check(rows, phase, search="Search settings", value=None):
     assert fields[0]['focused'], 'Settings search is not focused'
     if phase == 'open':
         breadcrumb = 'Settings › General' if search == 'Search settings' else 'Cài đặt › Chung'
-        assert any(r['name'] == breadcrumb for r in rows), 'Missing General page breadcrumb'
+        assert any((r.get('value','') if r['role']=='label' and not r['name'] else r['name']) == breadcrumb for r in rows), 'Missing General page breadcrumb'
         assert fields[0]['value'] == '', 'Initial Settings search is not empty'
         if fields[0]['role'] in ('entry', 'text'):
             assert fields[0].get('placeholder') == search, 'Settings search placeholder metadata is absent'

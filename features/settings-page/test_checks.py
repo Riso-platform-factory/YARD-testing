@@ -30,6 +30,13 @@ def general():
 
 
 class PageEvidence(unittest.TestCase):
+    def test_breadcrumb_uses_linux_text_interface(self):
+        rows=[node('Settings','panel'),node('Search settings','entry',True),dict(general(),name='',value='Settings › General')]
+        rows[1]['placeholder']='Search settings'
+        check(rows,'open')
+        rows[-1]['value']=''
+        with self.assertRaises(AssertionError):check(rows,'open')
+
     def test_null_attributes_are_valid_and_missing_desktop_has_bounded_clear_failure(self):
         atspi = SimpleNamespace(StateType=SimpleNamespace(FOCUSED=1), init=lambda: None,
                                 get_desktop=lambda _: None)

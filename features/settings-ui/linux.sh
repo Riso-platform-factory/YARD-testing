@@ -48,7 +48,7 @@ settings_case() {
     esac
     export "$tour_variable=1"
     start_app
-    trace settings-describe --field section=settings_editor_tour --message described
+    trace settings-describe --field section=settings_editor_tour
     trace settings-schema-write --message written
     if [[ $case_name == settings-schema ]]; then
         settings_check schema

@@ -31,7 +31,7 @@ i18n_key() {
 }
 
 i18n_locale() {
-    trace locale-apply --field "resolved=$1" --field "source=${2:-setting}" --message applied
+    trace locale-apply --field status=matched --field "source=${2:-setting}" --message applied
 }
 
 i18n_case() {
@@ -57,7 +57,7 @@ i18n_case() {
     done
     if [[ $case_name == i18n-english ]]; then
         click 'Change language'
-        trace locale-apply --field requested=en --field resolved=en --field source=setting --message applied
+        trace locale-apply --field status=matched --field source=setting --message applied
         i18n_check verify "$home" en
         wait_until 8 i18n_capture english greeting "$source_dir" en
         return
@@ -68,7 +68,7 @@ i18n_case() {
         i18n_check verify "$home" system
         card system 'Language: System (en)'
         click 'Change language'
-        trace locale-apply --field requested=en --field resolved=en --field source=setting --message applied
+        trace locale-apply --field status=matched --field source=setting --message applied
         i18n_check verify "$home" en
         card english 'Language: English (en)'
         return

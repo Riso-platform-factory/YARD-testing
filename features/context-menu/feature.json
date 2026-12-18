@@ -1,12 +1,12 @@
 {
-  "commit": "02b0d9430cff9acab245314a063e5435951af9a9",
+  "commit": "cec7282a5bbb11de1b51269c5345f73c52662350",
   "tour": "CONTEXT_MENU_TOUR",
   "lifecycle": "context_menu_tour",
   "build_log": "context-menu",
   "label": "context-menu",
   "issues": {
-    "linux": 53,
-    "windows": 54
+    "linux": 0,
+    "windows": 0
   },
   "cases": {
     "linux": [

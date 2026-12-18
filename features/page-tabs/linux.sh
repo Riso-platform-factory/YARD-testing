@@ -20,13 +20,13 @@ page_tabs_case() {
         page_tabs_observe settings
         timeout 5s xdotool key --clearmodifiers Escape
         page_tabs_observe escaped
-        timeout 5s xdotool key --clearmodifiers ctrl+Tab
+        timeout 5s xdotool key --clearmodifiers ctrl+shift+Tab
         page_tabs_observe root-open
         timeout 5s xdotool key --clearmodifiers ctrl+Tab
         page_tabs_observe settings
         timeout 5s xdotool key --clearmodifiers ctrl+shift+Tab
         page_tabs_observe root-open
-        timeout 5s xdotool key --clearmodifiers ctrl+shift+Tab
+        timeout 5s xdotool key --clearmodifiers ctrl+Tab
         page_tabs_observe settings
         timeout 5s xdotool key --clearmodifiers ctrl+w
         page_tabs_observe returned
@@ -45,8 +45,10 @@ page_tabs_case() {
     fi
     if [[ $case_name == page-tabs-trace ]]; then
         timeout 5s xdotool key --clearmodifiers ctrl+w
+        page_tabs_observe tour-closed
+        timeout 5s xdotool key --clearmodifiers ctrl+w
         trace page-close --message refused --level INFO --event-field 'reason=the root cannot be closed'
-        page_tabs_observe returned
+        page_tabs_observe tour-closed
     fi
     shot final
     timeout 5s xdotool key --clearmodifiers ctrl+shift+w

@@ -1,5 +1,5 @@
 {
-  "commit": "02b0d9430cff9acab245314a063e5435951af9a9",
+  "commit": "cec7282a5bbb11de1b51269c5345f73c52662350",
   "tour": "APP_MENU_BAR_TOUR",
   "lifecycle": "app_menu_bar_tour",
   "lifecycle_targets": [
@@ -9,8 +9,8 @@
   "build_log": "app-menu-bar",
   "label": "app-menu-bar",
   "issues": {
-    "linux": 55,
-    "windows": 56
+    "linux": 0,
+    "windows": 0
   },
   "cases": {
     "linux": [

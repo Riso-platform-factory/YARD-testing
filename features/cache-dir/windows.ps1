@@ -12,6 +12,7 @@ function Run-CacheCase([string]$Name) {
         [IO.File]::WriteAllText($folder, "cache obstruction`n")
     }
     Start-Yard $feature.tour $tour -PlatformHome:$platform
+    if ($Name -ne 'cache-inactive') { Click-Yard 'Write sample' }
     Trace paths-resolve --message cache --event-field "path=$root"
     $scale = [DesktopInput]::GetDpiForWindow($script:yardHandle) / 96.0
     $region = [Drawing.Rectangle]::new(0, 0, 4096, [int](170 * $scale))

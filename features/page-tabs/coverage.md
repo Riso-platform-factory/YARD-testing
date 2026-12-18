@@ -20,3 +20,16 @@ Triage 2: language switching writes the isolated profile and waits for translate
 
 
 S44 opening a Settings tab requires its General breadcrumb in en/vi in addition to tab and search focus evidence.
+
+
+S45 runner update, YARD `cec7282a5bbb11de1b51269c5345f73c52662350`:
+
+- Linux breadcrumb text is exposed by the Text interface, with an empty accessible name.
+- Capture AT-SPI Text evidence for breadcrumb labels.
+- A11Y_TOUR now opens an Accessibility page beside Tours.
+- S45 adds a permanent Tours root before variable-opened pages.
+- Root refusal is tested after closing the tour page.
+- Settings is now the third page.
+- Cycle between adjacent Accessibility and Settings pages; close the tour before asserting root refusal.
+- Model the S45 Tours root and variable-opened tour.
+- Settings ancestry reflects preceding tour tab.

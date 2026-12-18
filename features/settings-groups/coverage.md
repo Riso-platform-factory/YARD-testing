@@ -17,3 +17,9 @@ The lifecycle GroupStart schema has no level member at this pin. The pinned edit
 The Advanced case strictly requires the native expanded state; an absent state fails. Source inspection of the pinned AccessKit AT-SPI adapter (`accesskit_atspi_common` 0.19.1) found no Expandable/Expanded mapping, so this assertion may expose an adapter gap on Linux. Native execution must establish the result; the other cases do not depend on that assertion.
 
 Screenshots retain the visual evidence for cards, row alignment and borders. The runner checks named subgroup containers; it does not claim a native property for a painted frame, icon shape or divider. Network dimming is measured on a dark palette with text-only crops and no selected-row fill. Other visual sizes, compact mode, app-specific pages, repair, and automatic Advanced expansion are outside these five cases.
+
+
+S45 runner update, YARD `cec7282a5bbb11de1b51269c5345f73c52662350`:
+
+- Linux unnamed breadcrumb labels expose text through Text.
+- PowerShell native argument quoting can strip JSON quotes; base64 preserves the dark palette fixture.

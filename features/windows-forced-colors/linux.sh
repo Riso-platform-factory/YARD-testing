@@ -93,6 +93,7 @@ fc_case_run() {
     fc_resize_window
 
     trace windows-forced-colors-tour-init --field "case=$tour_case"
+    a11y select "$tour_case" --pid "$app_pid" --role "page tab"
     if [[ $tour_case == unavailable ]]; then
         trace a11y-apply --field forced_colors=False --field high_contrast=True
         trace color-snapshot --field forced_colors=False

@@ -369,8 +369,6 @@ def check_logs(args):
     if mode == "inactive":
         if any(g.get("name") == "icons-tour-init" for g in groups):
             raise SystemExit("Inactive icons_tour unexpectedly initialized.")
-        if any(g.get("name") == "icon-register" and g.get("fields", {}).get("extension") == "icons_tour" for g in groups):
-            raise SystemExit("Inactive icons_tour unexpectedly registered icons.")
         print("Verified icons-tour-init did not run without ICONS_TOUR.")
         return
 

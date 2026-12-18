@@ -30,6 +30,7 @@ function Trace-Secrets {
 
 function Start-Secrets {
     Start-Yard $feature.tour '1'
+    Click-Yard 'Start clean'
     Trace-Secrets --field op=delete --message deleted
     Read-SecretsScreen buttons card
 }

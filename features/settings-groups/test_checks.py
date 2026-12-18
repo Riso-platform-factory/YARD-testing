@@ -46,6 +46,14 @@ def tree(system='linux', locale='en', page='general', phase='page'):
 
 
 class NativeEvidence(unittest.TestCase):
+    def test_linux_breadcrumb_uses_text_interface_with_empty_name(self):
+        rows=tree()
+        breadcrumb=next(r for r in rows if r['name']=='Settings › General')
+        breadcrumb.update(name='',value='Settings › General')
+        check(rows,'page')
+        breadcrumb['value']='Settings › Appearance'
+        with self.assertRaises(AssertionError):check(rows,'page')
+
     def test_platforms_and_translations(self):
         for system in ('linux','windows'):
             for locale in CATALOG:

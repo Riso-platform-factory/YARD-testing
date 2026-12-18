@@ -1,0 +1,1086 @@
+{
+  "tours": [
+    {
+      "name": "a11y_prefs_tour",
+      "title": "Accessibility preferences",
+      "description": "Preview accessibility preferences and their effect on controls.",
+      "group": "accessibility",
+      "variable": "A11Y_PREFS_TOUR",
+      "cases": [
+        "on"
+      ],
+      "own": false,
+      "system": false
+    },
+    {
+      "name": "a11y_tour",
+      "title": "Accessibility",
+      "description": "Inspect accessible names, focus order, live status and tree snapshots.",
+      "group": "accessibility",
+      "variable": "A11Y_TOUR",
+      "cases": [
+        "1"
+      ],
+      "own": false,
+      "system": false
+    },
+    {
+      "name": "app_menu_bar_tour",
+      "title": "Application menu bar",
+      "description": "Try application menus, keyboard commands and language changes.",
+      "group": "window-and-layout",
+      "variable": "APP_MENU_BAR_TOUR",
+      "cases": [
+        "1"
+      ],
+      "own": true,
+      "system": false
+    },
+    {
+      "name": "autostart_tour",
+      "title": "Autostart",
+      "description": "Enable, inspect and disable this application’s login item.",
+      "group": "system",
+      "variable": "AUTOSTART_TOUR",
+      "cases": [
+        "1"
+      ],
+      "own": false,
+      "system": true
+    },
+    {
+      "name": "background_jobs_tour",
+      "title": "Background jobs",
+      "description": "Run jobs with progress, cancellation, failures and quit handling.",
+      "group": "system",
+      "variable": "BACKGROUND_JOBS_TOUR",
+      "cases": [
+        "progress",
+        "many",
+        "failure",
+        "quit"
+      ],
+      "own": false,
+      "system": false
+    },
+    {
+      "name": "cache_tour",
+      "title": "Cache folder",
+      "description": "Write a sample file and reveal the extension’s cache folder.",
+      "group": "data-and-files",
+      "variable": "CACHE_TOUR",
+      "cases": [
+        "1"
+      ],
+      "own": false,
+      "system": true
+    },
+    {
+      "name": "clipboard_dnd_tour",
+      "title": "Clipboard and drag",
+      "description": "Copy and paste text, drop files and drag components.",
+      "group": "text-and-input",
+      "variable": "CLIPBOARD_TOUR",
+      "cases": [
+        "clipboard",
+        "drop",
+        "drag"
+      ],
+      "own": false,
+      "system": true
+    },
+    {
+      "name": "close_tour",
+      "title": "Close protection",
+      "description": "Try save prompts, cancelled closes and delayed saves.",
+      "group": "window-and-layout",
+      "variable": "CLOSE_TOUR",
+      "cases": [
+        "on",
+        "cancel"
+      ],
+      "own": false,
+      "system": false
+    },
+    {
+      "name": "colors_tour",
+      "title": "Colors",
+      "description": "Inspect extension colors across light, dark and high contrast themes.",
+      "group": "look-and-language",
+      "variable": "COLORS_TOUR",
+      "cases": [
+        "on"
+      ],
+      "own": false,
+      "system": false
+    },
+    {
+      "name": "context_menu_tour",
+      "title": "Context menu",
+      "description": "Open contextual menus for text, selections and custom content.",
+      "group": "controls",
+      "variable": "CONTEXT_MENU_TOUR",
+      "cases": [
+        "1"
+      ],
+      "own": false,
+      "system": false
+    },
+    {
+      "name": "data_table_tour",
+      "title": "Data table",
+      "description": "Browse large tables, select cells, resize columns and copy records.",
+      "group": "controls",
+      "variable": "DATA_TABLE_TOUR",
+      "cases": [
+        "wide",
+        "selection",
+        "copy",
+        "empty"
+      ],
+      "own": false,
+      "system": false
+    },
+    {
+      "name": "data_tour",
+      "title": "Data store",
+      "description": "Load and edit notes with extension-owned database migrations.",
+      "group": "data-and-files",
+      "variable": "DATA_TOUR",
+      "cases": [
+        "on",
+        "old",
+        "peek"
+      ],
+      "own": false,
+      "system": false
+    },
+    {
+      "name": "date_pickers_tour",
+      "title": "Date pickers",
+      "description": "Choose dates, times and ranges with calendar constraints.",
+      "group": "controls",
+      "variable": "DATE_PICKERS_TOUR",
+      "cases": [
+        "date",
+        "time",
+        "range"
+      ],
+      "own": false,
+      "system": false
+    },
+    {
+      "name": "dock_taskbar_tour",
+      "title": "Dock and taskbar",
+      "description": "Set badges, show progress and request attention through the system.",
+      "group": "system",
+      "variable": "DOCK_TASKBAR_TOUR",
+      "cases": [
+        "badge",
+        "progress",
+        "attention"
+      ],
+      "own": false,
+      "system": true
+    },
+    {
+      "name": "documents_tour",
+      "title": "Documents",
+      "description": "Open recent documents, protect edits, watch files and save data.",
+      "group": "data-and-files",
+      "variable": "DOCUMENTS_TOUR",
+      "cases": [
+        "recent",
+        "unsaved",
+        "watch",
+        "data"
+      ],
+      "own": false,
+      "system": false
+    },
+    {
+      "name": "external_open_tour",
+      "title": "Open externally",
+      "description": "Open links and sample files with the system’s default applications.",
+      "group": "system",
+      "variable": "EXTERNAL_OPEN_TOUR",
+      "cases": [
+        "1"
+      ],
+      "own": false,
+      "system": true
+    },
+    {
+      "name": "feedback_tour",
+      "title": "Feedback",
+      "description": "Try progress indicators, messages, callouts and queued feedback.",
+      "group": "controls",
+      "variable": "FEEDBACK_TOUR",
+      "cases": [
+        "progress",
+        "messages",
+        "queue"
+      ],
+      "own": false,
+      "system": false
+    },
+    {
+      "name": "file_dialog_tour",
+      "title": "File dialogs",
+      "description": "Choose files, folders or a destination with native dialogs.",
+      "group": "data-and-files",
+      "variable": "FILE_DIALOG_TOUR",
+      "cases": [
+        "open",
+        "open-many",
+        "folders",
+        "mixed",
+        "save"
+      ],
+      "own": false,
+      "system": true
+    },
+    {
+      "name": "file_open_tour",
+      "title": "File open",
+      "description": "Receive document batches handed to the application by the system.",
+      "group": "data-and-files",
+      "variable": "FILE_OPEN_TOUR",
+      "cases": [
+        "on"
+      ],
+      "own": true,
+      "system": false
+    },
+    {
+      "name": "form_controls_tour",
+      "title": "Form controls",
+      "description": "Compare text fields, choices, switches and numeric controls.",
+      "group": "controls",
+      "variable": "FORM_CONTROLS_TOUR",
+      "cases": [
+        "1"
+      ],
+      "own": false,
+      "system": false
+    },
+    {
+      "name": "http_tour",
+      "title": "HTTP",
+      "description": "Fetch a URL and inspect status, response size and timing.",
+      "group": "system",
+      "variable": "HTTP_TOUR",
+      "cases": [
+        "https://example.com/",
+        "https://httpbin.org/redirect-to?url=http%3A%2F%2Fexample.com%2F",
+        "http://127.0.0.1:8000/"
+      ],
+      "own": false,
+      "system": true
+    },
+    {
+      "name": "global_shortcuts_tour",
+      "title": "Global shortcuts",
+      "description": "Register and release system shortcuts, including refused registrations.",
+      "group": "system",
+      "variable": "GLOBAL_SHORTCUTS_TOUR",
+      "cases": [
+        "active",
+        "conflict",
+        "unavailable",
+        "portal"
+      ],
+      "own": false,
+      "system": true
+    },
+    {
+      "name": "i18n_tour",
+      "title": "Localization",
+      "description": "Switch languages and inspect translated messages and plural forms.",
+      "group": "look-and-language",
+      "variable": "I18N_TOUR",
+      "cases": [
+        "1"
+      ],
+      "own": false,
+      "system": false
+    },
+    {
+      "name": "icon_set_tour",
+      "title": "Built-in icons",
+      "description": "Browse built-in icons and compare sizes and color roles.",
+      "group": "look-and-language",
+      "variable": "ICON_SET_TOUR",
+      "cases": [
+        "compare",
+        "gallery"
+      ],
+      "own": false,
+      "system": false
+    },
+    {
+      "name": "icons_tour",
+      "title": "Product icons",
+      "description": "Register extension icons and choose a product icon theme.",
+      "group": "look-and-language",
+      "variable": "ICONS_TOUR",
+      "cases": [
+        "on"
+      ],
+      "own": false,
+      "system": false
+    },
+    {
+      "name": "images_tour",
+      "title": "Images",
+      "description": "Compare asset, file, cached and remote images with avatars.",
+      "group": "look-and-language",
+      "variable": "IMAGES_TOUR",
+      "cases": [
+        "sources",
+        "avatars",
+        "remote"
+      ],
+      "own": false,
+      "system": true
+    },
+    {
+      "name": "keyboard_layout_tour",
+      "title": "Keyboard layout",
+      "description": "Inspect key bindings as the system keyboard layout changes.",
+      "group": "text-and-input",
+      "variable": "KEYBOARD_LAYOUT_TOUR",
+      "cases": [
+        "1"
+      ],
+      "own": false,
+      "system": false
+    },
+    {
+      "name": "keyboard_nav_tour",
+      "title": "Keyboard navigation",
+      "description": "Navigate controls, modal dialogs and composite widgets with keys.",
+      "group": "accessibility",
+      "variable": "KEYBOARD_NAV_TOUR",
+      "cases": [
+        "controls",
+        "modal",
+        "composites"
+      ],
+      "own": false,
+      "system": false
+    },
+    {
+      "name": "keys_tour",
+      "title": "Keys",
+      "description": "Try bindings, named contexts and actions in a dedicated root layout.",
+      "group": "text-and-input",
+      "variable": "KEYS_TOUR",
+      "cases": [
+        "all"
+      ],
+      "own": true,
+      "system": false
+    },
+    {
+      "name": "layout_tour",
+      "title": "Layout",
+      "description": "Explore root components, slots, splits, tabs and layout operations.",
+      "group": "window-and-layout",
+      "variable": "LAYOUT_TOUR",
+      "cases": [
+        "card",
+        "missing",
+        "twice",
+        "bad-id",
+        "nested",
+        "duplicate-id",
+        "missing-parent",
+        "missing-slot",
+        "missing-child",
+        "duplicate-slot",
+        "host",
+        "row",
+        "column",
+        "nested-split",
+        "one",
+        "empty-split",
+        "reserved",
+        "tabs",
+        "tabs-in-split",
+        "empty-tabs",
+        "hide-show",
+        "hide-tab",
+        "hide-root",
+        "operations",
+        "two-tabs",
+        "zoom",
+        "zoom-root",
+        "user-layer",
+        "props",
+        "titles",
+        "required",
+        "slot-count",
+        "placement-order",
+        "contexts",
+        "fixed-sizes",
+        "component-sizes",
+        "empty-nodes",
+        "tab-overflow",
+        "toggle",
+        "item-slots",
+        "item-tabs",
+        "named-layouts",
+        "actions"
+      ],
+      "own": true,
+      "system": false
+    },
+    {
+      "name": "lifecycle_tour",
+      "title": "Lifecycle",
+      "description": "Exercise quitting and keeping the application alive without a window.",
+      "group": "system",
+      "variable": "LIFECYCLE_TOUR",
+      "cases": [
+        "quit",
+        "keep-alive"
+      ],
+      "own": true,
+      "system": false
+    },
+    {
+      "name": "locale_formats_tour",
+      "title": "Locale formats",
+      "description": "Inspect localized numbers, dates, times and format settings.",
+      "group": "look-and-language",
+      "variable": "LOCALE_FORMATS_TOUR",
+      "cases": [
+        "formats",
+        "settings"
+      ],
+      "own": false,
+      "system": false
+    },
+    {
+      "name": "log_tour",
+      "title": "Log",
+      "description": "Exercise log levels, nested groups, panics and interrupted work.",
+      "group": "system",
+      "variable": "LOG_TOUR",
+      "cases": [
+        "levels",
+        "panic",
+        "panic-thread",
+        "interrupt"
+      ],
+      "own": true,
+      "system": false
+    },
+    {
+      "name": "managed_config_tour",
+      "title": "Managed configuration",
+      "description": "Inspect policies read at startup and attempts to change locked settings.",
+      "group": "system",
+      "variable": "MANAGED_CONFIG_TOUR",
+      "cases": [
+        "locked",
+        "invalid",
+        "updates"
+      ],
+      "own": true,
+      "system": false
+    },
+    {
+      "name": "migrate_tour",
+      "title": "Migrate",
+      "description": "Start with newer, corrupt, old or clean application state files.",
+      "group": "data-and-files",
+      "variable": "MIGRATE_TOUR",
+      "cases": [
+        "newer",
+        "corrupt",
+        "old",
+        "clean"
+      ],
+      "own": true,
+      "system": false
+    },
+    {
+      "name": "notification_tour",
+      "title": "Notifications",
+      "description": "Send system notifications with actions, replacement and dismissal.",
+      "group": "system",
+      "variable": "NOTIFICATION_TOUR",
+      "cases": [
+        "simple",
+        "actions",
+        "replace",
+        "dismiss",
+        "away"
+      ],
+      "own": false,
+      "system": true
+    },
+    {
+      "name": "printing_tour",
+      "title": "Printing",
+      "description": "Export a sample document to PDF or open the native print dialog.",
+      "group": "system",
+      "variable": "PRINTING_TOUR",
+      "cases": [
+        "export",
+        "print",
+        "refused",
+        "quit"
+      ],
+      "own": false,
+      "system": true
+    },
+    {
+      "name": "rich_text_tour",
+      "title": "Rich text",
+      "description": "Inspect styled spans, links, truncation and selectable text.",
+      "group": "text-and-input",
+      "variable": "RICH_TEXT_TOUR",
+      "cases": [
+        "spans",
+        "links",
+        "truncate",
+        "selectable"
+      ],
+      "own": false,
+      "system": true
+    },
+    {
+      "name": "secrets_tour",
+      "title": "Secrets",
+      "description": "Store, retrieve and remove a sample secret through the system service.",
+      "group": "system",
+      "variable": "SECRETS_TOUR",
+      "cases": [
+        "1"
+      ],
+      "own": false,
+      "system": true
+    },
+    {
+      "name": "settings_editor_tour",
+      "title": "Settings editor",
+      "description": "Add editable settings sections and inspect their generated controls.",
+      "group": "controls",
+      "variable": "SETTINGS_EDITOR_TOUR",
+      "cases": [
+        "1"
+      ],
+      "own": true,
+      "system": false
+    },
+    {
+      "name": "settings_tour",
+      "title": "Settings",
+      "description": "Inspect extension settings, validation, ownership and theme selection.",
+      "group": "data-and-files",
+      "variable": "SETTINGS_TOUR",
+      "cases": [
+        "card",
+        "twice",
+        "guest",
+        "write",
+        "themes"
+      ],
+      "own": false,
+      "system": false
+    },
+    {
+      "name": "spellcheck_tour",
+      "title": "Spellcheck",
+      "description": "Check seeded text, inspect suggestions and manage learned words.",
+      "group": "text-and-input",
+      "variable": "SPELLCHECK_TOUR",
+      "cases": [
+        "fields",
+        "menu"
+      ],
+      "own": false,
+      "system": false
+    },
+    {
+      "name": "system_events_tour",
+      "title": "System events",
+      "description": "Observe system events and request or release keep-awake holdings.",
+      "group": "system",
+      "variable": "SYSTEM_EVENTS_TOUR",
+      "cases": [
+        "observe",
+        "keep-awake"
+      ],
+      "own": false,
+      "system": true
+    },
+    {
+      "name": "text_area_tour",
+      "title": "Text area",
+      "description": "Edit multiline text and inspect selection, wrapping and validation.",
+      "group": "text-and-input",
+      "variable": "TEXT_AREA_TOUR",
+      "cases": [
+        "1"
+      ],
+      "own": false,
+      "system": false
+    },
+    {
+      "name": "theme_tour",
+      "title": "Theme",
+      "description": "Inspect a card’s theme colors and typography.",
+      "group": "look-and-language",
+      "variable": "THEME_TOUR",
+      "cases": [
+        "card"
+      ],
+      "own": false,
+      "system": false
+    },
+    {
+      "name": "themes_tour",
+      "title": "Registered themes",
+      "description": "Register and select themes in different supported formats.",
+      "group": "look-and-language",
+      "variable": "THEMES_TOUR",
+      "cases": [
+        "on"
+      ],
+      "own": false,
+      "system": false
+    },
+    {
+      "name": "toggle_tour",
+      "title": "Extension toggle",
+      "description": "Turn an extension off and on while retaining the host layout.",
+      "group": "window-and-layout",
+      "variable": "TOGGLE_TOUR",
+      "cases": [
+        "on"
+      ],
+      "own": true,
+      "system": false
+    },
+    {
+      "name": "tray_tour",
+      "title": "System tray",
+      "description": "Create, update and remove a system tray icon and its menu.",
+      "group": "system",
+      "variable": "TRAY_TOUR",
+      "cases": [
+        "1"
+      ],
+      "own": false,
+      "system": true
+    },
+    {
+      "name": "tree_view_tour",
+      "title": "Tree view",
+      "description": "Browse large and lazy trees with selection and empty states.",
+      "group": "controls",
+      "variable": "TREE_VIEW_TOUR",
+      "cases": [
+        "large",
+        "lazy",
+        "selection",
+        "empty"
+      ],
+      "own": false,
+      "system": false
+    },
+    {
+      "name": "undo_stack_tour",
+      "title": "Undo stack",
+      "description": "Undo and redo changes, grouped operations and saved states.",
+      "group": "text-and-input",
+      "variable": "UNDO_STACK_TOUR",
+      "cases": [
+        "list",
+        "groups",
+        "saved"
+      ],
+      "own": false,
+      "system": false
+    },
+    {
+      "name": "virtual_list_tour",
+      "title": "Virtual list",
+      "description": "Browse large lists, stream chat messages and compare scroll areas.",
+      "group": "controls",
+      "variable": "VIRTUAL_LIST_TOUR",
+      "cases": [
+        "large",
+        "chat",
+        "scroll-area",
+        "empty"
+      ],
+      "own": false,
+      "system": false
+    },
+    {
+      "name": "websocket_tour",
+      "title": "WebSocket",
+      "description": "Run a local server and try WebSockets, event streams and limits.",
+      "group": "system",
+      "variable": "WEBSOCKET_TOUR",
+      "cases": [
+        "echo",
+        "events",
+        "limits",
+        "disconnect"
+      ],
+      "own": false,
+      "system": true
+    },
+    {
+      "name": "window_bars_tour",
+      "title": "Window bars",
+      "description": "Explore title, status and side bars, view toggles and popup items.",
+      "group": "window-and-layout",
+      "variable": "WINDOW_BARS_TOUR",
+      "cases": [
+        "plain",
+        "joined"
+      ],
+      "own": true,
+      "system": false
+    },
+    {
+      "name": "window_options_tour",
+      "title": "Window options",
+      "description": "Open windows with different sizes, fullscreen states and titles.",
+      "group": "window-and-layout",
+      "variable": "WINDOW_OPTIONS_TOUR",
+      "cases": [
+        "sizes",
+        "fullscreen",
+        "topmost",
+        "titles"
+      ],
+      "own": false,
+      "system": true
+    },
+    {
+      "name": "window_tour",
+      "title": "Window",
+      "description": "Try title and status items, modal layers, toasts and prompts.",
+      "group": "window-and-layout",
+      "variable": "WINDOW_TOUR",
+      "cases": [
+        "title-bar",
+        "status-bar",
+        "status-items",
+        "modal-layer",
+        "toasts",
+        "prompts"
+      ],
+      "own": false,
+      "system": false
+    },
+    {
+      "name": "windows_forced_colors_tour",
+      "title": "Windows forced colors",
+      "description": "Inspect system and fixed high contrast palettes with live transitions.",
+      "group": "accessibility",
+      "variable": "WINDOWS_FORCED_COLORS_TOUR",
+      "cases": [
+        "live",
+        "aquatic",
+        "desert",
+        "dusk",
+        "night-sky",
+        "custom",
+        "transition",
+        "unavailable"
+      ],
+      "own": false,
+      "system": false
+    }
+  ],
+  "labels": {
+    "en": {
+      "title": "Tours",
+      "search": "Search tours",
+      "own_window": "Own window",
+      "uses_system": "Uses the system",
+      "empty": "No tours match",
+      "cases": "Cases",
+      "run_named": "Run {case} in its own window",
+      "group.window-and-layout": "Window and layout",
+      "group.controls": "Controls",
+      "group.text-and-input": "Text and input",
+      "group.data-and-files": "Data and files",
+      "group.look-and-language": "Look and language",
+      "group.accessibility": "Accessibility",
+      "group.system": "System",
+      "action.open_a11y_prefs_tour": "Tours: Open Accessibility preferences",
+      "action.open_a11y_tour": "Tours: Open Accessibility",
+      "action.open_app_menu_bar_tour": "Tours: Open Application menu bar",
+      "action.open_autostart_tour": "Tours: Open Autostart",
+      "action.open_background_jobs_tour": "Tours: Open Background jobs",
+      "action.open_cache_tour": "Tours: Open Cache folder",
+      "action.open_clipboard_dnd_tour": "Tours: Open Clipboard and drag",
+      "action.open_close_tour": "Tours: Open Close protection",
+      "action.open_colors_tour": "Tours: Open Colors",
+      "action.open_context_menu_tour": "Tours: Open Context menu",
+      "action.open_data_table_tour": "Tours: Open Data table",
+      "action.open_data_tour": "Tours: Open Data store",
+      "action.open_date_pickers_tour": "Tours: Open Date pickers",
+      "action.open_dock_taskbar_tour": "Tours: Open Dock and taskbar",
+      "action.open_documents_tour": "Tours: Open Documents",
+      "action.open_external_open_tour": "Tours: Open Open externally",
+      "action.open_feedback_tour": "Tours: Open Feedback",
+      "action.open_file_dialog_tour": "Tours: Open File dialogs",
+      "action.open_file_open_tour": "Tours: Open File open",
+      "action.open_form_controls_tour": "Tours: Open Form controls",
+      "action.open_http_tour": "Tours: Open HTTP",
+      "action.open_global_shortcuts_tour": "Tours: Open Global shortcuts",
+      "action.open_i18n_tour": "Tours: Open Localization",
+      "action.open_icon_set_tour": "Tours: Open Built-in icons",
+      "action.open_icons_tour": "Tours: Open Product icons",
+      "action.open_images_tour": "Tours: Open Images",
+      "action.open_keyboard_layout_tour": "Tours: Open Keyboard layout",
+      "action.open_keyboard_nav_tour": "Tours: Open Keyboard navigation",
+      "action.open_keys_tour": "Tours: Open Keys",
+      "action.open_layout_tour": "Tours: Open Layout",
+      "action.open_lifecycle_tour": "Tours: Open Lifecycle",
+      "action.open_locale_formats_tour": "Tours: Open Locale formats",
+      "action.open_log_tour": "Tours: Open Log",
+      "action.open_managed_config_tour": "Tours: Open Managed configuration",
+      "action.open_migrate_tour": "Tours: Open Migrate",
+      "action.open_notification_tour": "Tours: Open Notifications",
+      "action.open_printing_tour": "Tours: Open Printing",
+      "action.open_rich_text_tour": "Tours: Open Rich text",
+      "action.open_secrets_tour": "Tours: Open Secrets",
+      "action.open_settings_editor_tour": "Tours: Open Settings editor",
+      "action.open_settings_tour": "Tours: Open Settings",
+      "action.open_spellcheck_tour": "Tours: Open Spellcheck",
+      "action.open_system_events_tour": "Tours: Open System events",
+      "action.open_text_area_tour": "Tours: Open Text area",
+      "action.open_theme_tour": "Tours: Open Theme",
+      "action.open_themes_tour": "Tours: Open Registered themes",
+      "action.open_toggle_tour": "Tours: Open Extension toggle",
+      "action.open_tray_tour": "Tours: Open System tray",
+      "action.open_tree_view_tour": "Tours: Open Tree view",
+      "action.open_undo_stack_tour": "Tours: Open Undo stack",
+      "action.open_virtual_list_tour": "Tours: Open Virtual list",
+      "action.open_websocket_tour": "Tours: Open WebSocket",
+      "action.open_window_bars_tour": "Tours: Open Window bars",
+      "action.open_window_options_tour": "Tours: Open Window options",
+      "action.open_window_tour": "Tours: Open Window",
+      "action.open_windows_forced_colors_tour": "Tours: Open Windows forced colors",
+      "case.layout_tour.card": "One root card fills the window; resizing updates its displayed size.",
+      "case.layout_tour.missing": "The unregistered root leaves only the background; component-create logs an ERROR.",
+      "case.layout_tour.twice": "The second root placement is refused at INFO; the first card stays visible.",
+      "case.layout_tour.bad-id": "The invalid component ID fails registration and root placement with ERROR; the window is empty.",
+      "case.layout_tour.nested": "Root contains left and right; left contains inner. Creation groups nest like the cards.",
+      "case.layout_tour.duplicate-id": "The duplicate left node is refused at INFO; only one left card appears.",
+      "case.layout_tour.missing-parent": "Placing lost under nowhere is refused at INFO; only root appears.",
+      "case.layout_tour.missing-slot": "The undeclared root.side slot fails component creation with ERROR; only root appears.",
+      "case.layout_tour.missing-child": "Left names an unregistered component and fails with ERROR; inner is never created, right appears.",
+      "case.layout_tour.duplicate-slot": "Declaring body twice fails component registration with ERROR; root still appears.",
+      "case.layout_tour.host": "Root has an empty body; extension-init and component-create identify the owning extension.",
+      "case.layout_tour.row": "Cards a, b and c share the width. Drag dividers to resize, double-click to restore equal shares.",
+      "case.layout_tour.column": "Cards a, b and c share the height. Horizontal dividers resize their shares.",
+      "case.layout_tour.nested-split": "A occupies the left half; b sits above c on the right. Each divider changes its own split.",
+      "case.layout_tour.one": "A row with one child gives card a the whole window.",
+      "case.layout_tour.empty-split": "Only the background appears; split creation reports zero children.",
+      "case.layout_tour.reserved": "Registering yard.badge is refused with ERROR because yard is the shell namespace.",
+      "case.layout_tour.tabs": "Tabs a, b and c start on a; selecting a different tab shows its card and logs tab selected.",
+      "case.layout_tour.tabs-in-split": "A sits left of tabs b and c. Resize the divider and select c in the right tabs.",
+      "case.layout_tour.empty-tabs": "An empty tab bar appears over the background; tabs creation reports zero tabs.",
+      "case.layout_tour.hide-show": "Hide b after changing its count and width; showing it restores the same count and width.",
+      "case.layout_tour.hide-tab": "Hide selected tab b: a appears. Show b again: a stays selected and b retains its count.",
+      "case.layout_tour.hide-root": "Hiding root is refused at INFO because the root cannot be hidden or shown.",
+      "case.layout_tour.operations": "Add d, move b and remove a; views keep their counts. Cycles, missing slots and removing root are refused.",
+      "case.layout_tour.two-tabs": "Drag a from left to right or onto an edge; it moves while retaining its count. Invalid drops do nothing.",
+      "case.layout_tour.zoom": "Zoom c to fill the window; zoom out restores divider positions, selection and counts.",
+      "case.layout_tour.zoom-root": "Zooming root is refused at INFO because it already fills the window.",
+      "case.layout_tour.user-layer": "Move and hide nodes, then reset layout. Recorded operations clear while kept card counts survive.",
+      "case.layout_tour.props": "Alpha uses accent, beta defaults to Untitled, broken logs a tint WARN. Rename and recolor beta; reset restores defaults.",
+      "case.layout_tour.titles": "Tabs show Alpha with an information icon, Beta and gamma. Rename beta to Bravo; dragging preserves title and icon.",
+      "case.layout_tour.required": "Hiding editor or removing its ancestor main is refused at INFO; ordinary notes and side can be hidden.",
+      "case.layout_tour.slot-count": "Frame holds first and refuses extra children at INFO. Move first out, then move loose into the freed slot.",
+      "case.layout_tour.placement-order": "Reorder cards with c first and a after b. Missing neighbors and self-placement are refused; reset restores order.",
+      "case.layout_tour.contexts": "Left and right share counter's Count model; +1 updates both. Moving left outside its provider is refused.",
+      "case.layout_tour.fixed-sizes": "Side starts fixed at 240 pixels, main uses remaining space. Drag or reset its divider and inspect saved sizes.",
+      "case.layout_tour.component-sizes": "Try the component minimum and preferred sizes; dividers respect constraints and flexible neighbors take remaining room.",
+      "case.layout_tour.empty-nodes": "Empty containers take no room; adding a visible child gives its ancestors room again.",
+      "case.layout_tour.tab-overflow": "Narrow the window: tabs scroll and selecting a hidden tab reveals it without resizing the other controls.",
+      "case.layout_tour.toggle": "Use the toggle to hide and show its target; the checked state follows target visibility.",
+      "case.layout_tour.item-slots": "Add, remove and reorder runtime slot items; invalid IDs and operations are refused while kept views retain state.",
+      "case.layout_tour.item-tabs": "Add and close runtime tabs; required ada cannot close and newly added tabs become selected.",
+      "case.layout_tour.named-layouts": "Switch default, swap and focus: shared card b keeps its count. Hiding and resetting affect only the active layout.",
+      "case.layout_tour.actions": "Focus a card then use next tab, hide and zoom. Missing focus or a tabs ancestor produces an INFO refusal.",
+      "case.app_menu_bar_tour.1": "Open Review and run a sample to increment its count; disabled entries do nothing. Focus the text field to enable Edit, switch language and narrow the window to collapse menus.",
+      "case.file_open_tour.on": "Open yardnote files through the system or command line: one toast reports each batch count without filenames; unsupported extensions are refused at INFO.",
+      "case.keys_tour.all": "Focus a then press Ctrl+Alt+I twice: only a counts to 2. Ctrl+Alt+P increments both cards' ping counts, with or without card focus.",
+      "case.lifecycle_tour.quit": "Close the last window: the process quits on every system and logs policy Quit.",
+      "case.lifecycle_tour.keep-alive": "Close the last window: the process stays alive on every system. The Dock icon or another launch reopens its window.",
+      "case.log_tour.levels": "Inspect nested groups: WARN succeeds, INFO records refusal, ERROR fails its group, and async work stays inside its group. Closing ends app-shutdown and run-end.",
+      "case.log_tour.panic": "A main-thread panic fails all open groups and the phase; run-end is written before the process aborts.",
+      "case.log_tour.panic-thread": "A background-thread panic fails its group while the application keeps running.",
+      "case.log_tour.interrupt": "The process exits with groups open; they end as interrupted, followed by run-end.",
+      "case.managed_config_tour.locked": "Theme and proxy are locked by policy; Settings shows Managed by your organization with no edit/reset control. Changing settings.json cannot override them.",
+      "case.managed_config_tour.invalid": "Invalid ThemeMode and an unknown policy are refused; proxy and updates apply. A WARN logs counts without policy values or unknown names.",
+      "case.managed_config_tour.updates": "Policy disables automatic updates: Settings marks the row managed and no update-check group starts.",
+      "case.migrate_tour.newer": "Version 99 state.json and window.json trigger one warning toast and a WARN per file. Show folder opens data; after quit both files remain byte-for-byte unchanged.",
+      "case.migrate_tour.corrupt": "Invalid JSON is moved to state.json.corrupt.bak with a WARN. No toast appears; quitting writes fresh version 1 state.json.",
+      "case.migrate_tour.old": "Version 0 is invalid: the file moves to state.json.corrupt.bak with a WARN, no toast, and quitting creates version 1 state.json.",
+      "case.migrate_tour.clean": "Remove state.json and window.json before startup: the app starts as on its first run with no warning toast.",
+      "case.settings_editor_tour.1": "Open Settings and select the tour section. Edit and reset fields; page size 0 is refused without changing the saved value. File edits reload and schema completion lists the fields.",
+      "case.toggle_tour.on": "Count with Ctrl+Alt+C, move Toggle note into the card, then disable the extension and restart. The card and key stop; host items remain and re-enabling restores the move.",
+      "case.window_bars_tour.plain": "Title and status bars span the window; both sidebars start closed. Try toggles, popup items, the ticking count and Workspace's page/status tabs.",
+      "case.window_bars_tour.joined": "Open each sidebar: title and status bars share its color and border over that side, while middle items stay in the center segment."
+    },
+    "vi": {
+      "title": "Các chuyến tham quan",
+      "search": "Tìm chuyến tham quan",
+      "own_window": "Cửa sổ riêng",
+      "uses_system": "Sử dụng hệ thống",
+      "empty": "Không có chuyến tham quan phù hợp",
+      "cases": "Trường hợp",
+      "run_named": "Chạy {case} trong cửa sổ riêng",
+      "group.window-and-layout": "Cửa sổ và bố cục",
+      "group.controls": "Điều khiển",
+      "group.text-and-input": "Văn bản và nhập liệu",
+      "group.data-and-files": "Dữ liệu và tệp",
+      "group.look-and-language": "Giao diện và ngôn ngữ",
+      "group.accessibility": "Trợ năng",
+      "group.system": "Hệ thống",
+      "action.open_a11y_prefs_tour": "Tham quan: Mở Accessibility preferences",
+      "action.open_a11y_tour": "Tham quan: Mở Accessibility",
+      "action.open_app_menu_bar_tour": "Tham quan: Mở Application menu bar",
+      "action.open_autostart_tour": "Tham quan: Mở Autostart",
+      "action.open_background_jobs_tour": "Tham quan: Mở Background jobs",
+      "action.open_cache_tour": "Tham quan: Mở Cache folder",
+      "action.open_clipboard_dnd_tour": "Tham quan: Mở Clipboard and drag",
+      "action.open_close_tour": "Tham quan: Mở Close protection",
+      "action.open_colors_tour": "Tham quan: Mở Colors",
+      "action.open_context_menu_tour": "Tham quan: Mở Context menu",
+      "action.open_data_table_tour": "Tham quan: Mở Data table",
+      "action.open_data_tour": "Tham quan: Mở Data store",
+      "action.open_date_pickers_tour": "Tham quan: Mở Date pickers",
+      "action.open_dock_taskbar_tour": "Tham quan: Mở Dock and taskbar",
+      "action.open_documents_tour": "Tham quan: Mở Documents",
+      "action.open_external_open_tour": "Tham quan: Mở Open externally",
+      "action.open_feedback_tour": "Tham quan: Mở Feedback",
+      "action.open_file_dialog_tour": "Tham quan: Mở File dialogs",
+      "action.open_file_open_tour": "Tham quan: Mở File open",
+      "action.open_form_controls_tour": "Tham quan: Mở Form controls",
+      "action.open_http_tour": "Tham quan: Mở HTTP",
+      "action.open_global_shortcuts_tour": "Tham quan: Mở Global shortcuts",
+      "action.open_i18n_tour": "Tham quan: Mở Localization",
+      "action.open_icon_set_tour": "Tham quan: Mở Built-in icons",
+      "action.open_icons_tour": "Tham quan: Mở Product icons",
+      "action.open_images_tour": "Tham quan: Mở Images",
+      "action.open_keyboard_layout_tour": "Tham quan: Mở Keyboard layout",
+      "action.open_keyboard_nav_tour": "Tham quan: Mở Keyboard navigation",
+      "action.open_keys_tour": "Tham quan: Mở Keys",
+      "action.open_layout_tour": "Tham quan: Mở Layout",
+      "action.open_lifecycle_tour": "Tham quan: Mở Lifecycle",
+      "action.open_locale_formats_tour": "Tham quan: Mở Locale formats",
+      "action.open_log_tour": "Tham quan: Mở Log",
+      "action.open_managed_config_tour": "Tham quan: Mở Managed configuration",
+      "action.open_migrate_tour": "Tham quan: Mở Migrate",
+      "action.open_notification_tour": "Tham quan: Mở Notifications",
+      "action.open_printing_tour": "Tham quan: Mở Printing",
+      "action.open_rich_text_tour": "Tham quan: Mở Rich text",
+      "action.open_secrets_tour": "Tham quan: Mở Secrets",
+      "action.open_settings_editor_tour": "Tham quan: Mở Settings editor",
+      "action.open_settings_tour": "Tham quan: Mở Settings",
+      "action.open_spellcheck_tour": "Tham quan: Mở Spellcheck",
+      "action.open_system_events_tour": "Tham quan: Mở System events",
+      "action.open_text_area_tour": "Tham quan: Mở Text area",
+      "action.open_theme_tour": "Tham quan: Mở Theme",
+      "action.open_themes_tour": "Tham quan: Mở Registered themes",
+      "action.open_toggle_tour": "Tham quan: Mở Extension toggle",
+      "action.open_tray_tour": "Tham quan: Mở System tray",
+      "action.open_tree_view_tour": "Tham quan: Mở Tree view",
+      "action.open_undo_stack_tour": "Tham quan: Mở Undo stack",
+      "action.open_virtual_list_tour": "Tham quan: Mở Virtual list",
+      "action.open_websocket_tour": "Tham quan: Mở WebSocket",
+      "action.open_window_bars_tour": "Tham quan: Mở Window bars",
+      "action.open_window_options_tour": "Tham quan: Mở Window options",
+      "action.open_window_tour": "Tham quan: Mở Window",
+      "action.open_windows_forced_colors_tour": "Tham quan: Mở Windows forced colors",
+      "case.layout_tour.card": "Một thẻ root lấp đầy cửa sổ; đổi kích thước cửa sổ cập nhật số đo trên thẻ.",
+      "case.layout_tour.missing": "Gốc chưa đăng ký chỉ để lại nền; component-create ghi ERROR.",
+      "case.layout_tour.twice": "Lần đặt gốc thứ hai bị từ chối ở mức INFO; thẻ đầu vẫn hiện.",
+      "case.layout_tour.bad-id": "ID thành phần sai làm đăng ký và đặt gốc thất bại với ERROR; cửa sổ trống.",
+      "case.layout_tour.nested": "Root chứa left và right; left chứa inner. Nhóm tạo lồng nhau như các thẻ.",
+      "case.layout_tour.duplicate-id": "Nút left trùng bị từ chối ở mức INFO; chỉ một thẻ left xuất hiện.",
+      "case.layout_tour.missing-parent": "Đặt lost dưới nowhere bị từ chối ở mức INFO; chỉ root xuất hiện.",
+      "case.layout_tour.missing-slot": "Khe root.side chưa khai báo làm tạo thành phần lỗi ERROR; chỉ root xuất hiện.",
+      "case.layout_tour.missing-child": "Left gọi thành phần chưa đăng ký và lỗi ERROR; inner không được tạo, right xuất hiện.",
+      "case.layout_tour.duplicate-slot": "Khai báo body hai lần làm đăng ký thành phần lỗi ERROR; root vẫn xuất hiện.",
+      "case.layout_tour.host": "Root có body trống; extension-init và component-create chỉ ra phần mở rộng sở hữu.",
+      "case.layout_tour.row": "Thẻ a, b, c chia đều chiều rộng. Kéo vạch để đổi kích thước, nhấp đôi để chia đều lại.",
+      "case.layout_tour.column": "Thẻ a, b, c chia đều chiều cao. Vạch ngang đổi tỷ lệ của chúng.",
+      "case.layout_tour.nested-split": "A chiếm nửa trái; b nằm trên c bên phải. Mỗi vạch đổi vùng chia của nó.",
+      "case.layout_tour.one": "Hàng có một nút con cho thẻ a toàn bộ cửa sổ.",
+      "case.layout_tour.empty-split": "Chỉ nền xuất hiện; tạo vùng chia báo không có nút con.",
+      "case.layout_tour.reserved": "Đăng ký yard.badge bị từ chối với ERROR vì yard là không gian tên của shell.",
+      "case.layout_tour.tabs": "Tab a, b, c bắt đầu ở a; chọn tab khác hiện thẻ tương ứng và ghi tab selected.",
+      "case.layout_tour.tabs-in-split": "A ở trái các tab b và c. Đổi vạch chia và chọn c trong nhóm tab phải.",
+      "case.layout_tour.empty-tabs": "Thanh tab trống xuất hiện trên nền; tạo tab báo không có tab.",
+      "case.layout_tour.hide-show": "Ẩn b sau khi đổi bộ đếm và chiều rộng; hiện lại sẽ giữ bộ đếm và chiều rộng.",
+      "case.layout_tour.hide-tab": "Ẩn tab b đang chọn: a hiện. Hiện lại b: a vẫn được chọn và b giữ bộ đếm.",
+      "case.layout_tour.hide-root": "Ẩn root bị từ chối ở mức INFO vì không thể ẩn hay hiện gốc.",
+      "case.layout_tour.operations": "Thêm d, di chuyển b và xóa a; thẻ giữ bộ đếm. Chu trình, khe thiếu và xóa gốc bị từ chối.",
+      "case.layout_tour.two-tabs": "Kéo a từ trái sang phải hoặc vào mép; a di chuyển và giữ bộ đếm. Thả sai không làm gì.",
+      "case.layout_tour.zoom": "Phóng c đầy cửa sổ; thu lại khôi phục vạch chia, lựa chọn và bộ đếm.",
+      "case.layout_tour.zoom-root": "Phóng root bị từ chối ở mức INFO vì gốc đã lấp đầy cửa sổ.",
+      "case.layout_tour.user-layer": "Di chuyển và ẩn nút, rồi đặt lại bố cục. Các thao tác đã ghi được xóa nhưng thẻ giữ bộ đếm.",
+      "case.layout_tour.props": "Alpha dùng màu nhấn, beta mặc định Untitled, broken ghi WARN về màu. Đổi tên, màu beta; đặt lại khôi phục mặc định.",
+      "case.layout_tour.titles": "Tab hiện Alpha với biểu tượng thông tin, Beta và gamma. Đổi beta thành Bravo; kéo giữ tên và biểu tượng.",
+      "case.layout_tour.required": "Ẩn editor hoặc xóa tổ tiên main bị từ chối ở mức INFO; notes và side thường có thể ẩn.",
+      "case.layout_tour.slot-count": "Frame chứa first và từ chối con thừa ở mức INFO. Chuyển first ra rồi đưa loose vào khe trống.",
+      "case.layout_tour.placement-order": "Sắp thẻ bằng c first và a after b. Hàng xóm thiếu và đặt cạnh chính nó bị từ chối; đặt lại khôi phục thứ tự.",
+      "case.layout_tour.contexts": "Left và right dùng chung mô hình Count của counter; +1 cập nhật cả hai. Đưa left ra ngoài nơi cung cấp bị từ chối.",
+      "case.layout_tour.fixed-sizes": "Side cố định ban đầu 240 pixel, main dùng phần còn lại. Kéo hoặc đặt lại vạch và kiểm tra kích thước lưu.",
+      "case.layout_tour.component-sizes": "Thử kích thước tối thiểu và ưu tiên của thành phần; vạch chia tuân thủ giới hạn, nút linh hoạt nhận phần còn lại.",
+      "case.layout_tour.empty-nodes": "Vùng chứa trống không chiếm chỗ; thêm con hiện sẽ cho tổ tiên chiếm chỗ lại.",
+      "case.layout_tour.tab-overflow": "Thu hẹp cửa sổ: tab cuộn và chọn tab ẩn sẽ hiện tab đó mà không đổi kích thước điều khiển khác.",
+      "case.layout_tour.toggle": "Dùng nút chuyển để ẩn, hiện đích; trạng thái chọn theo độ hiển thị của đích.",
+      "case.layout_tour.item-slots": "Thêm, xóa và sắp mục khe lúc chạy; ID và thao tác sai bị từ chối, các thẻ giữ trạng thái.",
+      "case.layout_tour.item-tabs": "Thêm và đóng tab lúc chạy; không thể đóng ada bắt buộc, tab mới được chọn.",
+      "case.layout_tour.named-layouts": "Chuyển default, swap, focus: thẻ b chung giữ bộ đếm. Ẩn và đặt lại chỉ tác động bố cục đang dùng.",
+      "case.layout_tour.actions": "Đặt tiêu điểm vào thẻ rồi dùng tab kế, ẩn, phóng. Thiếu tiêu điểm hoặc tổ tiên tab gây từ chối INFO.",
+      "case.app_menu_bar_tour.1": "Mở Review và chạy mẫu để tăng bộ đếm; mục vô hiệu không làm gì. Đặt tiêu điểm vào ô để bật Edit, đổi ngôn ngữ và thu cửa sổ để gộp menu.",
+      "case.file_open_tour.on": "Mở tệp yardnote qua hệ thống hoặc dòng lệnh: một thông báo báo số tệp mỗi lô mà không lộ tên; đuôi không hỗ trợ bị từ chối ở mức INFO.",
+      "case.keys_tour.all": "Chọn a rồi nhấn Ctrl+Alt+I hai lần: chỉ a đếm tới 2. Ctrl+Alt+P tăng bộ đếm ping cả hai thẻ, dù thẻ có tiêu điểm hay không.",
+      "case.lifecycle_tour.quit": "Đóng cửa sổ cuối: tiến trình thoát trên mọi hệ thống và ghi chính sách Quit.",
+      "case.lifecycle_tour.keep-alive": "Đóng cửa sổ cuối: tiến trình vẫn chạy trên mọi hệ thống. Biểu tượng Dock hoặc lần khởi chạy khác mở lại cửa sổ.",
+      "case.log_tour.levels": "Kiểm tra nhóm lồng: WARN thành công, INFO ghi từ chối, ERROR làm nhóm thất bại, việc bất đồng bộ ở đúng nhóm. Đóng kết thúc app-shutdown và run-end.",
+      "case.log_tour.panic": "Panic luồng chính làm mọi nhóm đang mở và giai đoạn thất bại; run-end được ghi trước khi tiến trình hủy.",
+      "case.log_tour.panic-thread": "Panic luồng nền làm nhóm của nó thất bại nhưng ứng dụng vẫn chạy.",
+      "case.log_tour.interrupt": "Tiến trình thoát khi nhóm còn mở; chúng kết thúc ở trạng thái bị ngắt, sau đó là run-end.",
+      "case.managed_config_tour.locked": "Giao diện và proxy bị khóa bởi chính sách; Cài đặt hiện Do tổ chức của bạn quản lý, không có sửa hay đặt lại. Sửa settings.json không ghi đè được.",
+      "case.managed_config_tour.invalid": "ThemeMode sai và chính sách lạ bị từ chối; proxy và cập nhật được áp dụng. WARN ghi số lượng mà không lộ giá trị hay tên lạ.",
+      "case.managed_config_tour.updates": "Chính sách tắt cập nhật tự động: Cài đặt đánh dấu hàng được quản lý và không có nhóm update-check bắt đầu.",
+      "case.migrate_tour.newer": "State.json và window.json phiên bản 99 gây một thông báo cảnh báo và WARN mỗi tệp. Mở thư mục mở data; sau thoát cả hai tệp giữ nguyên từng byte.",
+      "case.migrate_tour.corrupt": "JSON sai được chuyển sang state.json.corrupt.bak với WARN. Không có thông báo; thoát ghi state.json phiên bản 1 mới.",
+      "case.migrate_tour.old": "Phiên bản 0 không hợp lệ: tệp chuyển sang state.json.corrupt.bak với WARN, không thông báo, thoát tạo state.json phiên bản 1.",
+      "case.migrate_tour.clean": "Xóa state.json và window.json trước khởi động: ứng dụng chạy như lần đầu, không có thông báo cảnh báo.",
+      "case.settings_editor_tour.1": "Mở Cài đặt và chọn mục tour. Sửa, đặt lại trường; kích thước trang 0 bị từ chối mà không đổi giá trị lưu. Sửa tệp nạp lại và schema gợi ý các trường.",
+      "case.toggle_tour.on": "Đếm bằng Ctrl+Alt+C, đưa Toggle note vào thẻ rồi tắt phần mở rộng và khởi động lại. Thẻ và phím dừng; mục chủ còn, bật lại khôi phục vị trí.",
+      "case.window_bars_tour.plain": "Thanh tiêu đề và trạng thái trải ngang cửa sổ; hai thanh bên ban đầu đóng. Thử nút chuyển, mục bật lên, bộ đếm giây và tab trang/trạng thái Workspace.",
+      "case.window_bars_tour.joined": "Mở từng thanh bên: thanh tiêu đề và trạng thái dùng chung màu, viền trên bên đó, còn mục giữa nằm trong đoạn trung tâm."
+    }
+  },
+  "groups": [
+    "window-and-layout",
+    "controls",
+    "text-and-input",
+    "data-and-files",
+    "look-and-language",
+    "accessibility",
+    "system"
+  ]
+}
