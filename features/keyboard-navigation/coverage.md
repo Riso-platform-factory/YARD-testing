@@ -12,7 +12,7 @@ S43 adds the root page tab before the body. Controls and composites now assert t
 S44 audit: the shared settings-page open check now verifies General. This feature walks distinct controls rather than old section positions, so its six-Tab traversal requires no position rewrite. The new settings-groups keyboard case verifies the stronger page traversal and Tab boundary contract.
 
 
-S45 runner update, YARD `cec7282a5bbb11de1b51269c5345f73c52662350`:
+S45 runner update, YARD `076ece5cc884c7faddd1fdf4167ace4678951386`:
 
 - The selected tour is Keyboard navigation, with a focusable Cases tab between Pages and card controls.
 

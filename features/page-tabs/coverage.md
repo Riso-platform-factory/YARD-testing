@@ -22,7 +22,7 @@ Triage 2: language switching writes the isolated profile and waits for translate
 S44 opening a Settings tab requires its General breadcrumb in en/vi in addition to tab and search focus evidence.
 
 
-S45 runner update, YARD `cec7282a5bbb11de1b51269c5345f73c52662350`:
+S45 runner update, YARD `076ece5cc884c7faddd1fdf4167ace4678951386`:
 
 - Linux breadcrumb text is exposed by the Text interface, with an empty accessible name.
 - Capture AT-SPI Text evidence for breadcrumb labels.
