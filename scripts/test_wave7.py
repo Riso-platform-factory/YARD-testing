@@ -1008,6 +1008,71 @@ sample_find_second_window
         self.assertIn('Assert-PointerTargetVisible $Element $script:yardHandle', win)
         self.assertIn('under the taskbar', win)
 
+    def test_windows_caption_rescale_and_uia_crops_avoid_fixed_geometry(self):
+        repo = Path(__file__).parents[1]
+        win = (repo / 'scripts/windows.ps1').read_text(encoding='utf-8')
+        self.assertNotIn('[Math]::Min(1100, $original.Width)', win)
+        self.assertIn('function Get-WindowRelativeRegion(', win)
+        self.assertIn('function Get-VisibleClientRect(', win)
+        self.assertIn('public static void ScrollWheel(', win)
+        self.assertIn('if ($Phrase -and -not $FocusedPlaceholder)', win)
+
+        settings_ui = (repo / 'features/settings-ui/windows.ps1').read_text(encoding='utf-8')
+        self.assertIn("Get-WindowRelativeRegion $toast", settings_ui)
+        self.assertIn("Read-Card reset-toast @($toastMessage) -Phrase -Region $toastRegion", settings_ui)
+        self.assertIn("Page size UIA ValuePattern == '10'", settings_ui)
+
+        i18n_win = (repo / 'features/i18n/windows.ps1').read_text(encoding='utf-8-sig')
+        self.assertIn('function Get-I18nPaletteRegion', i18n_win)
+        self.assertIn("Read-I18nCard no-matches phrase @('vie', 'Không có kết quả') -RegionScript { Get-I18nPaletteRegion }", i18n_win)
+
+        forced = (repo / 'features/windows-forced-colors/windows.ps1').read_text(encoding='utf-8-sig')
+        self.assertNotIn('$client.X + 400, $client.Y + 500', forced)
+        ext_open = (repo / 'features/external-open/windows.ps1').read_text(encoding='utf-8')
+        self.assertNotIn('$bounds.Left + 65), [int]($bounds.Top + 200)', ext_open)
+        self.assertIn('Assert-PointInWindowAndWorkArea $clickX $clickY $script:yardHandle $Label', ext_open)
+
+    def test_windows_settings_click_helpers_scroll_controls_into_view(self):
+        repo = Path(__file__).parents[1]
+        common = (repo / 'features/settings-page/common.ps1').read_text(encoding='utf-8-sig')
+        self.assertIn('function Ensure-SettingsControlInView(', common)
+        self.assertIn('function Click-SettingsElement(', common)
+        self.assertIn('[DesktopInput]::ScrollWheel(', common)
+        self.assertIn("SendKeys]::SendWait('{TAB}')", common)
+        for rel in (
+            'features/settings-ui/windows.ps1',
+            'features/vscode-themes/windows.ps1',
+            'features/icon-registry/windows.ps1',
+            'features/i18n/windows.ps1',
+        ):
+            text = (repo / rel).read_text(encoding='utf-8-sig')
+            self.assertIn('Click-SettingsElement', text, rel)
+        sg = (repo / 'features/settings-groups/windows.ps1').read_text(encoding='utf-8-sig')
+        self.assertIn('Ensure-SettingsControlInView', sg)
+        self.assertIn('Focused Advanced button not scrolled into view (settings-groups.md:70)', sg)
+
+    def test_i18n_palette_phrase_accepts_merged_line_and_stays_strict(self):
+        repo = Path(__file__).parents[1]
+        spec = importlib.util.spec_from_file_location('i18n_checks', repo / 'features/i18n/checks.py')
+        i18n = importlib.util.module_from_spec(spec)
+        spec.loader.exec_module(i18n)
+        img = self.home / 'no-matches.png'
+        img.write_bytes(b'')
+        merged = 'Bản địa hóa\nXin chào Không có kết quả\nChào mừng Linh!\n'
+        with patch.object(i18n.subprocess, 'check_output', return_value=merged):
+            i18n.screen('tesseract', str(img), 'vie', ['Không có kết quả'], phrase=True)
+        for bad in (
+            'Xin chào Không có kết qu\n',
+            'Xin chào Không có ket qua\n',
+            'Xin chào Không có kết quảx\n',
+            'Xin chào No matches\n',
+            'Xin chào\n',
+        ):
+            with self.subTest(bad=bad), \
+                 patch.object(i18n.subprocess, 'check_output', return_value=bad), \
+                 self.assertRaises(SystemExit):
+                i18n.screen('tesseract', str(img), 'vie', ['Không có kết quả'], phrase=True)
+
 
 if __name__ == '__main__':
     unittest.main()

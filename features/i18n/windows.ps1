@@ -24,7 +24,35 @@ function Save-I18nGreetingCrop([string]$ImagePath) {
     } finally { $original.Dispose() }
 }
 
-function Read-I18nCard([string]$Image, [string]$Operation, [string[]]$Expected) {
+function Get-I18nPaletteRegion {
+    $script:yardWindow = [System.Windows.Automation.AutomationElement]::FromHandle($script:yardHandle)
+    $command = Find-YardButton $script:yardWindow 'Lệnh' -AnyControlType
+    if (-not $command) { return [Drawing.Rectangle]::Empty }
+    $scale = [DesktopInput]::GetDpiForWindow($script:yardHandle) / 96.0
+    if ($scale -le 0) { $scale = 1.0 }
+    $pad = [int][Math]::Ceiling(4 * $scale)
+    $winBounds = $script:yardWindow.Current.BoundingRectangle
+    $walker = [System.Windows.Automation.TreeWalker]::RawViewWalker
+    try { $cmdBounds = $command.Current.BoundingRectangle }
+    catch [System.Windows.Automation.ElementNotAvailableException] { return [Drawing.Rectangle]::Empty }
+    $parent = $null
+    try { $parent = $walker.GetParent($command) } catch {}
+    if ($parent) {
+        try {
+            $pb = $parent.Current.BoundingRectangle
+            if ($parent.Current.NativeWindowHandle -ne $script:yardHandle.ToInt64() -and
+                -not $pb.IsEmpty -and $pb.Width -gt 0 -and $pb.Height -gt 0 -and
+                $pb.Width -lt ($winBounds.Width * 0.9) -and
+                $pb.Height -ge ($cmdBounds.Height + 16 * $scale)) {
+                $region = Get-WindowRelativeRegion $parent $pad
+                if (-not $region.IsEmpty) { return $region }
+            }
+        } catch [System.Windows.Automation.ElementNotAvailableException] {}
+    }
+    Get-WindowRelativeRegion $command ([int][Math]::Ceiling(12 * $scale)) ([int][Math]::Ceiling(96 * $scale))
+}
+
+function Read-I18nCard([string]$Image, [string]$Operation, [string[]]$Expected, [scriptblock]$RegionScript = $null) {
     $timer = [Diagnostics.Stopwatch]::StartNew()
     do {
         $targetPath = Join-Path $caseDir "$Image.png"
@@ -33,6 +61,14 @@ function Read-I18nCard([string]$Image, [string]$Operation, [string[]]$Expected) 
             $region = [Drawing.Rectangle]::new(0, [int](32 * $scale), [int](360 * $scale), [int](320 * $scale))
             Capture $Image $script:yardWindow $region
             $targetPath = Save-I18nGreetingCrop $targetPath
+        } elseif ($RegionScript) {
+            Capture $Image $script:yardWindow
+            $region = & $RegionScript
+            if ($region -and -not $region.IsEmpty) {
+                $cropName = "$Image-palette"
+                Capture $cropName $script:yardWindow $region
+                $targetPath = Join-Path $caseDir "$cropName.png"
+            }
         } else { Capture $Image $script:yardWindow }
         try {
             Invoke-I18nCheck $Operation $tesseract $targetPath @Expected
@@ -45,18 +81,9 @@ function Read-I18nCard([string]$Image, [string]$Operation, [string[]]$Expected) 
     throw $lastError
 }
 
-function Find-I18nControl([string]$Label, $ControlType = $null) {
+function Find-I18nControl([string]$Label, $ControlType = $null, [switch]$IncludeOffscreen) {
     Wait-Observation "localized control '$Label'" {
-        $script:yardWindow = [System.Windows.Automation.AutomationElement]::FromHandle($script:yardHandle)
-        if ($ControlType) {
-            $found = Find-Element $script:yardWindow @{ Name = $Label; ControlType = $ControlType; IsOffscreen = $false }
-            if ($found) { return $found }
-            Get-RawUiaDescendants $script:yardWindow | Where-Object {
-                $_.Current.Name -ceq $Label -and $_.Current.ControlType -eq $ControlType -and -not $_.Current.IsOffscreen
-            } | Select-Object -First 1
-        } else {
-            Find-YardButton $script:yardWindow $Label -AnyControlType
-        }
+        Find-SettingsElementOnce $Label $ControlType -IncludeOffscreen:$IncludeOffscreen
     }
 }
 
@@ -71,12 +98,15 @@ function Click-I18nControl([string]$Label, $ControlType = $null) {
             Click-YardVisibleLabel $Label 'change-language'
             return
         }
-    } else { $control = Find-I18nControl $Label $ControlType }
+    } else {
+        $includeOffscreen = ($ControlType -ne [System.Windows.Automation.ControlType]::CheckBox)
+        $control = Find-I18nControl $Label $ControlType -IncludeOffscreen:$includeOffscreen
+    }
     if ($Label -eq 'Ngôn ngữ' -or $Label -eq 'Mã ngôn ngữ' -or
         $ControlType -in @([System.Windows.Automation.ControlType]::ListItem,
                            [System.Windows.Automation.ControlType]::ComboBox,
                            [System.Windows.Automation.ControlType]::CheckBox)) {
-        Click-Element $control
+        Click-SettingsElement $control $Label $ControlType
     } else { Invoke-Element $control }
     Driver-Log "Activated UI Automation control '$Label'"
 }
@@ -152,7 +182,7 @@ function Run-I18nCase([string]$Name) {
             Capture palette $script:yardWindow
             Driver-Log 'UI Automation HelpText verified the Vietnamese palette placeholder.'
             Send-I18nKey 'zzzyardnomatchzzz'
-            Read-I18nCard no-matches screen @('vie', 'Không có kết quả')
+            Read-I18nCard no-matches phrase @('vie', 'Không có kết quả') -RegionScript { Get-I18nPaletteRegion }
             throw [DesktopInputUnavailableException]::new('The palette and rebuilt Vietnamese menu titles were verified. GPUI stores application menus on Windows and exposes no native application menu to open.')
         }
         i18n-editor {

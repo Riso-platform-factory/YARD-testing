@@ -13,40 +13,29 @@ function Send-SettingsKey([string]$Keys) {
     [System.Windows.Forms.Application]::DoEvents()
 }
 
-function Find-SettingsControl([string]$Label, $ControlType = $null) {
+function Find-SettingsControl([string]$Label, $ControlType = $null, [switch]$IncludeOffscreen) {
     Wait-Observation "settings control '$Label'" {
-        $script:yardWindow = [System.Windows.Automation.AutomationElement]::FromHandle($script:yardHandle)
-        if ($ControlType) {
-            $found = Find-Element $script:yardWindow @{ Name = $Label; ControlType = $ControlType; IsOffscreen = $false }
-            if ($found) { return $found }
-            Get-RawUiaDescendants $script:yardWindow | Where-Object {
-                $_.Current.Name -ceq $Label -and $_.Current.ControlType -eq $ControlType -and -not $_.Current.IsOffscreen
-            } | Select-Object -First 1
-        } else {
-            Find-YardButton $script:yardWindow $Label -AnyControlType
-        }
+        Find-SettingsElementOnce $Label $ControlType -IncludeOffscreen:$IncludeOffscreen
     }
 }
 
 function Click-SettingsControl([string]$Label, $ControlType = $null) {
+    $includeOffscreen = ($ControlType -ne [System.Windows.Automation.ControlType]::CheckBox)
     if ($Label -eq 'Settings editor tour') {
         Focus-Window $script:yardHandle
-        $script:yardWindow = [System.Windows.Automation.AutomationElement]::FromHandle($script:yardHandle)
         $targetType = if ($ControlType) { $ControlType } else { [System.Windows.Automation.ControlType]::ListItem }
-        $control = Find-Element $script:yardWindow @{ Name = $Label; ControlType = $targetType; IsOffscreen = $false }
-        if (-not $control) {
-            $control = Get-RawUiaDescendants $script:yardWindow | Where-Object {
-                $_.Current.Name -ceq $Label -and $_.Current.ControlType -eq $targetType -and -not $_.Current.IsOffscreen
-            } | Select-Object -First 1
-        }
+        $control = Find-SettingsElementOnce $Label $targetType -IncludeOffscreen
         if (-not $control) {
             try { Write-UiaTree $script:yardWindow 'settings-section-uia.csv' -Raw }
             catch { Driver-Log "Could not capture the raw UIA tree for the settings section. $_" }
             Click-YardVisibleLabel $Label 'settings-section'
             return
         }
-    } else { $control = Find-SettingsControl $Label $ControlType }
-    Click-Element $control
+        Click-SettingsElement $control $Label $targetType
+    } else {
+        $control = Find-SettingsControl $Label $ControlType -IncludeOffscreen:$includeOffscreen
+        Click-SettingsElement $control $Label $ControlType
+    }
     Driver-Log "Clicked UI Automation control '$Label'"
 }
 
@@ -171,7 +160,43 @@ function Run-SettingsCase([string]$Name) {
             Click-SettingsControl 'Reset Page size' $btnType
             Trace settings-reset --field section=settings_editor_tour --field field=page_size --message reset
             Test-SettingsFile reset
-            Read-Card reset @('Page size reset to default') -Phrase
+            $toastMessage = 'Page size reset to default'
+            $statusType = [System.Windows.Automation.ControlType]::StatusBar
+            $toast = $null
+            try {
+                $toast = Wait-Observation "reset toast '$toastMessage'" {
+                    $script:yardWindow = [System.Windows.Automation.AutomationElement]::FromHandle($script:yardHandle)
+                    $found = Find-Element $script:yardWindow @{ Name = $toastMessage; ControlType = $statusType; IsOffscreen = $false }
+                    if ($found) { return $found }
+                    $found = Get-RawUiaDescendants $script:yardWindow | Where-Object {
+                        try { $_.Current.Name -ceq $toastMessage -and -not $_.Current.IsOffscreen }
+                        catch [System.Windows.Automation.ElementNotAvailableException] { $false }
+                    } | Select-Object -First 1
+                    if ($found) { return $found }
+                    Get-RawUiaDescendants $script:yardWindow | Where-Object {
+                        try { $_.Current.ControlType -eq $statusType -and -not $_.Current.IsOffscreen -and -not $_.Current.BoundingRectangle.IsEmpty }
+                        catch [System.Windows.Automation.ElementNotAvailableException] { $false }
+                    } | Select-Object -First 1
+                } 4
+            } catch {
+                Driver-Log "UIA did not expose a status toast before OCR: $($_.Exception.Message)"
+            }
+            $scale = [DesktopInput]::GetDpiForWindow($script:yardHandle) / 96.0
+            if ($scale -le 0) { $scale = 1.0 }
+            $toastRegion = if ($toast) { Get-WindowRelativeRegion $toast ([int][Math]::Ceiling(12 * $scale)) } else { [Drawing.Rectangle]::Empty }
+            if (-not $toastRegion.IsEmpty) {
+                $toastRole = ''
+                $toastName = ''
+                try {
+                    $toastRole = $toast.Current.ControlType.ProgrammaticName
+                    $toastName = $toast.Current.Name
+                } catch [System.Windows.Automation.ElementNotAvailableException] {}
+                Driver-Log "Located reset toast via UIA ($toastRole '$toastName'); cropping region $($toastRegion.X),$($toastRegion.Y) $($toastRegion.Width)x$($toastRegion.Height)."
+                Capture reset $script:yardWindow
+                Read-Card reset-toast @($toastMessage) -Phrase -Region $toastRegion
+            } else {
+                Read-Card reset @($toastMessage) -Phrase
+            }
             $observed = @{ value = $null }
             try {
                 [void](Wait-Observation "Page size UIA ValuePattern == '10'" {

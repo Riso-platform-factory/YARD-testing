@@ -88,10 +88,11 @@ function Find-ThemesControl([string]$Label, $ControlType = $null) {
 }
 
 function Click-ThemesControl([string]$Label, $ControlType = $null) {
+    $includeOffscreen = ($ControlType -ne [System.Windows.Automation.ControlType]::CheckBox)
     $control = Wait-Observation "UIA control '$Label'" {
-        Find-ThemesControl $Label $ControlType
+        Find-SettingsElementOnce $Label $ControlType -IncludeOffscreen:$includeOffscreen
     } 6
-    Click-Element $control
+    Click-SettingsElement $control $Label $ControlType
     Driver-Log "Clicked UI Automation control '$Label'"
 }
 

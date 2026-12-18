@@ -1,4 +1,5 @@
-﻿$groupsChecks = Join-Path $PSScriptRoot checks.py
+﻿. (Join-Path $PSScriptRoot '../settings-page/common.ps1')
+$groupsChecks = Join-Path $PSScriptRoot checks.py
 function Invoke-GroupsCheck {
     $ErrorActionPreference = 'Continue'
     $output = & python -X utf8 $groupsChecks @args 2>&1
@@ -60,6 +61,7 @@ function Test-GroupsNodeInWindow($Node) {
 }
 function Click-GroupsNode([string]$Name, $Type) {
     $node = Get-GroupsNode $Name $Type
+    $node = Ensure-SettingsControlInView $node $Name $Type
     [void](Assert-PointerTargetVisible $node $script:yardHandle $Name)
     Click-Element $node
 }

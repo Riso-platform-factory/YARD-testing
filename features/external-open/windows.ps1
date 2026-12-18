@@ -64,17 +64,27 @@ function Read-ExternalCard([string]$Image, [string]$Label, [string]$Expected) {
 
 function Find-ExternalButton([string]$Image, [string]$Label) {
     Focus-Window $script:yardHandle
-    $bounds = $script:yardWindow.Current.BoundingRectangle
+    $scale = [DesktopInput]::GetDpiForWindow($script:yardHandle) / 96.0
+    if ($scale -le 0) { $scale = 1.0 }
     for ($attempt = 0; $attempt -lt 24; $attempt++) {
+        $script:yardWindow = [System.Windows.Automation.AutomationElement]::FromHandle($script:yardHandle)
+        $bounds = $script:yardWindow.Current.BoundingRectangle
+        $pixels = [Drawing.Rectangle]::FromLTRB([int]$bounds.Left, [int]$bounds.Top, [int]$bounds.Right, [int]$bounds.Bottom)
+        $visible = [Drawing.Rectangle]::Intersect([System.Windows.Forms.SystemInformation]::VirtualScreen, $pixels)
         try { $point = Read-ExternalCard $Image $Label }
         catch {
-            [void][DesktopInput]::SetCursorPos([int]($bounds.Left + 65), [int]($bounds.Top + 200))
+            $wheelX = $visible.X + [Math]::Min([int](65 * $scale), [Math]::Max(8, [int]($visible.Width / 2)))
+            $wheelY = $visible.Y + [Math]::Min([int](200 * $scale), [Math]::Max(8, [int]($visible.Height / 2)))
+            [void][DesktopInput]::SetCursorPos($wheelX, $wheelY)
             [ExternalOpenDesktop]::ScrollDown()
             Start-Sleep -Milliseconds 180
             continue
         }
         $x, $y = $point -split ' '
-        return @(([int]$bounds.Left + [int]$x), ([int]$bounds.Top + [int]$y))
+        $clickX = $visible.X + [int]$x
+        $clickY = $visible.Y + [int]$y
+        [void](Assert-PointInWindowAndWorkArea $clickX $clickY $script:yardHandle $Label)
+        return @($clickX, $clickY)
     }
     throw "Could not find visible button $Label"
 }

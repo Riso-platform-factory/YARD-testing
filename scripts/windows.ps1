@@ -44,8 +44,14 @@ public static class DesktopInput {
     struct Input { public uint Type; public MouseInput Mouse; }
     [StructLayout(LayoutKind.Sequential)]
     struct WindowRect { public int Left, Top, Right, Bottom; }
+    [StructLayout(LayoutKind.Sequential)]
+    struct WindowPoint { public int X, Y; }
     [DllImport("user32.dll", SetLastError = true)]
     static extern bool GetWindowRect(IntPtr window, out WindowRect rect);
+    [DllImport("user32.dll", SetLastError = true)]
+    static extern bool GetClientRect(IntPtr window, out WindowRect rect);
+    [DllImport("user32.dll", SetLastError = true)]
+    static extern bool ClientToScreen(IntPtr window, ref WindowPoint point);
     [DllImport("user32.dll")]
     public static extern bool IsZoomed(IntPtr window);
     [DllImport("user32.dll")]
@@ -58,6 +64,13 @@ public static class DesktopInput {
         WindowRect rect;
         if (!GetWindowRect(window, out rect)) return null;
         return new int[] { rect.Left, rect.Top, rect.Right, rect.Bottom };
+    }
+    public static int[] GetClientBounds(IntPtr window) {
+        WindowRect rect;
+        if (!GetClientRect(window, out rect)) return null;
+        var origin = new WindowPoint { X = 0, Y = 0 };
+        if (!ClientToScreen(window, ref origin)) return null;
+        return new int[] { origin.X, origin.Y, origin.X + (rect.Right - rect.Left), origin.Y + (rect.Bottom - rect.Top) };
     }
     public static IntPtr FindWindow(uint processId, string windowClass, string title) {
         IntPtr result = IntPtr.Zero;
@@ -167,6 +180,18 @@ public static class DesktopInput {
         };
         if (SendInput((uint)input.Length, input, Marshal.SizeOf(typeof(Input))) != input.Length)
             throw new System.ComponentModel.Win32Exception();
+    }
+    public static void ScrollWheel(int x, int y, int delta, int repeats) {
+        if (!SetCursorPos(x, y)) throw new InvalidOperationException("SetCursorPos failed");
+        Thread.Sleep(40);
+        for (int i = 0; i < repeats; i++) {
+            var input = new Input[] {
+                new Input { Mouse = new MouseInput { Data = unchecked((uint)delta), Flags = 0x0800u } }
+            };
+            if (SendInput(1, input, Marshal.SizeOf(typeof(Input))) != 1)
+                throw new System.ComponentModel.Win32Exception();
+            Thread.Sleep(35);
+        }
     }
 }
 
@@ -646,12 +671,55 @@ function Click-YardVisibleLabel([string]$Label, [string]$Image) {
     Driver-Log "Clicked uniquely visible '$Label' using $Image.png and its OCR coordinates."
 }
 
+function Get-VisibleClientRect([IntPtr]$Handle) {
+    $wa = Get-WorkArea $Handle
+    $client = [DesktopInput]::GetClientBounds($Handle)
+    if ($client) {
+        $rect = [Drawing.Rectangle]::FromLTRB($client[0], $client[1], $client[2], $client[3])
+    } else {
+        $area = [System.Windows.Automation.AutomationElement]::FromHandle($Handle).Current.BoundingRectangle
+        if ($area.IsEmpty) { return [Drawing.Rectangle]::Empty }
+        $rect = [Drawing.Rectangle]::FromLTRB([int]$area.Left, [int]$area.Top, [int]$area.Right, [int]$area.Bottom)
+    }
+    if ($wa.Width -gt 0 -and $wa.Height -gt 0) {
+        $rect = [Drawing.Rectangle]::Intersect($rect, $wa)
+    }
+    return $rect
+}
+
+function Get-WindowRelativeRegion($Element, [int]$Padding = 0, [int]$ExtraBottom = 0) {
+    if (-not $Element -or -not $script:yardHandle -or $script:yardHandle -eq [IntPtr]::Zero) {
+        return [Drawing.Rectangle]::Empty
+    }
+    try { $b = $Element.Current.BoundingRectangle }
+    catch [System.Windows.Automation.ElementNotAvailableException] { return [Drawing.Rectangle]::Empty }
+    if ($b.IsEmpty -or $b.Width -le 0 -or $b.Height -le 0 -or
+        [double]::IsNaN($b.Left) -or [double]::IsNaN($b.Top) -or
+        [double]::IsInfinity($b.Width) -or [double]::IsInfinity($b.Height)) {
+        return [Drawing.Rectangle]::Empty
+    }
+    $winBounds = [System.Windows.Automation.AutomationElement]::FromHandle($script:yardHandle).Current.BoundingRectangle
+    if ($winBounds.IsEmpty) { return [Drawing.Rectangle]::Empty }
+    $screen = [System.Windows.Forms.SystemInformation]::VirtualScreen
+    $winRect = [Drawing.Rectangle]::Intersect($screen, [Drawing.Rectangle]::FromLTRB(
+        [int]$winBounds.Left, [int]$winBounds.Top, [int]$winBounds.Right, [int]$winBounds.Bottom))
+    if ($winRect.Width -le 0 -or $winRect.Height -le 0) { return [Drawing.Rectangle]::Empty }
+    $target = [Drawing.Rectangle]::FromLTRB(
+        ([int][Math]::Floor($b.Left) - $Padding),
+        ([int][Math]::Floor($b.Top) - $Padding),
+        ([int][Math]::Ceiling($b.Right) + $Padding),
+        ([int][Math]::Ceiling($b.Bottom) + $Padding + $ExtraBottom))
+    $clipped = [Drawing.Rectangle]::Intersect($winRect, $target)
+    if ($clipped.Width -le 0 -or $clipped.Height -le 0) { return [Drawing.Rectangle]::Empty }
+    [Drawing.Rectangle]::new(($clipped.X - $winRect.X), ($clipped.Y - $winRect.Y), $clipped.Width, $clipped.Height)
+}
+
 function Save-CaptionPixels([string]$ImagePath) {
-    # Re-read the same card pixels at a larger scale when sparse OCR merges
+    # Re-read the same captured pixels at a larger scale when sparse OCR merges
     # adjacent words. Do not alter characters, expected captions, or evidence.
     $original = [Drawing.Bitmap]::new($ImagePath)
     try {
-        $area = [Drawing.Rectangle]::new(0, 40, [Math]::Min(1100, $original.Width), [Math]::Min(1100, $original.Height - 40))
+        $area = [Drawing.Rectangle]::new(0, 0, $original.Width, $original.Height)
         $card = $original.Clone($area, [Drawing.Imaging.PixelFormat]::Format24bppRgb)
         try {
             $scaled = [Drawing.Bitmap]::new(($card.Width * 2), ($card.Height * 2))
@@ -687,7 +755,7 @@ function Read-Card([string]$Image, [string[]]$Expected, [switch]$Phrase,
             Driver-Log ($output -join ' ')
             return
         }
-        if ($Phrase -and $Region.IsEmpty) {
+        if ($Phrase -and -not $FocusedPlaceholder) {
             $captionPath = Save-CaptionPixels $imagePath
             $ErrorActionPreference = 'Continue'
             $output = & python $report ocr $tesseract $captionPath @Expected --phrase 2>&1
@@ -715,17 +783,27 @@ function Wait-ForwardedYardExit($Process) {
 }
 
 function Wait-YardToast([string]$Label, [string]$Image, [string]$Action = '') {
-    $dpi = [DesktopInput]::GetDpiForWindow($script:yardHandle) / 96.0
-    $area = $script:yardWindow.Current.BoundingRectangle
-    $windowBounds = [Drawing.Rectangle]::FromLTRB([int]$area.Left, [int]$area.Top, [int]$area.Right, [int]$area.Bottom)
-    $visible = [Drawing.Rectangle]::Intersect([System.Windows.Forms.SystemInformation]::VirtualScreen, $windowBounds)
-    $height = [Math]::Max(1, [int](190 * $dpi))
-    $region = [Drawing.Rectangle]::new(0, [Math]::Max(0, $visible.Height - $height), $visible.Width, $height)
+    $statusType = [System.Windows.Automation.ControlType]::StatusBar
     $null = Wait-Observation "visible toast '$Label'" {
         $script:yardWindow = [System.Windows.Automation.AutomationElement]::FromHandle($script:yardHandle)
         if ($Action -and -not (Find-YardButton $script:yardWindow $Action -AnyControlType)) { return }
+        $dpi = [DesktopInput]::GetDpiForWindow($script:yardHandle) / 96.0
+        if ($dpi -le 0) { $dpi = 1.0 }
+        $toast = Find-Element $script:yardWindow @{ Name = $Label; ControlType = $statusType; IsOffscreen = $false }
+        if (-not $toast) { $toast = Find-YardButton $script:yardWindow $Label -AnyControlType }
+        $region = [Drawing.Rectangle]::Empty
+        if ($toast) {
+            $region = Get-WindowRelativeRegion $toast ([int][Math]::Ceiling(12 * $dpi))
+        }
+        if ($region.IsEmpty) {
+            $area = $script:yardWindow.Current.BoundingRectangle
+            $windowBounds = [Drawing.Rectangle]::FromLTRB([int]$area.Left, [int]$area.Top, [int]$area.Right, [int]$area.Bottom)
+            $visible = [Drawing.Rectangle]::Intersect([System.Windows.Forms.SystemInformation]::VirtualScreen, $windowBounds)
+            $height = [Math]::Max(1, [int](190 * $dpi))
+            $region = [Drawing.Rectangle]::new(0, [Math]::Max(0, $visible.Height - $height), $visible.Width, $height)
+        }
         Capture $Image $script:yardWindow $region
-        if (Find-YardButton $script:yardWindow $Label -AnyControlType) {
+        if ($toast) {
             Driver-Log "UI Automation exposed '$Label'."
             return $true
         }

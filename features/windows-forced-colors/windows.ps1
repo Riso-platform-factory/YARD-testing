@@ -587,12 +587,14 @@ function Verify-LiveHoverAndCardText([string]$Slug, [string]$SysColorsPath) {
 
 function Capture-ForcedColorsFooter([string]$Label) {
     $client = [ForcedColorsNative]::GetClientScreenRect($script:yardHandle)
-    [ForcedColorsNative]::ScrollWheel($client.X + 400, $client.Y + 500, -120, 5)
+    $wheelX = $client.Left + [int]($client.Width * 0.5)
+    $wheelY = $client.Top + [int]($client.Height * 0.5)
+    [ForcedColorsNative]::ScrollWheel($wheelX, $wheelY, -120, 5)
     Start-Sleep -Milliseconds 200
     $area = Capture-ForcedColorsClient "$Label-footer"
     $path = Join-Path $caseDir "$Label-footer-boxes.json"
     [void](Get-ForcedColorsCardBoxes $area $path)
-    [ForcedColorsNative]::ScrollWheel($client.X + 400, $client.Y + 500, 120, 8)
+    [ForcedColorsNative]::ScrollWheel($wheelX, $wheelY, 120, 8)
     Start-Sleep -Milliseconds 200
     Move-ForcedColorsPointerAway
 }
