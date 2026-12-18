@@ -369,7 +369,7 @@ print(json.dumps({
             wb_atspi find --name 'a.rs' >/dev/null
             wb_atspi find --name 'b.rs' >/dev/null
             wb_atspi find --name 'c.rs' >/dev/null
-            wb_atspi find --name 'Close page' --role 'push button' >/dev/null
+            wb_atspi find --name 'Close Workspace' --role 'push button' >/dev/null
             # The page claims status-bar tabs; the title bar keeps page tabs.
             wb_atspi find --name Workspace --role 'page tab' >/dev/null
             # A status claim moves the center item to the left group.
@@ -408,17 +408,19 @@ print(json.dumps({
             wb_close_clean
             wb_check trace session "$case_dir/home"
 
-            # Restart with the same YARD_HOME and verify Workspace page + both side bars return open.
+            # Variables suppress restored pages in S45; side bars still restore.
             wb_start plain
-            wb_atspi find --name 'Close page' --role 'push button' >/dev/null
+            wb_atspi absent --name 'Close Workspace' --role 'push button' >/dev/null
+            wb_atspi click --name Workspace --role 'push button' >/dev/null
+            wb_atspi find --name 'Close Workspace' --role 'push button' >/dev/null
             wb_atspi find --name Search --not-role 'push button' >/dev/null
             wb_atspi find --name Explorer --not-role 'push button' >/dev/null
             shot page-remembered
 
-            # Close page and verify bar middles return.
-            wb_atspi click --name 'Close page' --role 'push button' >/dev/null
+            # Close Workspace and verify bar middles return.
+            wb_atspi click --name 'Close Workspace' --role 'push button' >/dev/null
             trace page-close --field page=workspace --message closed
-            wb_atspi absent --name 'Close page' --role 'push button' >/dev/null
+            wb_atspi absent --name 'Close Workspace' --role 'push button' >/dev/null
             wb_atspi absent --name 'a.rs' >/dev/null
             wb_atspi find --name 'Title Bar · Middle' >/dev/null
             wb_atspi find --name 'Status Bar · Middle' >/dev/null

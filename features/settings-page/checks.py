@@ -2,6 +2,9 @@
 import json
 from pathlib import Path
 import sys
+sys.path.insert(0, str(Path(__file__).resolve().parents[2] / 'scripts'))
+from atspi_text import read_atspi_text, display_text
+
 
 
 def check(rows, phase, search="Search settings", value=None):
@@ -18,18 +21,19 @@ def check(rows, phase, search="Search settings", value=None):
     assert fields[0]['focused'], 'Settings search is not focused'
     if phase == 'open':
         breadcrumb = 'Settings › General' if search == 'Search settings' else 'Cài đặt › Chung'
-        assert any((r.get('value','') if r['role']=='label' and not r['name'] else r['name']) == breadcrumb for r in rows), 'Missing General page breadcrumb'
+        assert any(display_text(r) == breadcrumb for r in rows), 'Missing General page breadcrumb'
         assert fields[0]['value'] == '', 'Initial Settings search is not empty'
         if fields[0]['role'] in ('entry', 'text'):
             assert fields[0].get('placeholder') == search, 'Settings search placeholder metadata is absent'
     if value is not None:
         assert fields[0]['value'] == value, 'Search input did not receive typing'
+    names = [display_text(r) for r in rows]
     if phase == 'filtered':
-        assert any(r['name'] == 'General › Language' for r in rows), 'Matching field lacks page/subgroup heading'
+        assert 'General › Language' in names, 'Matching field lacks page/subgroup heading'
         assert any(r['name'] == 'Locale' for r in rows), 'Matching field absent'
         assert not any(r['name'] == 'Proxy' for r in rows), 'Unmatched field remains'
     if phase == 'empty':
-        assert any(r['name'] == 'No settings match' for r in rows), 'Empty search message absent'
+        assert 'No settings match' in names, 'Empty search message absent'
         assert not any(r['name'] in ('Locale', 'Proxy') for r in rows), 'Fields remain in empty search'
 
 

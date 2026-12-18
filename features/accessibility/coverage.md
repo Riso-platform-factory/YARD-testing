@@ -26,3 +26,6 @@ R7 correction after run 49957887490: pyatspi Text exposes caretOffset as a read-
 
 
 S44 audit: this feature checks the A11Y tour root, text inputs, palette and modal/tree behavior; it never navigates Settings sections, so there is no stale Settings selector to replace. S44 sidebar groups, page names and Advanced expanded state are covered by settings-groups.
+
+
+Run 50265084100 follow-up: Shared native UIA helper can read ListItem FullDescription, the AccessKit description property; HelpText is its placeholder property. Native desktop reruns remain required; local unit and artifact checks do not establish later interaction outcomes.

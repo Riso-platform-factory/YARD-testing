@@ -49,9 +49,17 @@ class NativeEvidence(unittest.TestCase):
     def test_linux_breadcrumb_uses_text_interface_with_empty_name(self):
         rows=tree()
         breadcrumb=next(r for r in rows if r['name']=='Settings › General')
-        breadcrumb.update(name='',value='Settings › General')
+        breadcrumb.update(name='',value='',text='Settings › General')
         check(rows,'page')
-        breadcrumb['value']='Settings › Appearance'
+        breadcrumb['text']='Settings › Appearance'
+        with self.assertRaises(AssertionError):check(rows,'page')
+
+    def test_unnamed_description_reads_only_static_text(self):
+        rows=tree()
+        description=next(r for r in rows if r['name']==CATALOG['en']['descriptions'][0])
+        description.update(name='',value='',text=CATALOG['en']['descriptions'][0])
+        check(rows,'page')
+        description.update(text='',value=CATALOG['en']['descriptions'][0])
         with self.assertRaises(AssertionError):check(rows,'page')
 
     def test_platforms_and_translations(self):

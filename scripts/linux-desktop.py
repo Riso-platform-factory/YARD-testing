@@ -7,6 +7,7 @@ import re
 import subprocess
 import sys
 import time
+from atspi_text import read_atspi_text
 
 def nodes(root):
     yield root
@@ -47,7 +48,7 @@ def find(args):
                             name = label.get_name() or ""
                             text = label.get_text_iface()
                             if text is not None:
-                                name += " " + Atspi.Text.get_text(text, 0, -1)
+                                name += " " + read_atspi_text(label, Atspi)
                             if args.prompt_contains in name and "already exists" in name:
                                 print(f"GTK confirmation: {name.strip()}")
                                 prompts.append(prompt)
@@ -72,7 +73,7 @@ def find(args):
                         if args.operation == "entry":
                             if role in (Atspi.Role.ENTRY, Atspi.Role.TEXT):
                                 text = node.get_text_iface()
-                                if text is not None and Atspi.Text.get_text(text, 0, -1) == args.name:
+                                if text is not None and read_atspi_text(node, Atspi) == args.name:
                                     if args.set_text is not None:
                                         edit = node.get_editable_text_iface()
                                         if edit is None or not Atspi.EditableText.set_text_contents(edit, args.set_text):

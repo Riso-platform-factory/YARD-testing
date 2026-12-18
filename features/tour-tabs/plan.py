@@ -20,9 +20,9 @@ def plan(scenario):
             search(q);observe('list',locale=locale,query=q)
     elif scenario=='open':
         observe('list');row('Data table');tabs(['Data table'],'Data table','wide')
-        add('key',key='close');tabs([],'Tours')
+        add('key',key='close');tabs([],'yard')
         row('Rich text',enter=True);tabs(['Rich text'],'Rich text','spans')
-        add('key',key='close');tabs([],'Tours')
+        add('key',key='close');tabs([],'yard')
         add('key',key='palette');add('type',text='Tours: Open Data table');observe('palette');add('key',key='enter')
         tabs(['Data table'],'Data table','wide')
     elif scenario=='variables':
@@ -32,7 +32,7 @@ def plan(scenario):
     elif scenario=='cases-and-close':
         row('Data table');tabs(['Data table'],'Data table','wide')
         add('click',name='empty',role='tab');tabs(['Data table'],'Data table','empty')
-        add('key',key='close');tabs([],'Tours')
+        add('key',key='close');tabs([],'yard')
         row('Data table');tabs(['Data table'],'Data table','empty')
     elif scenario=='own-window':
         row('Layout');observe('own');add('click',name='Run card in its own window',role='button');add('child');observe('own')

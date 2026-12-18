@@ -23,3 +23,9 @@ S45 runner update, YARD `cec7282a5bbb11de1b51269c5345f73c52662350`:
 
 - Linux unnamed breadcrumb labels expose text through Text.
 - PowerShell native argument quoting can strip JSON quotes; base64 preserves the dark palette fixture.
+
+
+Run 50265084100 follow-up: The subshell cleanup now terminates and waits for its own process on failure, preventing the dark Settings window from leaking into subsequent cases. The earlier dumps did not have a separate Text-interface field; the round-two label-defect classification is withdrawn. Native desktop reruns remain required; local unit and artifact checks do not establish later interaction outcomes.
+
+
+Round 3: AT-SPI snapshots now record a separate `text` field using `Atspi.Text.get_character_count` and `Atspi.Text.get_text` with the explicit end offset. Static label checks consume `text`, independently of an empty Name or Value. Editable fields retain their value checks. Empty Text content still fails and the snapshot is saved; no text is reconstructed from the catalog or screenshot. The 22 round-two label defect entries are withdrawn because their dumps do not establish empty Text content. Native reruns are required to judge the new observations.

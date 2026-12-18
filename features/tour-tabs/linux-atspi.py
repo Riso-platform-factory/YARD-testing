@@ -9,15 +9,18 @@ gi.require_version('Atspi','2.0')
 from gi.repository import Atspi,GLib
 from checks import check,one,trace_groups
 from plan import plan
+sys.path.insert(0, str(Path(__file__).resolve().parents[2] / 'scripts'))
+from atspi_text import read_atspi_text, display_text
+
 
 def snapshot(pid):
     rows=[]
     def walk(node,parent):
-        state=node.get_state_set();text=node.get_text_iface();component=node.get_component_iface()
+        state=node.get_state_set();content=read_atspi_text(node,Atspi);component=node.get_component_iface()
         b=component.get_extents(Atspi.CoordType.SCREEN) if component else None
         row=dict(id=len(rows),parent=parent,name=node.get_name() or '',description=node.get_description() or '',role=node.get_role_name(),
                  focused=state.contains(Atspi.StateType.FOCUSED),selected=state.contains(Atspi.StateType.SELECTED),
-                 value=Atspi.Text.get_text(text,0,-1) if text else '',bounds=[b.x,b.y,b.width,b.height] if b else None)
+                 text=content,value=content if node.get_role_name() in ('entry','text') else '',bounds=[b.x,b.y,b.width,b.height] if b else None)
         rows.append(row)
         for i in range(node.get_child_count()):
             child=node.get_child_at_index(i)
@@ -36,8 +39,10 @@ def run(pid,directory,scenario):
     Atspi.init();directory=Path(directory)
     def key(value):command('xdotool','key','--clearmodifiers',value)
     def click(node):
-        rows=snapshot(pid);frame=next(r for r in rows if r['role'] in ('frame','window'))
-        x,y,w,h=node['bounds'];wx,wy,ww,wh=frame['bounds']
+        x,y,w,h=node['bounds']
+        window=command('xdotool','search','--onlyvisible','--pid',str(pid)).splitlines()[0]
+        geometry=dict(line.split('=',1) for line in command('xdotool','getwindowgeometry','--shell',window).splitlines() if '=' in line)
+        wx,wy,ww,wh=(int(geometry[k]) for k in ('X','Y','WIDTH','HEIGHT'))
         assert w>0 and h>0 and wx<=x+w/2<wx+ww and wy<=y+h/2<wy+wh,'Pointer target outside YARD'
         command('xdotool','mousemove','--sync',str(int(x+w/2)),str(int(y+h/2)),'click','1')
     def wait_for(fn):
@@ -77,7 +82,7 @@ def run(pid,directory,scenario):
         elif op=='type':command('xdotool','type','--clearmodifiers',step['text'])
         elif op=='child':
             def child_pid():
-                rows=[json.loads(l) for l in (directory/'home/logs/lifecycle.jsonl').read_text().splitlines()]
+                rows=[json.loads(l) for l in (directory/'home/logs/lifecycle.jsonl').read_text(encoding="utf-8-sig").splitlines()]
                 return int(next(r['fields']['pid'] for r in trace_groups(rows) if r.get('name')=='tour-run' and r['fields'].get('pid')))
             child=wait_for(child_pid)
             try:

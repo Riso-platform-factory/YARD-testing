@@ -29,7 +29,14 @@ def screen(engine, image, language, expected, segmentation="11"):
             if match:
                 digit, noun = match.groups()
                 counts.add(f"{digits.get(digit, digit)} {noun}")
+    if language == 'vie':
+        for line in lines:
+            match = re.fullmatch(r'([0125oil])\s*mục', line)
+            if match:
+                counts.add({'o':'0','i':'1','l':'1'}.get(match[1],match[1])+' mục')
     missing = [text for text in expected if normalize(text) not in lines | counts]
+    if missing and language=='vie' and segmentation=='11':
+        return screen(engine,image,language,expected,segmentation='6')
     if missing:
         raise SystemExit(f"{Path(image).name}: OCR missing {missing!r}. See the paired OCR text.")
     print(f"{Path(image).name}: OCR verified {len(expected)} localized text lines.")

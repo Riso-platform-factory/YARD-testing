@@ -182,3 +182,9 @@ are still needed to validate the complete case; offline checks do not prove it.
 
 
 S44 navigation now selects Appearance for Theme fields, Network for Proxy, and General for Updates. Report evidence filenames and wave7 managed-row tests follow those page names; field lock/value checks remain the same.
+
+
+Run 50265084100 follow-up: Runtime and report text reads explicitly use UTF-8 (including BOM handling) on Windows. Native desktop reruns remain required; local unit and artifact checks do not establish later interaction outcomes.
+
+
+Round 3: AT-SPI snapshots now record a separate `text` field using `Atspi.Text.get_character_count` and `Atspi.Text.get_text` with the explicit end offset. Static label checks consume `text`, independently of an empty Name or Value. Editable fields retain their value checks. Empty Text content still fails and the snapshot is saved; no text is reconstructed from the catalog or screenshot. The 22 round-two label defect entries are withdrawn because their dumps do not establish empty Text content. Native reruns are required to judge the new observations.

@@ -8,6 +8,7 @@ import sys
 from urllib.parse import urlsplit
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[2] / 'scripts'))
+from atspi_text import display_text
 
 MANAGED = 'Managed by your organization'
 LINUX_VALUE_FINDING = (
@@ -59,11 +60,11 @@ def tree_check(root, case, view, policies):
     row = rows[0]
     assert not missing_linux_value(row), LINUX_VALUE_FINDING
     # YARD#43 exposes managed values as a direct AccessKit Label child.
-    # Its public AT-SPI name / UIA Text Name is readable without Text/Value patterns.
+    # Static Linux labels speak through Text; UIA uses Name or TextPattern.
     labels = [n for n in row['children']
               if n.get('role') in ('label', 'ControlType.Text')]
     assert len(labels) == 1, 'Missing or ambiguous managed value Label child'
-    assert labels[0].get('name') == value, 'Incorrect managed effective value'
+    assert display_text(labels[0]) == value, 'Incorrect managed effective value'
     assert not any(n['editable'] or n['action'] or 'reset' in n['name'].lower()
                    for n in walk(row)), 'Managed row exposes an edit/reset action'
     assert not any(n['name'].lower() in (title.lower(), 'reset ' + title.lower()) and
@@ -78,7 +79,7 @@ def logs_check(home, case, policies, os_name=None):
 
     logs = home / 'logs'
     trace = logs / 'lifecycle.jsonl'
-    records = [json.loads(line) for line in trace.read_text().splitlines()]
+    records = [json.loads(line) for line in trace.read_text(encoding="utf-8-sig").splitlines()]
     diagnostic = list(logs.glob('*.log*'))
     assert diagnostic, 'Missing product diagnostic log'
     detail, failed, _, restarts, _ = diagnostic_check(
@@ -86,8 +87,8 @@ def logs_check(home, case, policies, os_name=None):
         None, (), check_trace_errors=True, home=home,
     )
     assert not failed and not restarts, detail
-    contents = [trace.read_text()] + [p.read_text(errors='replace') for p in diagnostic]
-    contents += [p.read_text(errors='replace') for p in
+    contents = [trace.read_text(encoding="utf-8-sig")] + [p.read_text(encoding="utf-8-sig", errors='replace') for p in diagnostic]
+    contents += [p.read_text(encoding="utf-8-sig", errors='replace') for p in
                  (home.parent / 'stdout.log', home.parent / 'stderr.log') if p.is_file()]
     # Inspect every application line, including startup groups outside this tour.
     markers = []
@@ -108,7 +109,7 @@ def logs_check(home, case, policies, os_name=None):
     expected = dict(accepted=accepted, refused=refused, outcome='loaded')
     assert any(r.get('fields') == expected for r in lines), 'Missing policy load counts'
     warnings = [r for r in lines if r.get('level') == 'WARN']
-    diagnostic_warnings = [line for p in diagnostic for line in p.read_text(errors='replace').splitlines()
+    diagnostic_warnings = [line for p in diagnostic for line in p.read_text(encoding="utf-8-sig", errors='replace').splitlines()
                            if re.search(r'\bWARN\b.*\bmanaged-config-load\b', line)]
     if case == 'invalid':
         # log::warn! is bridged as a message-only lifecycle line.
@@ -134,7 +135,7 @@ def main():
     parser.add_argument('evidence', type=Path)
     parser.add_argument('--view', default='card')
     args = parser.parse_args()
-    policies = json.loads(args.policy.read_text())['policies']
+    policies = json.loads(args.policy.read_text(encoding="utf-8-sig"))['policies']
     if args.operation == 'tree':
         tree_check(json.loads(args.evidence.read_text(encoding='utf-8-sig')), args.case, args.view, policies)
     else:

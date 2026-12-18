@@ -13,3 +13,6 @@ The Vietnamese editor selects Chung (General), where the Ngôn ngữ subgroup co
 S45 runner update, YARD `cec7282a5bbb11de1b51269c5345f73c52662350`:
 
 - INFO span fields are source/status; raw requested/resolved language tags are no longer logged.
+
+
+Run 50265084100 follow-up: UTF-8 console mode preserves Python output on Windows. Menu title checks use actual native MenuItem names instead of removed trace name fields. Linux system-locale fixture uses en_US.UTF-8 rather than C.UTF-8. Vietnamese OCR retries PSM 6 after sparse PSM 11 misses a count; expectations are unchanged. Native desktop reruns remain required; local unit and artifact checks do not establish later interaction outcomes.

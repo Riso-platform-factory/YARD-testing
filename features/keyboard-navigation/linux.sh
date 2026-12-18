@@ -58,8 +58,6 @@ kbnav_case() {
             kbnav_key F6
             kbnav_atspi wait-focus --name 'Keyboard navigation' --role 'page tab' >/dev/null
             kbnav_key Tab
-            kbnav_atspi wait-focus --name "${!tour_variable}" --role "page tab" >/dev/null
-            kbnav_key Tab
             info=$(kbnav_atspi wait-focus --name Button --role 'push button')
             id_a=$(kbnav_json "$info" identity)
             after_size=$(kbnav_bounds_size "$info")
@@ -95,13 +93,9 @@ kbnav_case() {
             kbnav_key Tab
             kbnav_atspi wait-focus --name 'Keyboard navigation' --role 'page tab' >/dev/null
             kbnav_key Tab
-            kbnav_atspi wait-focus --name "${!tour_variable}" --role "page tab" >/dev/null
-            kbnav_key Tab
             kbnav_atspi wait-focus --identity "$id_a" >/dev/null
 
             # Shift+Tab walks the exact same order backwards.
-            kbnav_key shift+Tab
-            kbnav_atspi wait-focus --name "${!tour_variable}" --role "page tab" >/dev/null
             kbnav_key shift+Tab
             kbnav_atspi wait-focus --name 'Keyboard navigation' --role 'page tab' >/dev/null
             kbnav_key shift+Tab
@@ -142,11 +136,7 @@ kbnav_case() {
             kbnav_key Tab
             kbnav_atspi wait-focus --name 'Keyboard navigation' --role 'page tab' >/dev/null
             kbnav_key Tab
-            kbnav_atspi wait-focus --name "${!tour_variable}" --role "page tab" >/dev/null
-            kbnav_key Tab
             kbnav_atspi wait-focus --identity "$id_a" >/dev/null
-            kbnav_key shift+Tab
-            kbnav_atspi wait-focus --name "${!tour_variable}" --role "page tab" >/dev/null
             kbnav_key shift+Tab
             kbnav_atspi wait-focus --name 'Keyboard navigation' --role 'page tab' >/dev/null
             kbnav_key shift+Tab
@@ -162,10 +152,8 @@ kbnav_case() {
             trace keyboard-nav-tour-init --field mode=controls
 
             # The root page tab is the first stop before the body controls.
-            kbnav_key Tab
+            kbnav_key F6
             kbnav_atspi wait-focus --name 'Keyboard navigation' --role 'page tab' >/dev/null
-            kbnav_key Tab
-            kbnav_atspi wait-focus --name "${!tour_variable}" --role "page tab" >/dev/null
             kbnav_key Tab Tab Tab Tab
             info=$(kbnav_atspi wait-focus --name Choice)
             id_d=$(kbnav_json "$info" identity)
@@ -191,10 +179,8 @@ kbnav_case() {
             kbnav_start modal
             trace keyboard-nav-tour-init --field mode=modal
 
-            kbnav_key Tab
+            kbnav_key F6
             kbnav_atspi wait-focus --name 'Keyboard navigation' --role 'page tab' >/dev/null
-            kbnav_key Tab
-            kbnav_atspi wait-focus --name "${!tour_variable}" --role "page tab" >/dev/null
             kbnav_key Tab
             info=$(kbnav_atspi wait-focus --name 'Open modal with fields' --role 'push button')
             id_a=$(kbnav_json "$info" identity)
@@ -301,10 +287,8 @@ kbnav_case() {
             trace keyboard-nav-tour-init --field mode=composites
 
             # Tab bar is one stop: lands on Alpha.
-            kbnav_key Tab
+            kbnav_key F6
             kbnav_atspi wait-focus --name 'Keyboard navigation' --role 'page tab' >/dev/null
-            kbnav_key Tab
-            kbnav_atspi wait-focus --name "${!tour_variable}" --role "page tab" >/dev/null
             kbnav_key Tab
             info=$(kbnav_atspi wait-focus --name Alpha)
             id_a=$(kbnav_json "$info" identity)
@@ -382,8 +366,6 @@ kbnav_case() {
             kbnav_atspi wait-focus --name Dismiss --role 'push button' >/dev/null
             kbnav_key Tab
             kbnav_atspi wait-focus --name 'Keyboard navigation' --role 'page tab' >/dev/null
-            kbnav_key Tab
-            kbnav_atspi wait-focus --name "${!tour_variable}" --role "page tab" >/dev/null
             kbnav_key Tab
             kbnav_atspi wait-focus --identity "$id_a" >/dev/null
             kbnav_check trace composites "$case_dir/home"

@@ -114,8 +114,8 @@ function Run-I18nCase([string]$Name) {
     switch ($Name) {
         i18n-vietnamese { Read-I18nCard vietnamese greeting @($source, 'vi') }
         i18n-menus-and-palette {
-            Trace menus-set --message menu --event-field 'name=Tệp'
-            Trace menus-set --message menu --event-field 'name=Xem'
+            [void](Wait-TourElement 'translated File menu' @{Name='Tệp'; ControlType=[System.Windows.Automation.ControlType]::MenuItem})
+            [void](Wait-TourElement 'translated View menu' @{Name='Xem'; ControlType=[System.Windows.Automation.ControlType]::MenuItem})
             Send-I18nKey '^+p'
             $null = Wait-Observation 'localized palette placeholder' {
                 $command = Find-YardButton $script:yardWindow 'Lệnh' -AnyControlType
@@ -143,8 +143,6 @@ function Run-I18nCase([string]$Name) {
             Read-Card settings-en @('Settings', 'Language')
             $null = Find-I18nControl Locale
             Driver-Log 'UI Automation verified the English locale field name.'
-            Trace menus-set --message menu --event-field name=File --minimum 2
-            Trace menus-set --message menu --event-field name=View --minimum 2
             throw [DesktopInputUnavailableException]::new('The open editor and the rebuilt English menu titles were verified. GPUI exposes no native application menu on Windows.')
         }
         i18n-toast {

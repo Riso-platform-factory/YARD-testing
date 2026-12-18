@@ -18,3 +18,11 @@ The catalog fixture snapshots the pinned `tours.rs` and en/vi dev catalogs. Tags
 Trace groups do not serialize their level; checks use the INFO/DEBUG span contract and require the relevant structured group fields. A later `fields recorded` line supplies the own-window PID. Global ERROR classification remains enabled through the shared report harness. Search markers must be absent from final streams. List-only runs reject tour-init spans.
 
 Local unit tests exercise positive and corrupted AT-SPI/UIA evidence, missing routes, stop reasons, refusal cards, delayed PID fields and lazy initialization. Native Linux and Windows desktop execution is pending CI; macOS unit results do not establish those desktop outcomes. Session restoration, all side effects, arbitrary own-window cases, and all tour interactions are outside these six cases.
+
+
+Run 50265084100 follow-up: The native root tab is yard while its body is Tours. Row names/descriptions are primary row text; Windows descriptions come from UIA FullDescription, not HelpText. Linux pointer bounds use the PID-owned X11 window geometry because AT-SPI frame bounds are -1. Tag appearance remains screenshot evidence. Anonymous native label defects remain failures for later text checks. Native desktop reruns remain required; local unit and artifact checks do not establish later interaction outcomes.
+
+
+Round 3: AT-SPI snapshots now record a separate `text` field using `Atspi.Text.get_character_count` and `Atspi.Text.get_text` with the explicit end offset. Static label checks consume `text`, independently of an empty Name or Value. Editable fields retain their value checks. Empty Text content still fails and the snapshot is saved; no text is reconstructed from the catalog or screenshot. The 22 round-two label defect entries are withdrawn because their dumps do not establish empty Text content. Native reruns are required to judge the new observations.
+
+The explicit Text field also restores native tag checks for Own window and Uses the system; row titles and descriptions still come from their native row metadata.

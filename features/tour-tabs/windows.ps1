@@ -1,13 +1,16 @@
 ﻿$tourTabsRoot = $PSScriptRoot
 $tourTabsChecks = Join-Path $PSScriptRoot checks.py
+if (-not ('NativeUiaProperties' -as [type])) { Add-Type -Path (Join-Path $PSScriptRoot ../accessibility/NativeUiaProperties.cs) }
 function Read-TourTabsNode($Element, $Parent, $Rows) {
     $id = $Rows.Count; $c = $Element.Current
     $selected = Get-Pattern $Element ([System.Windows.Automation.SelectionItemPattern]::Pattern)
     $value = Get-Pattern $Element ([System.Windows.Automation.ValuePattern]::Pattern)
-    $Rows.Add([pscustomobject]@{ id=$id; parent=$Parent; name=$c.Name; description=$c.HelpText
+    $textPattern = Get-Pattern $Element ([System.Windows.Automation.TextPattern]::Pattern)
+    $description = if ($c.ControlType -eq [System.Windows.Automation.ControlType]::ListItem) { [NativeUiaProperties]::ReadDescription($script:yardHandle, $c.Name) } else { '' }
+    $Rows.Add([pscustomobject]@{ id=$id; parent=$Parent; name=$c.Name; description=$description
         role=$c.ControlType.ProgrammaticName; focused=$c.HasKeyboardFocus
         selected=$(if ($selected) { $selected.Current.IsSelected } else { $false })
-        value=$(if ($value) { $value.Current.Value } else { '' }) })
+        value=$(if ($value) { $value.Current.Value } elseif ($textPattern) { $textPattern.DocumentRange.GetText(-1).Trim() } else { '' }) })
     $walker = [System.Windows.Automation.TreeWalker]::RawViewWalker
     $child = $walker.GetFirstChild($Element)
     while ($child) { Read-TourTabsNode $child $id $Rows; $child = $walker.GetNextSibling($child) }

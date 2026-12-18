@@ -3,14 +3,15 @@ import argparse
 from pathlib import Path
 import re
 import subprocess
+from atspi_text import read_atspi_text
 
 
 def contains(text, expected):
     if expected == 'Registered':
         # "Not registered" is the opposite state, not acceptable evidence.
         return any(line.strip().casefold() == 'registered' for line in text.splitlines())
-    normalized = ' '.join(text.casefold().split())
-    needle = ' '.join(expected.casefold().split())
+    normalized = ' '.join(text.casefold().replace('›','>').split())
+    needle = ' '.join(expected.casefold().replace('›','>').split())
     return re.search(r'(?<!\w)' + re.escape(needle) + r'(?!\w)', normalized) is not None
 
 
@@ -32,8 +33,8 @@ def accessible_text(pid, expected):
                 node = stack.pop()
                 if contains(node.get_name() or '', expected):
                     return True
-                text = node.get_text_iface()
-                if text and contains(text.get_text(0, -1), expected):
+                text = read_atspi_text(node, Atspi)
+                if text and contains(text, expected):
                     return True
                 stack.extend(node.get_child_at_index(i) for i in range(node.get_child_count()))
     except Exception:

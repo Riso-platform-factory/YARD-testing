@@ -15,3 +15,6 @@ S44 audit: the shared settings-page open check now verifies General. This featur
 S45 runner update, YARD `cec7282a5bbb11de1b51269c5345f73c52662350`:
 
 - The selected tour is Keyboard navigation, with a focusable Cases tab between Pages and card controls.
+
+
+Run 50265084100 follow-up: Removed the assumed extra Cases Tab stop; selecting a tour page already establishes body focus. F6 enters Pages for initial traversal. Normal forward and backward wrapping checks remain. Native desktop reruns remain required; local unit and artifact checks do not establish later interaction outcomes.

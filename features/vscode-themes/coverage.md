@@ -15,3 +15,6 @@ S45 runner update, YARD `cec7282a5bbb11de1b51269c5345f73c52662350`:
 - The FormRow swatch is in the value column rather than the old left aligned card; sample its interior.
 - FormRow right-aligns a 32 by 24 swatch; locate its geometry across the card instead of sampling a fixed left column.
 - S45 permits inert resource registration without opening a tab; init trace must still be absent.
+
+
+Run 50265084100 follow-up: Swatch detection tracks its center across rounded and bordered rows, rather than requiring identical pixel-run width and color from row to row. Saved Linux and Windows Dark Modern screenshots pass. Native desktop reruns remain required; local unit and artifact checks do not establish later interaction outcomes.

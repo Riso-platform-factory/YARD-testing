@@ -11,6 +11,19 @@ public static class NativeUiaProperties {
     public const int PositionInSet = 30152;
     public const int SizeOfSet = 30153;
 
+    public static string ReadDescription(IntPtr hwnd, string name) {
+        var client = (IAutomation)Activator.CreateInstance(Type.GetTypeFromCLSID(new Guid("ff48dba4-60ef-4201-aa87-54103eef594e")));
+        var root = client.ElementFromHandle(hwnd);
+        var elements = root.FindAll(Descendants, client.CreatePropertyCondition(Name, name));
+        for (int i = 0; i < elements.Length; i++) {
+            var element = elements.GetElement(i);
+            if (Convert.ToInt32(element.GetCurrentPropertyValue(30003)) == 50007) {
+                return element.GetCurrentPropertyValue(30159) as string ?? "";
+            }
+        }
+        return "";
+    }
+
     public static object[] Read(IntPtr hwnd, string name, params int[] properties) {
         var clsid = new Guid("ff48dba4-60ef-4201-aa87-54103eef594e");
         var client = (IAutomation)Activator.CreateInstance(Type.GetTypeFromCLSID(clsid));
@@ -60,7 +73,7 @@ public static class NativeUiaProperties {
         void SetFocus();
         void GetRuntimeId();
         IElement FindFirst(int scope, ICondition condition);
-        void FindAll();
+        IElementArray FindAll(int scope, ICondition condition);
         void FindFirstBuildCache();
         void FindAllBuildCache();
         void BuildUpdatedCache();
@@ -71,4 +84,10 @@ public static class NativeUiaProperties {
     [ComImport, Guid("352ffba8-0973-437c-a61f-f64cafd81df9"),
      InterfaceType(ComInterfaceType.InterfaceIsIUnknown)]
     interface ICondition {}
+
+    [ComImport, Guid("14314595-b4bc-4055-95f2-58f2e42c9855"), InterfaceType(ComInterfaceType.InterfaceIsIUnknown)]
+    interface IElementArray {
+        int Length { get; }
+        IElement GetElement(int index);
+    }
 }

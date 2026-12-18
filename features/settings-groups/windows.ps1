@@ -9,11 +9,12 @@ function Read-GroupsNode($Element, $Parent, $Rows) {
     $selected = Get-Pattern $Element ([System.Windows.Automation.SelectionItemPattern]::Pattern)
     $expanded = Get-Pattern $Element ([System.Windows.Automation.ExpandCollapsePattern]::Pattern)
     $value = Get-Pattern $Element ([System.Windows.Automation.ValuePattern]::Pattern)
+    $textPattern = Get-Pattern $Element ([System.Windows.Automation.TextPattern]::Pattern)
     $Rows.Add([pscustomobject]@{ id=$id; parent=$Parent; name=$c.Name
         role=$c.ControlType.ProgrammaticName; focused=$c.HasKeyboardFocus
         selected=$(if ($selected) { $selected.Current.IsSelected } else { $false })
         expanded=$(if ($expanded) { $expanded.Current.ExpandCollapseState -eq [System.Windows.Automation.ExpandCollapseState]::Expanded } else { $null })
-        value=$(if ($value) { $value.Current.Value } else { '' }) })
+        value=$(if ($value) { $value.Current.Value } elseif ($textPattern) { $textPattern.DocumentRange.GetText(-1).Trim() } else { '' }) })
     $walker = [System.Windows.Automation.TreeWalker]::RawViewWalker
     $child = $walker.GetFirstChild($Element)
     while ($child) {

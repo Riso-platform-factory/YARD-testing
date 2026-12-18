@@ -13,3 +13,6 @@ S44 product icon selection opens Appearance instead of the removed Theme sidebar
 S45 runner update, YARD `cec7282a5bbb11de1b51269c5345f73c52662350`:
 
 - S45 permits inert resource registration without opening a tab; init trace must still be absent.
+
+
+Run 50265084100 follow-up: Linux crops match an actual push button rather than its identically named unnamed glyph subtree; the saved before/outline crops contained only background. Native desktop reruns remain required; local unit and artifact checks do not establish later interaction outcomes.

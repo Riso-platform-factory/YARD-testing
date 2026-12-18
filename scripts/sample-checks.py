@@ -24,7 +24,7 @@ def snapshot(home):
 def close_policy(home, after):
     """Read a completed, fresh last-window decision, not process liveness."""
     groups = {}
-    for number, line in enumerate((home / 'logs/lifecycle.jsonl').read_text().splitlines(), 1):
+    for number, line in enumerate((home / 'logs/lifecycle.jsonl').read_text(encoding="utf-8-sig").splitlines(), 1):
         if number <= after:
             continue
         try:
@@ -93,7 +93,7 @@ def main():
         return
     if args.mode == 'snapshot':
         args.evidence.write_text(json.dumps(current, indent=2) + '\n')
-    elif current != json.loads(args.evidence.read_text()):
+    elif current != json.loads(args.evidence.read_text(encoding="utf-8-sig")):
         raise SystemExit('Second launch changed saved JSON files')
     print('Verified application-created saved JSON files:', len(current))
 

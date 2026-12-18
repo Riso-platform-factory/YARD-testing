@@ -1,5 +1,8 @@
 # Windows PowerShell 5.1 projects the WinRT APIs used here.
 $ErrorActionPreference = 'Stop'
+$env:PYTHONUTF8 = '1'
+[Console]::OutputEncoding = [System.Text.UTF8Encoding]::new($false)
+$OutputEncoding = [Console]::OutputEncoding
 Add-Type -AssemblyName UIAutomationClient, UIAutomationTypes, System.Drawing, System.Windows.Forms
 Add-Type -TypeDefinition @'
 using System;

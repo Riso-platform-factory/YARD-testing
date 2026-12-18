@@ -53,3 +53,6 @@ rejection, reordered roles/indices, publication races, save-dialog exclusion,
 new export refusal during quit, failed export logging and forced shutdown are
 not proven by these runner cases. See the root issue drafts for steps and scope.
 No local Linux/Windows execution is available in this worker and no workflow was run.
+
+
+Run 50265084100 follow-up: Runtime and report text reads explicitly use UTF-8 (including BOM handling) on Windows. Native desktop reruns remain required; local unit and artifact checks do not establish later interaction outcomes.

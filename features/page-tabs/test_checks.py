@@ -18,7 +18,7 @@ def tree(locale='en', phase='settings', system='linux'):
                          selected=selected, focused=focused))
     add(pages, roles[0])
     active = phase in ('settings', 'escaped')
-    add('Tours' if locale == 'en' else 'Các chuyến tham quan', roles[1], 0)
+    add('yard', roles[1], 0)
     add('Accessibility', roles[1], 0, selected=not active)
     add('Close Accessibility', roles[2], 2)
     if phase in ('settings', 'escaped', 'root-open'):
@@ -37,9 +37,10 @@ class NativeEvidence(unittest.TestCase):
     def test_linux_breadcrumb_text_interface(self):
         rows=tree()
         crumb=next(r for r in rows if r['name']=='Settings › General')
-        crumb.update(name='',value='Settings › General')
+        crumb.update(name='',value='',text='Settings › General')
         check(rows,'settings')
-        crumb['value']=''
+        crumb['text']=''
+        crumb['value']='Settings › General'
         with self.assertRaises(AssertionError):check(rows,'settings')
 
     def test_all_phases_and_locales_on_both_systems(self):

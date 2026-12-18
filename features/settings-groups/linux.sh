@@ -3,7 +3,7 @@
 settings_groups_gone() { ! kill -0 "$1" 2>/dev/null; }
 settings_groups_case() (
     local home="$case_dir/home"
-    trap '"$python" "$feature_root/i18n/checks.py" seed "$home" en; if [[ -n ${app_pid:-} ]] && kill -0 "$app_pid" 2>/dev/null; then timeout 5s xdotool key --clearmodifiers ctrl+shift+w; fi' EXIT
+    trap '"$python" "$feature_root/i18n/checks.py" seed "$home" en; stop_process "${app_pid:-}"' EXIT
     export "$tour_variable=1"
     "$python" "$feature_root/i18n/checks.py" seed "$home" en
     # Pin a dark palette for the before/after dimming comparison.

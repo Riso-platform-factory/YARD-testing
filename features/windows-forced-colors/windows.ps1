@@ -1,4 +1,4 @@
-$fcChecks = Join-Path $PSScriptRoot checks.py
+﻿$fcChecks = Join-Path $PSScriptRoot checks.py
 
 if (-not ('ForcedColorsNative' -as [type])) {
     Add-Type -TypeDefinition @'
@@ -534,7 +534,8 @@ function Verify-ForcedColorsFixedVisuals([string]$Slug) {
         $bandArgs += @('--band-top', "$bTop", '--band-bottom', "$bBot")
     }
     [void](Invoke-ForcedColorsCheck check-swatches (Join-Path $caseDir 'card.png') $Slug @bandArgs)
-    [void](Invoke-ForcedColorsCheck check-card-text (Join-Path $caseDir 'card.png') $Slug --boxes $boxesPath --scale "$scale")
+    Capture-ForcedColorsFooter fixture
+    [void](Invoke-ForcedColorsCheck check-card-text (Join-Path $caseDir 'card.png') $Slug --boxes $boxesPath --scale "$scale" --footer-image (Join-Path $caseDir fixture-footer.png) --footer-boxes (Join-Path $caseDir fixture-footer-boxes.json))
 
     # 3. Open and close the File menu, then verify "File" glyphs stay WindowText on Window.
     $menuItemType = [System.Windows.Automation.ControlType]::MenuItem
@@ -580,7 +581,20 @@ function Verify-LiveHoverAndCardText([string]$Slug, [string]$SysColorsPath) {
 
     $client = Capture-ForcedColorsClient "live-$Slug-card"
     $boxes = Get-ForcedColorsCardBoxes $client $boxesPath
-    [void](Invoke-ForcedColorsCheck check-card-text (Join-Path $caseDir "live-$Slug-card.png") $SysColorsPath --boxes $boxesPath --scale "$scale")
+    Capture-ForcedColorsFooter live
+    [void](Invoke-ForcedColorsCheck check-card-text (Join-Path $caseDir "live-$Slug-card.png") $SysColorsPath --boxes $boxesPath --scale "$scale" --footer-image (Join-Path $caseDir live-footer.png) --footer-boxes (Join-Path $caseDir live-footer-boxes.json))
+}
+
+function Capture-ForcedColorsFooter([string]$Label) {
+    $client = [ForcedColorsNative]::GetClientScreenRect($script:yardHandle)
+    [ForcedColorsNative]::ScrollWheel($client.X + 400, $client.Y + 500, -120, 5)
+    Start-Sleep -Milliseconds 200
+    $area = Capture-ForcedColorsClient "$Label-footer"
+    $path = Join-Path $caseDir "$Label-footer-boxes.json"
+    [void](Get-ForcedColorsCardBoxes $area $path)
+    [ForcedColorsNative]::ScrollWheel($client.X + 400, $client.Y + 500, 120, 8)
+    Start-Sleep -Milliseconds 200
+    Move-ForcedColorsPointerAway
 }
 
 function Verify-LiveSwatches([string]$Slug, [string]$SysColorsPath) {

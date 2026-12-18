@@ -8,6 +8,9 @@ import gi
 gi.require_version('Atspi', '2.0')
 from gi.repository import Atspi, GLib
 from checks import CATALOG, KEYS, OPTIONS, check, one, dim_check
+sys.path.insert(0, str(Path(__file__).resolve().parents[2] / 'scripts'))
+from atspi_text import read_atspi_text, display_text
+
 
 
 def command(*args):
@@ -18,14 +21,14 @@ def snapshot(pid):
     rows = []
     def walk(node, parent):
         state = node.get_state_set()
-        text = node.get_text_iface()
+        content = read_atspi_text(node, Atspi)
         component = node.get_component_iface()
         b = component.get_extents(Atspi.CoordType.SCREEN) if component else None
         expandable = state.contains(Atspi.StateType.EXPANDABLE)
         row = dict(id=len(rows), parent=parent, name=node.get_name() or '', role=node.get_role_name(),
                    focused=state.contains(Atspi.StateType.FOCUSED), selected=state.contains(Atspi.StateType.SELECTED),
                    expanded=state.contains(Atspi.StateType.EXPANDED) if expandable else None,
-                   value=Atspi.Text.get_text(text, 0, -1) if text else '',
+                   text=content, value=content if node.get_role_name() in ('entry','text') else '',
                    bounds=[b.x, b.y, b.width, b.height] if b else None)
         rows.append(row)
         for i in range(node.get_child_count()):

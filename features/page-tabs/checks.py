@@ -4,6 +4,9 @@ import re
 from pathlib import Path
 import sys
 import time
+sys.path.insert(0, str(Path(__file__).resolve().parents[2] / 'scripts'))
+from atspi_text import read_atspi_text, display_text
+
 
 NAMES = {'en': ('Pages', 'Settings', 'Close Settings', 'Search settings'),
          'vi': ('Các trang', 'Cài đặt', 'Đóng Cài đặt', 'Tìm cài đặt')}
@@ -27,7 +30,7 @@ def check(rows, phase, locale='en', title='Accessibility'):
     assert len(lists) == 1, 'Expected one named Pages tab list'
     tabs = [r for r in rows if r['role'] in TAB and below(rows, r, lists[0])]
     opened = phase in ('settings', 'escaped', 'root-open')
-    root_title = 'Tours' if locale == 'en' else 'Các chuyến tham quan'
+    root_title = 'yard'
     expected = [root_title] if phase == 'tour-closed' else [root_title, title] + ([settings] if opened else [])
     assert [r['name'] for r in tabs] == expected, 'Wrong tab count/order/names'
     selected = root_title if phase == 'tour-closed' else settings if phase in ('settings', 'escaped') else title
@@ -40,7 +43,7 @@ def check(rows, phase, locale='en', title='Accessibility'):
                    for r in rows), 'Selected Settings body absent'
         assert any(r['name'] == search and r['focused'] for r in rows), 'Settings focus absent'
         breadcrumb = 'Settings › General' if locale == 'en' else 'Cài đặt › Chung'
-        assert any((r.get('value', '') if r['role'] == 'label' and not r['name'] else r['name']) == breadcrumb for r in rows), 'Initial Settings page is not General'
+        assert any(display_text(r) == breadcrumb for r in rows), 'Initial Settings page is not General'
         bodies = [r for r in rows if r['name'] == settings and
                   r['role'] in ('panel', 'pane', 'ControlType.Pane')]
         assert not any(r['name'] in ('Close', 'Đóng') and r['role'] in BUTTON
@@ -57,7 +60,7 @@ def trace_check(directory):
     logs = directory / 'home/logs'
     paths = list(logs.glob('*.jsonl'))
     assert paths, 'Missing lifecycle trace'
-    rows = [json.loads(line) for p in paths for line in p.read_text().splitlines() if line.strip()]
+    rows = [json.loads(line) for p in paths for line in p.read_text(encoding="utf-8-sig").splitlines() if line.strip()]
     groups = {r['id']: r for r in rows if r.get('kind') == 'group-start'}
     selections = [r for r in groups.values() if r.get('name') == 'page-select']
     for via in ('key', 'open', 'close'):
@@ -97,7 +100,7 @@ def trace_check(directory):
             assert 'yard' not in values.values(), 'Root title logged as field'
     for p in [*logs.glob('*'), directory / 'stdout.log', directory / 'stderr.log']:
         if p.is_file():
-            data = p.read_text(errors='replace')
+            data = p.read_text(encoding="utf-8-sig", errors='replace')
             data = data.replace('org.freedesktop.portal.Settings proxy caching', '<portal task>')
             assert not any(title in data for title in ('Settings', 'Cài đặt')), 'Page title leaked in ' + p.name
             # Global diagnostics remain required by feature.json check_trace_errors.
@@ -110,10 +113,11 @@ def observe(pid, output, phase, locale):
     Atspi.init()
     def walk(node, parent, rows):
         state = node.get_state_set()
+        content = read_atspi_text(node, Atspi)
         row = dict(id=len(rows), parent=parent, name=node.get_name() or '',
                    role=node.get_role_name(), selected=state.contains(Atspi.StateType.SELECTED),
                    focused=state.contains(Atspi.StateType.FOCUSED),
-                   value=Atspi.Text.get_text(node.get_text_iface(), 0, -1) if node.get_text_iface() else '')
+                   text=content, value=content if node.get_role_name() in ('entry','text') else '')
         rows.append(row)
         for i in range(node.get_child_count()):
             child = node.get_child_at_index(i)

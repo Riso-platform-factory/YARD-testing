@@ -3,6 +3,9 @@ import argparse
 import json
 from pathlib import Path
 import time
+import sys
+sys.path.insert(0, str(Path(__file__).resolve().parents[2] / 'scripts'))
+from atspi_text import read_atspi_text
 
 import gi
 gi.require_version('Atspi', '2.0')
@@ -12,10 +15,10 @@ from gi.repository import Atspi
 def snapshot(node):
     state = node.get_state_set()
     action = node.get_action_iface()
-    text = node.get_text_iface()
-    value = Atspi.Text.get_text(text, 0, -1) if text else ''
+    text = read_atspi_text(node, Atspi)
+    value = text if node.get_role_name() in ('entry', 'text') else ''
     return dict(name=node.get_name() or '', description=node.get_description() or '',
-                value=value, role=node.get_role_name(),
+                text=text, value=value, role=node.get_role_name(),
                 interfaces=list(node.get_interfaces()), attributes=node.get_attributes(),
                 editable=state.contains(Atspi.StateType.EDITABLE),
                 enabled=state.contains(Atspi.StateType.ENABLED),

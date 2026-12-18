@@ -33,3 +33,9 @@ S45 runner update, YARD `cec7282a5bbb11de1b51269c5345f73c52662350`:
 - Cycle between adjacent Accessibility and Settings pages; close the tour before asserting root refusal.
 - Model the S45 Tours root and variable-opened tour.
 - Settings ancestry reflects preceding tour tab.
+
+
+Run 50265084100 follow-up: The permanent root tab label is yard, not Tours. Settings still requires its native General breadcrumb; the earlier blank-label finding is withdrawn pending an explicit Text-interface dump. Native desktop reruns remain required; local unit and artifact checks do not establish later interaction outcomes.
+
+
+Round 3: AT-SPI snapshots now record a separate `text` field using `Atspi.Text.get_character_count` and `Atspi.Text.get_text` with the explicit end offset. Static label checks consume `text`, independently of an empty Name or Value. Editable fields retain their value checks. Empty Text content still fails and the snapshot is saved; no text is reconstructed from the catalog or screenshot. The 22 round-two label defect entries are withdrawn because their dumps do not establish empty Text content. Native reruns are required to judge the new observations.

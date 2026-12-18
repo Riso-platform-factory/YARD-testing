@@ -31,6 +31,49 @@ managed_spec.loader.exec_module(managed)
 
 
 class RunnerEvidence(unittest.TestCase):
+    def test_linux_client_unknown_connection_only_after_last_completed_close(self):
+        report=module('results')
+        logs=self.home/'client-close'/'home'/'logs';logs.mkdir(parents=True)
+        for mutation in ('valid','before-close-end','another-window','no-shutdown','wrong-message'):
+            error=dict(kind='line',t=4_000_000,group=2,level='ERROR',target='gpui_linux::linux::x11::client',message='Unknown connection error',fields={})
+            rows=[dict(kind='group-start',t=0,id=1,name='window-open',fields={}),
+                  dict(kind='group-start',t=1_000_000,id=2,name='app-shutdown',fields={}),
+                  dict(kind='group-start',t=2_000_000,id=3,name='window-close',fields={'window':4294967297}),
+                  dict(kind='group-end',t=3_000_000,id=3,outcome='success'),error,
+                  dict(kind='run-end',t=5_000_000)]
+            if mutation=='before-close-end':
+                error['t']=2_500_000
+                rows[3],rows[4]=rows[4],rows[3]
+            if mutation=='another-window':rows.insert(1,dict(kind='group-start',t=1,id=4,name='window-open',fields={}))
+            if mutation=='no-shutdown':rows[1]['name']='app-running'
+            if mutation=='wrong-message':error['message'] += ' extra'
+            (logs/'lifecycle.jsonl').write_text(''.join(json.dumps(r)+'\n' for r in rows),encoding='utf-8')
+            (logs/'yard.log').write_text('2026-12-18T00:00:00+00:00 INFO [yard_log::diagnostic_log] yard 0.1.0 starting\n'
+                +'2026-12-18T00:00:04+00:00 ERROR [crates/gpui_linux/src/linux/x11/client.rs:2077] '+error['message']+'\n',encoding='utf-8')
+            with patch.object(report,'ROOT',self.home):
+                detail,failed,*_=report.diagnostic_check('client-close','linux',None,(),check_trace_errors=True)
+            self.assertEqual(failed,mutation!='valid',detail)
+
+    def test_linux_disconnect_requires_exact_message_adjacent_shutdown(self):
+        report = module('results')
+        case = self.home / 'close' / 'home' / 'logs'
+        case.mkdir(parents=True)
+        message = 'other error during loop operation: Unknown connection error'
+        for mutation in ('valid','wrong-message','no-shutdown','too-early'):
+            rows = [dict(kind='group-start',t=0,id=1,name='app-running',fields={}),
+                    dict(kind='line',t=2_000_000,group=1,level='ERROR',target='gpui_linux::linux::platform',message=message,fields={}),
+                    dict(kind='group-start',t=2_000_100,id=2,name='app-shutdown',fields={}),
+                    dict(kind='run-end',t=3_000_000)]
+            if mutation=='wrong-message':rows[1]['message'] += ' unexpected'
+            if mutation=='no-shutdown':rows.pop(2)
+            if mutation=='too-early':rows[1]['t']=1
+            (case/'lifecycle.jsonl').write_text(''.join(json.dumps(r)+'\n' for r in rows),encoding='utf-8')
+            (case/'yard.log').write_text('2026-12-18T00:00:00+00:00 INFO [yard_log::diagnostic_log] yard 0.1.0 starting\n'
+                +'2026-12-18T00:00:03+00:00 ERROR [crates/gpui_linux/src/linux/platform.rs:673] '+rows[1]['message']+'\n',encoding='utf-8')
+            with patch.object(report,'ROOT',self.home):
+                detail,failed,*_=report.diagnostic_check('close','linux',None,(),check_trace_errors=True)
+            self.assertEqual(failed,mutation!='valid',detail)
+
     def setUp(self):
         self.folder = tempfile.TemporaryDirectory()
         self.addCleanup(self.folder.cleanup)
@@ -244,6 +287,14 @@ class RunnerEvidence(unittest.TestCase):
                 row['children'] = children
                 with self.assertRaises(AssertionError):
                     managed.tree_check(root, 'updates', 'General', {})
+
+    def test_managed_label_reads_text_with_empty_accessible_name(self):
+        label=dict(name='',text='Off',value='',role='label',editable=False,action=False,children=[])
+        root=dict(name='General',children=[dict(name='Automatic updates',role='panel',description=managed.MANAGED,
+                  value='',editable=False,enabled=True,action=False,children=[label])])
+        managed.tree_check(root,'updates','General',{})
+        label.update(text='',value='Off')
+        with self.assertRaises(AssertionError):managed.tree_check(root,'updates','General',{})
 
     def test_managed_updates_rejects_update_check_outside_tour(self):
         rows = [dict(kind='group-start', id=1, name='managed-config-load', fields={'source':'file'}),
@@ -464,7 +515,7 @@ class RunnerEvidence(unittest.TestCase):
 
     def test_profile_lock_is_a_no_app_case_with_test_output_evidence(self):
         root = Path(__file__).parents[1]
-        feature = json.loads((root / 'features/three-system-checks/feature.json').read_text())
+        feature = json.loads((root / 'features/three-system-checks/feature.json').read_text(encoding="utf-8-sig"))
         name = 'three-system-checks-profile-lock'
         for platform in ('linux', 'windows'):
             self.assertIn(name, feature['cases'][platform])
@@ -512,7 +563,7 @@ printf '%s' '{"windows":[]}' > "$POCKET_TASKS_HOME/data/session.json"
 # Exercise the real cleanup used on success and failure, with the real file.
 """
         subprocess.run(['bash', '-c', command], check=True)
-        self.assertEqual(json.loads((long_directory/'home/data/session.json').read_text()),
+        self.assertEqual(json.loads((long_directory/'home/data/session.json').read_text(encoding="utf-8-sig")),
                          {'windows': []})
 
     def test_sample_close_predicate_does_not_accept_a_live_visible_window(self):

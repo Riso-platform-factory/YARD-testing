@@ -31,10 +31,11 @@ def general():
 
 class PageEvidence(unittest.TestCase):
     def test_breadcrumb_uses_linux_text_interface(self):
-        rows=[node('Settings','panel'),node('Search settings','entry',True),dict(general(),name='',value='Settings › General')]
+        rows=[node('Settings','panel'),node('Search settings','entry',True),dict(general(),name='',value='',text='Settings › General')]
         rows[1]['placeholder']='Search settings'
         check(rows,'open')
-        rows[-1]['value']=''
+        rows[-1]['text']=''
+        rows[-1]['value']='Settings › General'
         with self.assertRaises(AssertionError):check(rows,'open')
 
     def test_null_attributes_are_valid_and_missing_desktop_has_bounded_clear_failure(self):
@@ -98,7 +99,7 @@ class PageEvidence(unittest.TestCase):
         # GI exposes Accessible.get_text() on the same object as Text.get_text;
         # an instance call can therefore resolve to the wrong signature.
         iface = SimpleNamespace(get_text=lambda: 'wrong Accessible method')
-        text_api = SimpleNamespace(get_text=lambda text, start, end: 'language.locale')
+        text_api = SimpleNamespace(get_character_count=lambda text: 15, get_text=lambda text, start, end: 'language.locale' if end==15 else '')
         atspi = SimpleNamespace(Text=text_api, StateType=SimpleNamespace(FOCUSED=1))
         node = SimpleNamespace(get_state_set=lambda: SimpleNamespace(contains=lambda _: True),
             get_text_iface=lambda: iface, get_name=lambda: 'Search settings',
@@ -113,6 +114,23 @@ class PageEvidence(unittest.TestCase):
         rows = []
         driver.snapshot(node, rows)
         self.assertEqual(rows[0]['value'], 'language.locale')
+        self.assertEqual(rows[0]['text'], 'language.locale')
+
+    def test_static_label_dump_keeps_text_separate_from_name_and_value(self):
+        content='Cài đặt › Chung'
+        interface=SimpleNamespace(get_text=lambda: 'wrong Accessible signature')
+        text_api=SimpleNamespace(get_character_count=lambda obj: len(content),
+                                 get_text=lambda obj,start,end: content[start:end])
+        atspi=SimpleNamespace(Text=text_api,StateType=SimpleNamespace(FOCUSED=1))
+        driver=load_native_driver('label_text_atspi',Path(__file__).with_name('linux-a11y.py'),atspi)
+        element=SimpleNamespace(get_state_set=lambda:SimpleNamespace(contains=lambda _:False),
+            get_text_iface=lambda:interface,get_name=lambda:'',get_role_name=lambda:'label',
+            get_attributes=lambda:None,get_child_count=lambda:0)
+        rows=[];driver.snapshot(element,rows)
+        self.assertEqual((rows[0]['name'],rows[0]['value'],rows[0]['text']),('','',content))
+        atspi.Text.get_character_count=lambda obj:0
+        rows=[];driver.snapshot(element,rows)
+        self.assertEqual(rows[0]['text'],'')
 
     def setUp(self):
         self.rows = [node('Settings', 'ControlType.Pane'),

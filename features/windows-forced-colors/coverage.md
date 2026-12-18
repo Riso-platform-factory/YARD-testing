@@ -46,3 +46,6 @@ S45 runner update, YARD `cec7282a5bbb11de1b51269c5345f73c52662350`:
 - Fixed palettes are applied by selecting their Cases tab, not at init.
 - Fixed palette fixtures require explicit case selection.
 - All feature issue destinations are explicitly zero for this task.
+
+
+Run 50265084100 follow-up: Linux uses a real pointer click on the selected case to apply its palette. A second init is accepted only with the explicit same-case tour-case span. Windows scrolls to capture the footer separately and checks its pixels in that capture, then restores scroll position. Native desktop reruns remain required; local unit and artifact checks do not establish later interaction outcomes.

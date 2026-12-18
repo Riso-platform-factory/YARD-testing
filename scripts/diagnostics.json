@@ -56,7 +56,10 @@
     },
     {
       "issue": "YARD#3",
-      "os": ["linux", "windows"],
+      "os": [
+        "linux",
+        "windows"
+      ],
       "phase": "at shutdown",
       "in": {
         "app-shutdown": {}
@@ -66,6 +69,38 @@
           "target": "gpui::app",
           "message": "timed out waiting on app_will_quit",
           "source": "^gpui::app$"
+        }
+      ]
+    },
+    {
+      "issue": "YARD#2",
+      "os": "linux",
+      "phase": "at close",
+      "after": {
+        "app-shutdown": {},
+        "window-close": {}
+      },
+      "patterns": [
+        {
+          "target": "gpui_linux::linux::platform",
+          "message": "other error during loop operation: Unknown connection error",
+          "source": "^(?:crates/)?gpui_linux/src/linux/platform\\.rs:\\d+$"
+        },
+        {
+          "target": "gpui_linux::linux::x11::clipboard",
+          "message": "Worker thread errored with: Unknown error while interacting with the clipboard: The X11 server closed the connection",
+          "source": "^gpui_linux::linux::x11::clipboard$"
+        },
+        {
+          "target": "gpui_linux::linux::x11::window",
+          "message": "X11 DestroyWindow failure\\.: X11 connection: IOError: Unknown connection error",
+          "source": "^(?:crates/)?gpui_linux/src/linux/x11/window\\.rs:\\d+$"
+        },
+        {
+          "target": "gpui_linux::linux::x11::client",
+          "message": "Unknown connection error",
+          "source": "^(?:crates/)?gpui_linux/src/linux/x11/client\\.rs:(?:638|2077)$",
+          "after_last_window_closed": true
         }
       ]
     }

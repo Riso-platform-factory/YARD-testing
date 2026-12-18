@@ -220,7 +220,7 @@ class TextProtocol(unittest.TestCase):
                         driver.set_value(123)
                     else:
                         driver.text_editable(123)
-                result = json.loads(Path(f'{phase}-result.json').read_text())
+                result = json.loads(Path(f'{phase}-result.json').read_text(encoding="utf-8-sig"))
             finally:
                 os.chdir(previous)
         return calls, result

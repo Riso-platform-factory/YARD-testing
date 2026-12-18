@@ -28,7 +28,7 @@ while time.monotonic() < deadline:
         while stack:
             node = stack.pop()
             try:
-                if (node.get_name() or "") == wanted:
+                if (node.get_name() or "") == wanted and node.get_role_name() == 'push button':
                     comp = node.get_component_iface()
                     if comp is not None:
                         b = comp.get_extents(Atspi.CoordType.SCREEN)

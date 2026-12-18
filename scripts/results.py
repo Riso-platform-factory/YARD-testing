@@ -15,7 +15,7 @@ import time
 import zlib
 
 from features import REPO, selected_features
-from case_errors import CASE as JOB_FAILURE_CASE, JobFailureTrace, simulated_job_error
+from case_errors import CASE as JOB_FAILURE_CASE, JobFailureTrace, simulated_job_error, linux_client_shutdown
 
 ROOT = Path(os.environ["RESULTS"])
 DIAGNOSTICS = json.loads((REPO / "scripts/diagnostics.json").read_text(encoding="utf-8"))
@@ -438,21 +438,55 @@ def diagnostic_check(name, os_name, preflight, expected_errors, check_trace_erro
     started = set()
     closed_windows = set()
     closed_window_any = False
+    close_start_sec = None
     messages = defaultdict(Counter)
     lifecycle_path = logs / "lifecycle.jsonl"
     lifecycle_ended, last_trace_t_sec = lifecycle_summary(lifecycle_path)
+    linux_client_lines, linux_last_close_t = set(), None
+    if os_name == 'linux' and lifecycle_path.is_file():
+        records = []
+        for raw in lifecycle_path.read_text(encoding='utf-8').splitlines():
+            try: records.append(json.loads(raw))
+            except json.JSONDecodeError: records.append({})
+        linux_client_lines, linux_last_close_t = linux_client_shutdown(records)
+    terminal_linux_errors = {}
+    if os_name == 'linux' and lifecycle_path.is_file():
+        pending = []
+        for number, raw in enumerate(lifecycle_path.read_text(encoding='utf-8').splitlines(),1):
+            try: record = json.loads(raw)
+            except json.JSONDecodeError: continue
+            if record.get('kind')=='line' and record.get('level')=='ERROR':
+                exact = (
+                    ('gpui_linux::linux::platform','other error during loop operation: Unknown connection error'),
+                    ('gpui_linux::linux::x11::clipboard','Worker thread errored with: Unknown error while interacting with the clipboard: The X11 server closed the connection'),
+                    ('gpui_linux::linux::x11::window','X11 DestroyWindow failure.: X11 connection: IOError: Unknown connection error'),
+                )
+                for index,(target,message) in enumerate(exact):
+                    if record.get('target')==target and record.get('message')==message:
+                        pending.append((number,record.get('t',0),index))
+            elif record.get('kind')=='group-start':
+                if record.get('name')=='app-shutdown':
+                    for line_number,stamp,index in pending:
+                        if 0 <= record.get('t',0)-stamp <= 1_000_000: terminal_linux_errors[line_number]=index
+                pending = []
+            elif record.get('kind')=='line': pending = []
     for number, (_, group), line in trace_lines(lifecycle_path):
         expected_job_trace = job_trace.observe(group, line)
         if group["name"] == "window-close":
+            close_start_sec = group.get('t', 0) / 1_000_000.0 if close_start_sec is None else close_start_sec
             wid = group["fields"].get("window")
             if isinstance(wid, int):
                 closed_windows.add(wid)
             else:
                 closed_window_any = True
         elif group["name"] == "app-shutdown":
+            close_start_sec = group.get('t', 0) / 1_000_000.0 if close_start_sec is None else close_start_sec
             closed_window_any = True
-        known_trace = False
-        for rule in rules:
+        known_trace = number in terminal_linux_errors or number in linux_client_lines
+        if known_trace:
+            pattern_index = terminal_linux_errors[number] if number in terminal_linux_errors else 3
+            messages['YARD#2'][pattern_index, line['level'], line['message']] += 1
+        for rule in (() if known_trace else rules):
             issue = rule["issue"]
             if "in" in rule:
                 conditions = rule["in"].get(group["name"])
@@ -465,6 +499,8 @@ def diagnostic_check(name, os_name, preflight, expected_errors, check_trace_erro
             if not active or not line or line["level"] not in levels:
                 continue
             for index, pattern in enumerate(rule["patterns"]):
+                if pattern.get('after_last_window_closed') and number not in linux_client_lines:
+                    continue
                 if line["target"] == pattern["target"] and re.fullmatch(pattern["message"], line["message"]):
                     if pattern.get("match_closed_window"):
                         wid = window_id_from_message(line["message"])
@@ -517,6 +553,26 @@ def diagnostic_check(name, os_name, preflight, expected_errors, check_trace_erro
     for run_idx, run_lines in enumerate(runs):
         prior_trailing_known = {}
         unflushed_trailing_known = {}
+        if os_name == 'linux' and lifecycle_ended and close_start_sec is not None and run_idx == last_run_idx:
+            # Only the exact terminal X11 disconnect lines after confirmed shutdown.
+            start_ts = parse_iso_timestamp(run_lines[0][1].split(None, 1)[0]) if run_lines else None
+            patterns = (
+                (r'(?:crates/)?gpui_linux/src/linux/platform\.rs:\d+', 'other error during loop operation: Unknown connection error'),
+                (r'gpui_linux::linux::x11::clipboard', 'Worker thread errored with: Unknown error while interacting with the clipboard: The X11 server closed the connection'),
+                (r'(?:crates/)?gpui_linux/src/linux/x11/window\.rs:\d+', 'X11 DestroyWindow failure.: X11 connection: IOError: Unknown connection error'),
+            )
+            if linux_last_close_t is not None:
+                patterns += ((r'(?:crates/)?gpui_linux/src/linux/x11/client\.rs:(?:638|2077)', 'Unknown connection error'),)
+            for index in range(len(run_lines)-1, -1, -1):
+                match = re.fullmatch(r'(\S+)\s+ERROR\s+\[([^]]+)\]\s+(.*)', run_lines[index][1])
+                if not match: break
+                stamp, target, message = match.groups()
+                timestamp = parse_iso_timestamp(stamp)
+                if not start_ts or not timestamp or (timestamp-start_ts).total_seconds()+1 < close_start_sec: break
+                if message == 'Unknown connection error' and (linux_last_close_t is None or
+                        (timestamp-start_ts).total_seconds() < linux_last_close_t / 1_000_000.0): break
+                if message in unmatched_trace_errors or not any(re.fullmatch(t,target) and message==m for t,m in patterns): break
+                unflushed_trailing_known[index] = 'YARD#2'
         if run_idx < last_run_idx:
             # Earlier runs in the same YARD_HOME share yard.log (append), while
             # lifecycle.jsonl is overwritten by the latest run. Allow opted-in

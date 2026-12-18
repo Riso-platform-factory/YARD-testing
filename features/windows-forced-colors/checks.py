@@ -762,6 +762,8 @@ def check_card_text(
     tol=24,
     bg_tol=16,
     min_glyph_pixels=8,
+    footer_image=None,
+    footer_boxes=None,
 ):
     palette = load_palette(palette_spec)
     boxes_map = load_boxes_map(boxes_path)
@@ -834,13 +836,17 @@ def check_card_text(
     )
     for name, trim_left, trim_bottom in specs:
         try:
+            text_rows, text_channels, text_width, text_height, text_box = rows, channels, width, height, boxes_map[name]
+            if name == CARD_FOOTER_TEXT and footer_image is not None:
+                text_width,text_height,text_channels,text_rows = read_png(footer_image)
+                text_box = load_boxes_map(footer_boxes)[name]
             summaries.append(
                 inspect_text_rect(
-                    rows,
-                    channels,
-                    width,
-                    height,
-                    boxes_map[name],
+                    text_rows,
+                    text_channels,
+                    text_width,
+                    text_height,
+                    text_box,
                     palette["WindowText"],
                     palette["Window"],
                     label=name,
@@ -1304,7 +1310,11 @@ def check_logs(tour_case, home, os_name=None, extra_palette_paths=()):
 
     # 1. Tour init group with exact fixed `case` field only.
     inits = groups_named(INIT_GROUP)
-    assert len(inits) == 1, f"{tour_case}: expected 1 {INIT_GROUP}, found {len(inits)}"
+    assert len(inits) in (1, 2), f"{tour_case}: expected initial and optional case-click init, found {len(inits)}"
+    assert all(r.get("fields") == {"case": tour_case} for r in inits), "Case click rebuilt a different fixture"
+    if len(inits)==2:
+        assert any(r.get('fields')=={'tour':'windows_forced_colors_tour','case':tour_case}
+                   for r in groups_named('tour-case')), 'Second init requires an explicit same-case click'
     init_group = inits[0]
     init_idx = record_index[id(init_group)]
     assert set(init_group.get("fields", {}).keys()) == {"case"}, (
@@ -1678,6 +1688,8 @@ def main():
     cct.add_argument("--boxes", type=Path, required=True)
     cct.add_argument("--scale", type=float, default=1.0)
     cct.add_argument("--tol", type=int, default=24)
+    cct.add_argument('--footer-image',type=Path)
+    cct.add_argument('--footer-boxes',type=Path)
 
     frr = sub.add_parser("find-resting-row")
     frr.add_argument("image", type=Path)
@@ -1782,6 +1794,8 @@ def main():
                 args.boxes,
                 scale=args.scale,
                 tol=args.tol,
+                footer_image=args.footer_image,
+                footer_boxes=args.footer_boxes,
             ))
         elif args.cmd == "find-resting-row":
             print(json.dumps(

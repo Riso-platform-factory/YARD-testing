@@ -4,6 +4,9 @@ from pathlib import Path
 import sys
 import time
 import traceback
+sys.path.insert(0, str(Path(__file__).resolve().parents[2] / 'scripts'))
+from atspi_text import read_atspi_text, display_text
+
 
 import gi
 gi.require_version('Atspi', '2.0')
@@ -21,11 +24,11 @@ def snapshot(node, rows):
     state = node.get_state_set()
     if state is None:
         raise ObservationPending('AT-SPI state unavailable while waiting for Settings search')
-    text = node.get_text_iface()
+    content = read_atspi_text(node, Atspi)
     rows.append(dict(name=node.get_name() or '', role=node.get_role_name(),
                      focused=state.contains(Atspi.StateType.FOCUSED),
                      placeholder=(node.get_attributes() or {}).get('placeholder-text', ''),
-                     value=Atspi.Text.get_text(text, 0, -1) if text else ''))
+                     text=content, value=content if node.get_role_name() in ('entry','text') else ''))
     for i in range(node.get_child_count()):
         child = node.get_child_at_index(i)
         if child is not None:

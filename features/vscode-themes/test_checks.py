@@ -4,6 +4,16 @@ from checks import find_swatches
 
 
 class SwatchEvidence(unittest.TestCase):
+    def test_rounded_bordered_swatch_changes_run_width(self):
+        rows=[bytearray([31,31,31]*700) for _ in range(200)]
+        for y in range(120,142):
+            inset=3 if y in (120,141) else 1 if y in (121,122,139,140) else 0
+            left,right=529+inset,559-inset
+            rows[y][left*3:right*3]=bytes([68,68,68])*(right-left)
+        points=find_swatches(700,200,3,rows,0,0,1)
+        self.assertEqual(len(points),1)
+        self.assertTrue(120<points[0][1]<142)
+
     def test_swatches_move_with_tabs_and_right_aligned_rows(self):
         for scale in (1,2):
             for left in (30,220,580):

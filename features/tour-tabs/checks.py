@@ -3,8 +3,11 @@ import json
 from pathlib import Path
 import sys
 import unicodedata
+sys.path.insert(0, str(Path(__file__).resolve().parents[2] / 'scripts'))
+from atspi_text import read_atspi_text, display_text
 
-CATALOG = json.loads(Path(__file__).with_name('catalog.json').read_text())
+
+CATALOG = json.loads(Path(__file__).with_name('catalog.json').read_text(encoding="utf-8-sig"))
 TAB = ('page tab', 'ControlType.TabItem')
 LIST = ('list', 'list box', 'ControlType.List')
 ITEM = ('list item', 'ControlType.ListItem')
@@ -53,18 +56,19 @@ def list_check(rows, locale='en', query=''):
         assert row.get('description') == t['description'], 'Screen reader description missing'
         group = next(r for r in native_groups if r['name']==labels['group.'+t['group']])
         assert below(rows,row,group), 'Wrong tour group'
-        text = [r['name'] or r.get('value','') for r in rows if below(rows,r,row)]
-        assert t['title'] in text and t['description'] in text, 'Visible row text missing'
+        text = [display_text(r) for r in rows if below(rows,r,row)]
+        assert row['name']==t['title'] and row['description']==t['description'], 'Visible row text missing'
         tag = labels['own_window'] if t['own'] else labels['uses_system'] if t['system'] else None
-        if tag: assert tag in text, 'Missing tour tag'
-    text = [r['name'] or r.get('value','') for r in rows]
+        if tag:
+            assert tag in text, 'Missing tour tag text'
+    text = [display_text(r) for r in rows]
     assert (labels['empty'] in text) == (not expected), 'Wrong no-match state'
 
 
 def tabs_check(rows, titles, selected):
     pages = one(rows,'Pages',('page tab list','ControlType.Tab'))
     tabs = [r for r in rows if r['role'] in TAB and below(rows,r,pages)]
-    assert [r['name'] for r in tabs] == ['Tours',*titles], 'Wrong open tour tabs'
+    assert [r['name'] for r in tabs] == ['yard',*titles], 'Wrong open tour tabs'
     assert [r['name'] for r in tabs if r['selected']] == [selected], 'Wrong selected tour'
 
 
@@ -74,7 +78,7 @@ def case_check(rows, title, case):
     tabs = [r for r in rows if r['role'] in TAB and below(rows,r,cases)]
     assert [r['name'] for r in tabs] == tour['cases'], 'Wrong case tabs/order'
     assert [r['name'] for r in tabs if r['selected']] == ([case] if case in tour['cases'] else []), 'Wrong selected case'
-    text = [r['name'] or r.get('value','') for r in rows]
+    text = [display_text(r) for r in rows]
     if case in tour['cases']:
         assert 'Unknown or refused tour case' not in text, 'Known case refused'
         assert any(r['name']==title and r['role'] in ('heading','ControlType.Text','ControlType.Header') for r in rows), 'Card title missing'
@@ -87,7 +91,7 @@ def case_check(rows, title, case):
 def trace_check(directory, scenario):
     paths=list((Path(directory)/'home/logs').glob('*.jsonl'))
     assert paths, 'Missing trace'
-    rows=[json.loads(line) for p in paths for line in p.read_text().splitlines() if line.strip()]
+    rows=[json.loads(line) for p in paths for line in p.read_text(encoding="utf-8-sig").splitlines() if line.strip()]
     groups=trace_groups(rows)
     def event(name, **fields):
         matches=[r for r in groups if r['name']==name and all(r.get('fields',{}).get(k)==v for k,v in fields.items())]
@@ -113,7 +117,7 @@ def trace_check(directory, scenario):
         run=event('tour-run',tour='layout_tour',case='card')
         assert all(int(r['fields'].get('pid',0))>0 for r in run), 'Missing child PID'
     for p in [*paths,Path(directory)/'stdout.log',Path(directory)/'stderr.log']:
-        if p.exists(): assert 's45-nomatch-7291' not in p.read_text(errors='replace'), 'Search query leaked'
+        if p.exists(): assert 's45-nomatch-7291' not in p.read_text(encoding="utf-8-sig", errors='replace'), 'Search query leaked'
 
 
 def check(rows, spec):
@@ -127,7 +131,7 @@ def check(rows, spec):
     elif spec['kind']=='own':
         tabs_check(rows,['Layout'],'Layout')
         one(rows,'Run card in its own window',('push button','ControlType.Button'))
-        text=[r['name'] or r.get('value','') for r in rows]
+        text=[display_text(r) for r in rows]
         assert 'card' in text and any('root' in t.lower() for t in text), 'Own-window instructions missing'
     elif spec['kind']=='palette':
         dialog=one(rows,'Command palette',('dialog','ControlType.Window','ControlType.Pane'))

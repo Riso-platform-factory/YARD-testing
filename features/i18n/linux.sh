@@ -51,6 +51,7 @@ i18n_case() {
     esac
     i18n_check seed "$home" "$initial"
     export "$tour_variable=1"
+    if [[ $case_name == i18n-system ]]; then export LC_ALL=en_US.UTF-8 LANG=en_US.UTF-8; fi
     start_app
     for locale in en vi; do
         trace catalog-register --field namespace=i18n_tour --field "locale=$locale" --message registered
@@ -88,8 +89,8 @@ i18n_case() {
             wait_until 8 i18n_capture vietnamese greeting "$source_dir" vi
             ;;
         i18n-menus-and-palette)
-            trace menus-set --message menu --event-field name=Tệp
-            trace menus-set --message menu --event-field name=Xem
+            a11y name 'Tệp' --pid "$app_pid" --role 'menu item'
+            a11y name 'Xem' --pid "$app_pid" --role 'menu item'
             i18n_key ctrl+shift+p
             a11y name 'Lệnh' --pid "$app_pid" --placeholder 'Chạy lệnh…'
             shot palette
@@ -110,8 +111,8 @@ i18n_case() {
             i18n_locale en
             i18n_check verify "$home" en
             card settings-en Settings Language Locale
-            trace menus-set --message menu --event-field name=File --minimum 2
-            trace menus-set --message menu --event-field name=View --minimum 2
+            a11y name File --pid "$app_pid" --role 'menu item'
+            a11y name View --pid "$app_pid" --role 'menu item'
             printf 'The open editor and the rebuilt English menu titles were verified. GPUI exposes no native application menu on Linux.\n'
             return 77
             ;;

@@ -14,7 +14,7 @@ def check(home, spec, after=0):
     deadline = time.monotonic() + 15
     while True:
         records = []
-        for line in path.read_text().splitlines():
+        for line in path.read_text(encoding="utf-8-sig").splitlines():
             try:
                 records.append(json.loads(line))
             except json.JSONDecodeError:
@@ -66,10 +66,10 @@ def privacy(home, manifest, case_name=None):
     prefixes = tuple(manifest['privacy_groups'])
     job_trace = JobFailureTrace(case_name)
     for log in (home / 'logs').glob('yard.log*'):
-        content = log.read_text(errors='replace')
+        content = log.read_text(encoding="utf-8-sig", errors='replace')
         if any(marker in content for marker in manifest.get('private_markers', [])):
             raise SystemExit('Fixture content leaked in diagnostic log')
-    for raw in path.read_text().splitlines():
+    for raw in path.read_text(encoding="utf-8-sig").splitlines():
         row = json.loads(raw)
         if row['kind'] == 'group-start':
             groups[row['id']] = row
@@ -99,7 +99,7 @@ def main():
     parser.add_argument('--step', type=int)
     parser.add_argument('--after', type=int, default=0)
     args = parser.parse_args()
-    manifest = json.loads(args.manifest.read_text())
+    manifest = json.loads(args.manifest.read_text(encoding="utf-8-sig"))
     case = manifest['runner'][args.case]
     if args.operation == 'check':
         spec = case['steps'][args.step]['trace'] if args.step is not None else json.loads(args.spec)

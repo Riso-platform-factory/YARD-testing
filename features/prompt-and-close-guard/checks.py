@@ -47,7 +47,7 @@ def check(case, home, temporary, system):
         if group['name'].startswith(('job-', 'pdf-export')):
             assert not forbidden.intersection(row.get('fields', {})), 'Export/job logged private fields'
 
-    contents = [content] + [p.read_text(errors='replace') for p in logs.glob('*.log*')]
+    contents = [content] + [p.read_text(encoding="utf-8-sig", errors='replace') for p in logs.glob('*.log*')]
     for text in contents:
         assert DRAFT not in text, 'Draft leaked in application logs'
         assert 'yard-pdf-' not in text and '.pdf' not in text, 'Export path/file name leaked'

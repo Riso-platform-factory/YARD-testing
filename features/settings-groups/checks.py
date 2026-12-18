@@ -4,6 +4,9 @@ import json
 from pathlib import Path
 import re
 import sys
+sys.path.insert(0, str(Path(__file__).resolve().parents[2] / 'scripts'))
+from atspi_text import read_atspi_text, display_text
+
 
 CATALOG = {
     'en': dict(groups=('Preferences', 'System'), pages=('General', 'Appearance', 'Accessibility', 'Network', 'Extensions'),
@@ -50,7 +53,7 @@ def check(rows, phase, locale='en', page='general'):
         assert below(rows, group, sidebar), 'Group outside sidebar'
         assert [r['name'] for r in options if below(rows, r, group)] == [c['pages'][i] for i in indexes], 'Wrong group membership'
     assert options[0]['id'] < options[3]['id'], 'Wrong group order'
-    names = [r.get('value', '') if r['role'] == 'label' and not r['name'] else r['name'] for r in rows]
+    names = [display_text(r) for r in rows]
     if phase == 'search':
         assert search['value'] == 'system', 'Search did not receive query'
         assert 'Appearance › Theme' in names and 'Accessibility › Accessibility' in names, 'Missing cross-page search groups'
@@ -87,7 +90,7 @@ def trace_check(directory):
     directory = Path(directory)
     paths = list((directory / 'home/logs').glob('*.jsonl'))
     assert paths, 'Missing lifecycle trace'
-    records = [json.loads(line) for p in paths for line in p.read_text().splitlines() if line.strip()]
+    records = [json.loads(line) for p in paths for line in p.read_text(encoding="utf-8-sig").splitlines() if line.strip()]
     selections = [r for r in records if r.get('kind') == 'group-start' and r.get('name') == 'settings-page-select']
     # GroupStart has no level field in this pin; the source uses info_span!.
     assert selections and all(set(r.get('fields', {})) == {'page'} for r in selections), 'Missing page-only selections'
@@ -99,7 +102,7 @@ def trace_check(directory):
             assert not any(forbidden.search(k.lower()) for k in r.get('fields', {})), 'Value/search field logged'
     for p in [*(directory / 'home/logs').glob('*'), directory / 'stdout.log', directory / 'stderr.log']:
         if p.is_file():
-            data = p.read_text(errors='replace')
+            data = p.read_text(encoding="utf-8-sig", errors='replace')
             assert not any(marker in data for marker in ('s44-nomatch-7291', 'S44-private-value-7291')), 'Private input leaked in ' + p.name
             # system is a common metadata word: reject it as a quoted field/message value.
             assert not re.search(r'(?::\s*|=)"system"', data), 'Search text leaked in ' + p.name

@@ -6,6 +6,41 @@ MESSAGE = 'background job 1 (background_jobs_tour/simulated-failure) failed'
 GROUP_FIELDS = {'extension': 'background_jobs_tour', 'operation': 'simulated-failure', 'job': 1}
 
 
+def linux_client_shutdown(records):
+    """Return allowed line numbers and final close time, after every window closes."""
+    opened = 0
+    finished = 0
+    closing = {}
+    closed_windows = set()
+    shutdown = False
+    last_close = None
+    allowed = set()
+    for number, record in enumerate(records, 1):
+        kind, name = record.get('kind'), record.get('name')
+        if kind == 'group-start':
+            if name == 'window-open':
+                opened += 1
+                last_close = None
+            elif name == 'window-close':
+                closing[record['id']] = record.get('fields', {}).get('window')
+            elif name == 'app-shutdown':
+                shutdown = True
+        elif kind == 'group-end' and record.get('id') in closing:
+            window = closing.pop(record['id'])
+            if record.get('outcome') == 'success' and isinstance(window, int):
+                closed_windows.add(window)
+                finished = len(closed_windows)
+                if opened and finished == opened and not closing:
+                    last_close = record.get('t')
+        elif (kind == 'line' and shutdown and last_close is not None
+              and finished == opened and not closing
+              and record.get('level') == 'ERROR'
+              and record.get('target') == 'gpui_linux::linux::x11::client'
+              and record.get('message') == 'Unknown connection error'):
+            allowed.add(number)
+    return allowed, last_close if shutdown and finished == opened and not closing else None
+
+
 def simulated_job_error(case, target, message, *, fields=None, group=None):
     if case != CASE or target != TARGET or message != MESSAGE:
         return False

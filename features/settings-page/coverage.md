@@ -19,3 +19,9 @@ S44 open checks require the localized General breadcrumb; filtered Locale eviden
 
 
 S45: Settings breadcrumb checks read unnamed Linux labels through the AT-SPI Text interface; native adapter snapshots already preserve this value.
+
+
+Run 50265084100 follow-up: Runtime and report text reads explicitly use UTF-8 (including BOM handling) on Windows. Native desktop reruns remain required; local unit and artifact checks do not establish later interaction outcomes.
+
+
+Round 3: AT-SPI snapshots now record a separate `text` field using `Atspi.Text.get_character_count` and `Atspi.Text.get_text` with the explicit end offset. Static label checks consume `text`, independently of an empty Name or Value. Editable fields retain their value checks. Empty Text content still fails and the snapshot is saved; no text is reconstructed from the catalog or screenshot. The 22 round-two label defect entries are withdrawn because their dumps do not establish empty Text content. Native reruns are required to judge the new observations.

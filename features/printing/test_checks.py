@@ -12,7 +12,7 @@ sys.path.insert(0, str(ROOT / 'scripts'))
 spec = importlib.util.spec_from_file_location('tour_case', ROOT / 'scripts/tour-case.py')
 tour = importlib.util.module_from_spec(spec)
 spec.loader.exec_module(tour)
-MANIFEST = json.loads(Path(__file__).with_name('feature.json').read_text())
+MANIFEST = json.loads(Path(__file__).with_name('feature.json').read_text(encoding="utf-8-sig"))
 STEPS = MANIFEST['runner']['printing-print-smoke-windows']['steps']
 
 

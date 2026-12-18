@@ -1,4 +1,4 @@
-﻿$wbChecks = Join-Path $PSScriptRoot checks.py
+$wbChecks = Join-Path $PSScriptRoot checks.py
 
 if (-not ('WbNative' -as [type])) {
     Add-Type -TypeDefinition @'
@@ -502,7 +502,7 @@ function Run-WbCase([string]$Name) {
             [void](Wait-WbNode -Name 'a.rs')
             $tabB = Wait-WbNode -Name 'b.rs'
             $tabC = Wait-WbNode -Name 'c.rs'
-            [void](Wait-WbNode -Name 'Close page' -ControlType 'ControlType.Button')
+            [void](Wait-WbNode -Name 'Close Workspace' -ControlType 'ControlType.Button')
 
             [void](Wait-WbNode -Name 'Workspace' -ControlType 'ControlType.TabItem')
             $statusMiddle = Wait-WbNode -Name 'Status Bar · Middle'
@@ -540,15 +540,17 @@ function Run-WbCase([string]$Name) {
             Invoke-WbCheck trace session $homePath
 
             Start-Yard $feature.tour plain
-            [void](Wait-WbNode -Name 'Close page' -ControlType 'ControlType.Button')
+            Wait-WbAbsent -Name 'Close Workspace' -ControlType 'ControlType.Button'
+            Click-WbNode (Wait-WbNode -Name 'Workspace' -ControlType 'ControlType.Button')
+            [void](Wait-WbNode -Name 'Close Workspace' -ControlType 'ControlType.Button')
             [void](Wait-WbNode -Name 'Search' -NotControlType 'ControlType.Button')
             [void](Wait-WbNode -Name 'Explorer' -NotControlType 'ControlType.Button')
             Capture page-remembered $script:yardWindow
 
-            # Close page and verify bar middles return.
-            Click-WbNode (Wait-WbNode -Name 'Close page' -ControlType 'ControlType.Button')
+            # Close Workspace and verify bar middles return.
+            Click-WbNode (Wait-WbNode -Name 'Close Workspace' -ControlType 'ControlType.Button')
             Trace page-close --field page=workspace --message closed
-            Wait-WbAbsent -Name 'Close page' -ControlType 'ControlType.Button'
+            Wait-WbAbsent -Name 'Close Workspace' -ControlType 'ControlType.Button'
             Wait-WbAbsent -Name 'a.rs'
             [void](Wait-WbNode -Name 'Title Bar · Middle')
             [void](Wait-WbNode -Name 'Status Bar · Middle')

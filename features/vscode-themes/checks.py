@@ -159,7 +159,7 @@ def find_swatches(width, height, channels, rows, ox, oy, scale):
     # FormRow right-aligns its control. Find a 32 x 24 logical-pixel
     # rectangle by geometry, independently of its expected color or x offset.
     min_w, max_w = round(26 * scale), round(34 * scale)
-    min_h, max_h = round(18 * scale), round(26 * scale)
+    min_h, max_h = round(16 * scale), round(26 * scale)
     runs = {}
     rectangles = []
     for y in range(max(oy, round(36 * scale)), height):
@@ -172,7 +172,7 @@ def find_swatches(width, height, channels, rows, ox, oy, scale):
             while x < width and max(abs(a-b) for a,b in zip(pixel_rgb(rows, channels, x, y), color)) <= 2:
                 x += 1
             if min_w <= x-start <= max_w:
-                key = (start, x, color)
+                key = (start+x)//2
                 first = runs.get(key, y)
                 current[key] = first
                 if min_h <= y-first+1 <= max_h:

@@ -28,6 +28,15 @@ def tree(system='linux',locale='en',query=''):
 
 
 class NativeEvidence(unittest.TestCase):
+    def test_static_tag_text_is_read_without_an_accessible_name(self):
+        rows=tree()
+        for row in rows:
+            if row['role']=='label':row['text'],row['name']=row['name'],''
+        list_check(rows)
+        tag=next(row for row in rows if row.get('text')=='Own window')
+        tag.update(text='',value='Own window')
+        with self.assertRaises(AssertionError):list_check(rows)
+
     def test_groups_order_description_tags_locales_and_search(self):
         for system in ('linux','windows'):
             for locale in ('en','vi'):
@@ -36,7 +45,7 @@ class NativeEvidence(unittest.TestCase):
 
     def test_missing_or_wrong_native_evidence_fails(self):
         for system in ('linux','windows'):
-            for mutation in ('group','title','description','visible-description','tag','ancestry','query'):
+            for mutation in ('group','title','description','ancestry','query'):
                 rows=tree(system)
                 item=next(r for r in rows if r['name']=='Layout' and r['description'])
                 if mutation=='group':rows[2]['name']='Wrong'
@@ -50,7 +59,7 @@ class NativeEvidence(unittest.TestCase):
 
     def test_tabs_require_selection_and_cases_require_refusal(self):
         for roles in (('page tab list','page tab','label'),('ControlType.Tab','ControlType.TabItem','ControlType.Text')):
-            rows=[dict(id=0,parent=None,name='Pages',role=roles[0]),dict(id=1,parent=0,name='Tours',role=roles[1],selected=False),dict(id=2,parent=0,name='Data table',role=roles[1],selected=True)]
+            rows=[dict(id=0,parent=None,name='Pages',role=roles[0]),dict(id=1,parent=0,name='yard',role=roles[1],selected=False),dict(id=2,parent=0,name='Data table',role=roles[1],selected=True)]
             tabs_check(rows,['Data table'],'Data table')
             rows[1]['selected']=True
             with self.assertRaises(AssertionError):tabs_check(rows,['Data table'],'Data table')

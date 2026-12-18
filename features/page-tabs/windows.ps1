@@ -1,4 +1,4 @@
-$pageTabsChecks = Join-Path $PSScriptRoot checks.py
+﻿$pageTabsChecks = Join-Path $PSScriptRoot checks.py
 function Invoke-PageTabsCheck {
     & python $pageTabsChecks @args
     if ($LASTEXITCODE -ne 0) { throw 'Page tabs evidence check failed' }
@@ -6,9 +6,11 @@ function Invoke-PageTabsCheck {
 function Read-PageTabsNode($Element, $Parent, $Rows) {
     $id = $Rows.Count
     $c = $Element.Current
+    $textPattern = Get-Pattern $Element ([System.Windows.Automation.TextPattern]::Pattern)
     $selected = Get-Pattern $Element ([System.Windows.Automation.SelectionItemPattern]::Pattern)
     $Rows.Add([pscustomobject]@{ id=$id; parent=$Parent; name=$c.Name
         role=$c.ControlType.ProgrammaticName; focused=$c.HasKeyboardFocus
+        value=$(if ($textPattern) { $textPattern.DocumentRange.GetText(-1).Trim() } else { '' })
         selected=$(if ($selected) { $selected.Current.IsSelected } else { $false }) })
     $walker = [System.Windows.Automation.TreeWalker]::RawViewWalker
     $child = $walker.GetFirstChild($Element)
