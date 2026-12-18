@@ -1,6 +1,6 @@
 # Tour tabs (S45)
 
-Pinned YARD: `076ece5cc884c7faddd1fdf4167ace4678951386`.
+Pinned YARD: `bbc36d2b07d937b55538c53638ab09bcd9ee5399`.
 
 Both Linux and Windows register these six cases. Input uses real keys and pointer coordinates inside the observed application window. The runner closes the parent and own-window child and restores the isolated language setting to English.
 
