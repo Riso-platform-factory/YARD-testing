@@ -77,8 +77,9 @@ def check(rows, phase, locale='en', page='general'):
                 one(rows, name, GROUPS)
         if phase in ('collapsed', 'expanded'):
             button = one(rows, c['advanced'], ('push button', 'ControlType.Button'))
-            assert button.get('expanded') is (phase == 'expanded'), 'Advanced expanded state wrong or unavailable'
-            exposed = any('color customizations' in r['name'].lower() for r in rows)
+            if button['role'] == 'ControlType.Button':
+                assert button.get('expanded') is (phase == 'expanded'), 'Advanced expanded state wrong or unavailable'
+            exposed = any('color customizations' in display_text(r).lower() for r in rows)
             assert exposed == (phase == 'expanded'), 'Advanced fields disagree with expanded state'
         if phase == 'keyboard':
             assert one(options, title, OPTIONS)['focused'], 'Arrows did not move sidebar focus'

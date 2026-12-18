@@ -171,7 +171,27 @@ function Run-SettingsCase([string]$Name) {
             Click-SettingsControl 'Reset Page size' $btnType
             Trace settings-reset --field section=settings_editor_tour --field field=page_size --message reset
             Test-SettingsFile reset
-            Read-Card reset @('10') -Phrase
+            Read-Card reset @('Page size reset to default') -Phrase
+            $observed = @{ value = $null }
+            try {
+                [void](Wait-Observation "Page size UIA ValuePattern == '10'" {
+                    $script:yardWindow = [System.Windows.Automation.AutomationElement]::FromHandle($script:yardHandle)
+                    $edit = Find-Element $script:yardWindow @{ Name = 'Page size'; ControlType = $editBox; IsOffscreen = $false }
+                    if (-not $edit) {
+                        $edit = Get-RawUiaDescendants $script:yardWindow | Where-Object {
+                            $_.Current.Name -ceq 'Page size' -and $_.Current.ControlType -eq $editBox -and -not $_.Current.IsOffscreen
+                        } | Select-Object -First 1
+                    }
+                    if (-not $edit) { return $false }
+                    $pattern = Get-Pattern $edit ([System.Windows.Automation.ValuePattern]::Pattern)
+                    if (-not $pattern) { return $false }
+                    $observed.value = $pattern.Current.Value
+                    $observed.value -ceq '10'
+                })
+            } catch {
+                throw "Expected Page size UIA ValuePattern '10', observed '$($observed.value)'. $($_.Exception.Message)"
+            }
+            Driver-Log "Verified UIA ValuePattern 'Page size' == '10'."
         }
         settings-file-reload {
             if (Test-Path (Join-Path $env:YARD_HOME 'config/settings.json')) { throw 'Expected a fresh configuration.' }

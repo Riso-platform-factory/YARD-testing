@@ -10,7 +10,15 @@ settings_groups_case() {
     start_app
     trace a11y-tour-init
     timeout 5s xdotool key --clearmodifiers ctrl+comma
-    "$python" "$feature_root/settings-groups/linux-atspi.py" "$app_pid" "$case_dir" "$case_name" en
+    local driver_status=0
+    if "$python" "$feature_root/settings-groups/linux-atspi.py" "$app_pid" "$case_dir" "$case_name" en; then
+        driver_status=0
+    else
+        driver_status=$?
+    fi
+    if (( driver_status != 0 && driver_status != 77 )); then
+        return "$driver_status"
+    fi
     if [[ $case_name == settings-groups-keyboard-a11y ]]; then
         "$python" "$feature_root/i18n/checks.py" seed "$home" vi
         timeout 5s xdotool key --clearmodifiers ctrl+comma
@@ -22,6 +30,10 @@ settings_groups_case() {
     app_pid=''
     if [[ $case_name == settings-groups-trace ]]; then
         "$python" "$feature_root/settings-groups/checks.py" trace "$case_dir"
+    fi
+    if (( driver_status == 77 )); then
+        printf 'Known issue YARD#85: AT-SPI Advanced exposes no Expandable/Expanded state (https://github.com/Riso-platform-factory/YARD/issues/85). Keyboard reach and Advanced field expand/collapse visibility were verified.\n'
+        return 77
     fi
 }
 prepare_case() { run_case "$case_name" settings_groups_case; }

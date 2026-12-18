@@ -55,11 +55,14 @@ function Get-GroupsNode([string]$Name, $Type) {
         if ($nodes.Count -eq 1) { $nodes[0] }
     }
 }
+function Test-GroupsNodeInWindow($Node) {
+    $b = $Node.Current.BoundingRectangle
+    $w = [System.Windows.Automation.AutomationElement]::FromHandle($script:yardHandle).Current.BoundingRectangle
+    -not $b.IsEmpty -and $b.Width -gt 0 -and $b.Height -gt 0 -and $w.Contains($b.Left + $b.Width/2, $b.Top + $b.Height/2)
+}
 function Click-GroupsNode([string]$Name, $Type) {
     $node = Get-GroupsNode $Name $Type
-    $b = $node.Current.BoundingRectangle
-    $w = [System.Windows.Automation.AutomationElement]::FromHandle($script:yardHandle).Current.BoundingRectangle
-    if ($b.IsEmpty -or -not $w.Contains($b.Left + $b.Width/2, $b.Top + $b.Height/2)) { throw 'Pointer target outside YARD' }
+    if (-not (Test-GroupsNodeInWindow $node)) { throw 'Pointer target outside YARD' }
     Click-Element $node
 }
 function Capture-GroupsNetwork([string]$Name) {
@@ -73,10 +76,10 @@ function Set-GroupsLocale([string]$Locale) {
     & python (Join-Path $PSScriptRoot '../i18n/checks.py') seed (Join-Path $caseDir home) $Locale
     if ($LASTEXITCODE -ne 0) { throw 'Locale fixture failed' }
 }
-function Invoke-GroupsKeyboard([string]$Locale) {
+function Invoke-GroupsKeyboard([string]$Locale, [string]$InitialPage='general') {
     $titles = if ($Locale -eq 'en') { @('General','Appearance','Accessibility','Network','Extensions') } else { @('Chung','Giao diện','Trợ năng','Mạng','Tiện ích mở rộng') }
     $keys = @('general','appearance','accessibility','network','extensions')
-    Assert-Groups page general $Locale
+    Assert-Groups page $InitialPage $Locale
     Click-GroupsNode $titles[0] ([System.Windows.Automation.ControlType]::ListItem)
     Assert-Groups keyboard general $Locale
     foreach ($i in 1..4) {
@@ -108,7 +111,7 @@ function Run-FeatureCase([string]$Name) {
                 Invoke-GroupsKeyboard en
                 Set-GroupsLocale vi
                 [Windows.Forms.SendKeys]::SendWait('^,')
-                Invoke-GroupsKeyboard vi
+                Invoke-GroupsKeyboard vi appearance
             } else {
                 Assert-Groups page
                 Capture general $script:yardWindow
@@ -125,9 +128,29 @@ function Run-FeatureCase([string]$Name) {
                         Start-Sleep -Milliseconds 80
                     }
                     if (-not $reached) { throw 'Advanced is not keyboard reachable' }
+                    $scrollTimer = [Diagnostics.Stopwatch]::StartNew()
+                    $inView = $false
+                    do {
+                        try {
+                            $node = Get-GroupsNode Advanced ([System.Windows.Automation.ControlType]::Button)
+                            if (Test-GroupsNodeInWindow $node) { $inView = $true; break }
+                        } catch [System.Windows.Automation.ElementNotAvailableException] {}
+                        Start-Sleep -Milliseconds 100
+                    } while ($scrollTimer.Elapsed.TotalMilliseconds -lt 1000)
+                    if (-not $inView) {
+                        $node = Get-GroupsNode Advanced ([System.Windows.Automation.ControlType]::Button)
+                        if ($node.Current.HasKeyboardFocus) {
+                            throw 'Focused Advanced button not scrolled into view (settings-groups.md:70)'
+                        }
+                        throw 'Pointer target outside YARD'
+                    }
                     [Windows.Forms.SendKeys]::SendWait('{ENTER}')
                     Assert-Groups expanded appearance
                     Capture expanded $script:yardWindow
+                    $node = Get-GroupsNode Advanced ([System.Windows.Automation.ControlType]::Button)
+                    if ($node.Current.HasKeyboardFocus -and -not (Test-GroupsNodeInWindow $node)) {
+                        throw 'Focused Advanced button not scrolled into view (settings-groups.md:70)'
+                    }
                     Click-GroupsNode Advanced ([System.Windows.Automation.ControlType]::Button)
                     Assert-Groups collapsed appearance
                     Capture collapsed $script:yardWindow

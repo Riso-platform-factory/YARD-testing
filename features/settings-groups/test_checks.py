@@ -1,11 +1,17 @@
 """Reject incomplete or contradictory S44 native and completed trace evidence."""
 import copy
+import importlib.util
+import io
 import json
 import struct
+import sys
 import zlib
+from contextlib import redirect_stdout
 from pathlib import Path
 import tempfile
+from types import SimpleNamespace
 import unittest
+from unittest.mock import patch
 from checks import CATALOG, KEYS, check, trace_check, dim_check
 
 
@@ -104,10 +110,25 @@ class NativeEvidence(unittest.TestCase):
 
     def test_missing_expansion_search_groups_and_focus_fail(self):
         for phase in ('collapsed','expanded'):
-            rows = tree(page='appearance',phase=phase)
-            for value in (None,phase!='expanded'):
+            rows = tree('windows', page='appearance', phase=phase)
+            for value in (None, phase!='expanded'):
                 rows[-1]['expanded'] = value
-                with self.assertRaises(AssertionError): check(rows,phase,page='appearance')
+                with self.assertRaises(AssertionError): check(rows, phase, page='appearance')
+            # Linux AT-SPI 0.19.1 (YARD#85) omits Expandable/Expanded, so expanded=None
+            # is accepted by checks.py while Advanced field visibility remains required.
+            linux_rows = tree('linux', page='appearance', phase=phase)
+            linux_rows[-1]['expanded'] = None
+            check(linux_rows, phase, page='appearance')
+            for system in ('linux', 'windows'):
+                bad_fields = tree(system, page='appearance', phase=phase)
+                if phase == 'expanded':
+                    bad_fields = [r for r in bad_fields if 'color customizations' not in r['name'].lower()]
+                else:
+                    bad_fields.append(dict(id=len(bad_fields), parent=None, name='Color customizations',
+                                           role='panel' if system == 'linux' else 'ControlType.Group',
+                                           selected=False, focused=False, value=''))
+                with self.subTest(system=system, phase=phase), self.assertRaises(AssertionError):
+                    check(bad_fields, phase, page='appearance')
         rows = tree(page='appearance',phase='search')
         rows[-1]['name'] = 'Theme'
         with self.assertRaises(AssertionError): check(rows,'search',page='appearance')
@@ -168,6 +189,144 @@ class TraceEvidence(unittest.TestCase):
                 p.write_text('S44-private-value-7291')
                 with self.subTest(filename=filename), self.assertRaises(AssertionError): trace_check(root)
                 p.unlink()
+
+
+class DriverAndReport(unittest.TestCase):
+    def load_driver(self):
+        atspi = SimpleNamespace(init=lambda: None)
+        repository = SimpleNamespace(Atspi=atspi, GLib=SimpleNamespace(Error=RuntimeError))
+        gi = SimpleNamespace(require_version=lambda *_: None, repository=repository)
+        with patch.dict(sys.modules, {'gi': gi, 'gi.repository': repository}):
+            spec = importlib.util.spec_from_file_location('settings_groups_atspi', Path(__file__).with_name('linux-atspi.py'))
+            mod = importlib.util.module_from_spec(spec)
+            spec.loader.exec_module(mod)
+        return mod
+
+    def with_bounds(self, rows, advanced_bounds=(292, 500, 91, 22)):
+        for row in rows:
+            if row['name'] in ('Advanced', 'Nâng cao') and row['role'] == 'push button':
+                row['bounds'] = list(advanced_bounds)
+            else:
+                row['bounds'] = [40, 120 + row['id'] * 24, 200, 22]
+        return rows
+
+    def test_vi_keyboard_a11y_starts_on_appearance_then_walks_vietnamese_pages(self):
+        driver = self.load_driver()
+        state = dict(page='appearance', phase='page')
+
+        def make_snap(_pid):
+            return self.with_bounds(tree('linux', 'vi', state['page'], state['phase']))
+
+        def fake_command(*args):
+            if args[:2] == ('xdotool', 'mousemove'):
+                state.update(page='general', phase='keyboard')
+            elif args[:2] == ('xdotool', 'key'):
+                keys = args[3:]
+                if keys == ('Down',):
+                    state.update(page=KEYS[KEYS.index(state['page']) + 1], phase='keyboard')
+                elif keys == ('Up',):
+                    state.update(page=KEYS[KEYS.index(state['page']) - 1], phase='keyboard')
+                elif keys == ('Down', 'Return'):
+                    state.update(page='appearance', phase='keyboard')
+                elif keys == ('Tab',):
+                    state.update(phase='tab')
+
+        with tempfile.TemporaryDirectory() as tmp:
+            with patch.object(driver, 'snapshot', side_effect=make_snap), \
+                 patch.object(driver, 'window_box', return_value=('1', 0, 0, 1280, 900)), \
+                 patch.object(driver, 'command', side_effect=fake_command), \
+                 patch.object(driver.time, 'sleep'):
+                code = driver.run(123, tmp, 'settings-groups-keyboard-a11y', 'vi')
+            self.assertEqual(code, 0)
+            self.assertTrue((Path(tmp) / 'vi-0-page-appearance-atspi.json').is_file())
+            self.assertTrue((Path(tmp) / 'vi-1-keyboard-general-atspi.json').is_file())
+            self.assertTrue((Path(tmp) / 'vi-11-tab-appearance-atspi.json').is_file())
+
+    def run_advanced(self, expanded_values=(None, None, None), advanced_bounds=(292, 500, 91, 22), win_size=(1280, 900)):
+        driver = self.load_driver()
+        state = dict(page='general', phase='page', adv_focused=False, exp_idx=0)
+        events = []
+
+        def make_snap(_pid):
+            rows = self.with_bounds(tree('linux', 'en', state['page'], state['phase']), advanced_bounds=advanced_bounds)
+            if state['phase'] in ('collapsed', 'expanded'):
+                adv = next(r for r in rows if r['name'] == 'Advanced' and r['role'] == 'push button')
+                adv['expanded'] = expanded_values[min(state['exp_idx'], len(expanded_values) - 1)]
+                adv['focused'] = state['adv_focused']
+            return rows
+
+        def fake_command(*args):
+            events.append(args)
+            if args[:2] == ('xdotool', 'mousemove'):
+                if state['page'] == 'general':
+                    state.update(page='appearance', phase='collapsed', exp_idx=0)
+                else:
+                    state.update(phase='collapsed', exp_idx=2, adv_focused=True)
+            elif args[:2] == ('xdotool', 'key'):
+                keys = args[3:]
+                if keys == ('Tab',):
+                    state['adv_focused'] = True
+                elif keys == ('Return',):
+                    state.update(phase='expanded', exp_idx=1)
+
+        with tempfile.TemporaryDirectory() as tmp:
+            buf = io.StringIO()
+            with redirect_stdout(buf), \
+                 patch.object(driver, 'snapshot', side_effect=make_snap), \
+                 patch.object(driver, 'window_box', return_value=('1', 0, 0, win_size[0], win_size[1])), \
+                 patch.object(driver, 'command', side_effect=fake_command), \
+                 patch.object(driver.time, 'sleep'):
+                code = driver.run(123, tmp, 'settings-groups-advanced', 'en')
+            result_path = Path(tmp) / 'settings-groups-advanced-result.json'
+            result = json.loads(result_path.read_text(encoding='utf-8')) if result_path.is_file() else None
+            return code, result, buf.getvalue(), events
+
+    def test_linux_advanced_records_yard85_and_blocks_when_expanded_state_unavailable(self):
+        code, result, stdout, events = self.run_advanced(expanded_values=(None, None, None))
+        self.assertEqual(code, 77)
+        self.assertEqual(result['known_defects'], ['YARD#85'])
+        self.assertEqual(result['unavailable_states'], ['Expandable', 'Expanded'])
+        self.assertFalse(result['expandable_state_available'])
+        self.assertFalse(result['expanded_state_verified'])
+        self.assertTrue(result['keyboard_reachable'])
+        self.assertTrue(result['focused_in_view'])
+        self.assertTrue(result['fields_verified'])
+        self.assertIn('Known issue YARD#85:', stdout)
+        self.assertIn(('xdotool', 'key', '--clearmodifiers', 'ctrl+w'), events)
+
+    def test_linux_advanced_passes_when_expanded_state_available_and_fails_when_wrong(self):
+        code, result, _, _ = self.run_advanced(expanded_values=(False, True, False))
+        self.assertEqual(code, 0)
+        self.assertEqual(result['known_defects'], [])
+        self.assertTrue(result['expanded_state_verified'])
+        with self.assertRaisesRegex(AssertionError, 'Advanced expanded state wrong or unavailable'):
+            self.run_advanced(expanded_values=(False, False, False))
+
+    def test_linux_advanced_fails_when_focused_button_not_scrolled_into_view(self):
+        with self.assertRaisesRegex(AssertionError, r'Focused Advanced button not scrolled into view \(settings-groups\.md:70\)'):
+            self.run_advanced(advanced_bounds=(292, 900, 91, 22), win_size=(1024, 768))
+
+    def test_report_preserves_yard85_blocked_and_keeps_failures(self):
+        spec = importlib.util.spec_from_file_location('settings_groups_report', Path(__file__).with_name('report.py'))
+        report_module = importlib.util.module_from_spec(spec)
+        spec.loader.exec_module(report_module)
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            case_dir = root / 'settings-groups-advanced'
+            case_dir.mkdir()
+            (case_dir / 'checks.txt').write_text(
+                'Known issue YARD#85: AT-SPI Advanced exposes no Expandable/Expanded state.\n'
+                'OS observation [settings-groups-advanced] Fields matched; AT-SPI expanded state verified=False.\n',
+                encoding='utf-8',
+            )
+            (case_dir / 'settings-groups-advanced-result.json').write_text('{"known_defects":["YARD#85"]}\n', encoding='utf-8')
+            for status in ('BLOCKED', 'FAIL'):
+                report = SimpleNamespace(ROOT=root, read_case=lambda name, _: dict(
+                    case=name, status=status, detail='', evidence=[]))
+                row = report_module.rows(report, dict(cases={'linux': ['settings-groups-advanced']}), 'linux')[0]
+                self.assertEqual(row['status'], status)
+                self.assertIn('Known issue YARD#85:', row['detail'])
+                self.assertIn('settings-groups-advanced/settings-groups-advanced-result.json', row['evidence'])
 
 
 if __name__ == '__main__': unittest.main()
