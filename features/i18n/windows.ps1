@@ -58,7 +58,7 @@ function Read-I18nCard([string]$Image, [string]$Operation, [string[]]$Expected, 
         $targetPath = Join-Path $caseDir "$Image.png"
         if ($Operation -eq 'greeting') {
             $scale = [DesktopInput]::GetDpiForWindow($script:yardHandle) / 96.0
-            $region = [Drawing.Rectangle]::new(0, [int](32 * $scale), [int](360 * $scale), [int](320 * $scale))
+            $region = [Drawing.Rectangle]::new(0, [int](32 * $scale), [int](420 * $scale), [int](340 * $scale))
             Capture $Image $script:yardWindow $region
             $targetPath = Save-I18nGreetingCrop $targetPath
         } elseif ($RegionScript) {
@@ -120,6 +120,18 @@ function Trace-I18nLocale([string]$Resolved, [string]$SourceKind = 'setting') {
     Trace locale-apply --field status=matched --field "source=$SourceKind" --message applied
 }
 
+function Close-I18nClean {
+    if (-not $script:app) { return }
+    if (-not $script:app.CloseMainWindow()) { throw 'Could not close YARD window cleanly.' }
+    if (-not $script:app.WaitForExit(15000) -or $script:app.ExitCode -ne 0) {
+        throw "YARD did not exit cleanly (HasExited=$($script:app.HasExited))."
+    }
+    $script:app.Dispose()
+    $script:app = $null
+    $script:yardWindow = $null
+    $script:yardHandle = [IntPtr]::Zero
+}
+
 function Run-I18nCase([string]$Name) {
     $homePath = Join-Path $caseDir home
     $initial = switch ($Name) {
@@ -141,6 +153,7 @@ function Run-I18nCase([string]$Name) {
         Trace locale-apply --field status=matched --field source=setting --message applied
         Invoke-I18nCheck verify $homePath en
         Read-I18nCard english greeting @($source, 'en')
+        Close-I18nClean
         return
     }
     if ($Name -eq 'i18n-system') {
@@ -152,6 +165,7 @@ function Run-I18nCase([string]$Name) {
         Trace locale-apply --field status=matched --field source=setting --message applied
         Invoke-I18nCheck verify $homePath en
         Read-Card english @('Language: English (en)')
+        Close-I18nClean
         return
     }
     if ($Name -eq 'i18n-toast') {
@@ -183,6 +197,8 @@ function Run-I18nCase([string]$Name) {
             Driver-Log 'UI Automation HelpText verified the Vietnamese palette placeholder.'
             Send-I18nKey 'zzzyardnomatchzzz'
             Read-I18nCard no-matches phrase @('vie', 'Không có kết quả') -RegionScript { Get-I18nPaletteRegion }
+            Send-I18nKey '{ESC}'
+            Close-I18nClean
             throw [DesktopInputUnavailableException]::new('The palette and rebuilt Vietnamese menu titles were verified. GPUI stores application menus on Windows and exposes no native application menu to open.')
         }
         i18n-editor {
@@ -201,6 +217,7 @@ function Run-I18nCase([string]$Name) {
             Read-Card settings-en @('Settings', 'Language') -Phrase
             $null = Find-I18nControl Locale ([System.Windows.Automation.ControlType]::ComboBox)
             Driver-Log 'UI Automation verified the English locale field name.'
+            Close-I18nClean
             throw [DesktopInputUnavailableException]::new('The open editor and the rebuilt English menu titles were verified. GPUI exposes no native application menu on Windows.')
         }
         i18n-toast {
@@ -216,6 +233,7 @@ function Run-I18nCase([string]$Name) {
             Driver-Log 'UI Automation verified the exact Vietnamese toast title.'
         }
     }
+    Close-I18nClean
 }
 
 function Run-FeatureCase([string]$Name) {

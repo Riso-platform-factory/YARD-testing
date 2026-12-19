@@ -400,7 +400,7 @@ function Run-FcCase([string]$Name) {
 
             # Tab to Wrap lines (skipping disabled controls), verify focus ring, Space & Enter toggle once each.
             Click-FcNode (Wait-FcNode 'Notifications')
-            for ($i = 0; $i -lt 18; $i++) {
+            for ($i = 0; $i -lt 24; $i++) {
                 Send-FcKey Tab
                 Start-Sleep -Milliseconds 80
                 $fn = Get-FcFocusName
@@ -439,7 +439,7 @@ function Run-FcCase([string]$Name) {
             Wait-FcRadioSelected 'Comfortable' $false
 
             # Tab into Appearance: must land on Light.
-            for ($i = 0; $i -lt 10; $i++) {
+            for ($i = 0; $i -lt 14; $i++) {
                 Send-FcKey Tab
                 Start-Sleep -Milliseconds 80
                 if ((Get-FcFocusName) -ceq 'Light') { break }
@@ -722,6 +722,16 @@ function Run-FcCase([string]$Name) {
         }
 
         default { throw "Unknown form-controls case '$Name'" }
+    }
+    if ($script:app) {
+        if (-not $script:app.CloseMainWindow()) { throw 'Could not close YARD window cleanly.' }
+        if (-not $script:app.WaitForExit(15000) -or $script:app.ExitCode -ne 0) {
+            throw "YARD did not exit cleanly (HasExited=$($script:app.HasExited))."
+        }
+        $script:app.Dispose()
+        $script:app = $null
+        $script:yardWindow = $null
+        $script:yardHandle = [IntPtr]::Zero
     }
 }
 

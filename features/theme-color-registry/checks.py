@@ -155,50 +155,58 @@ def load_json_arg(arg):
     return json.loads(text.lstrip("\ufeff"))
 
 
+def body_left(width, height, channels, rows, ox, y_start, bg, scale):
+    """Return the x coordinate past the S47 Activity Bar right border when present."""
+    search_lo = ox + int(round(20 * scale))
+    search_hi = min(width, ox + int(round(90 * scale)))
+    y_end = min(height - 12, y_start + int(round(260 * scale)))
+    span = max(1, y_end - y_start)
+    vcols = [
+        x for x in range(search_lo, search_hi)
+        if sum(
+            1 for y in range(y_start, y_end)
+            if max(abs(a - b) for a, b in zip(pixel_rgb(rows, channels, x, y), bg)) > 8
+        ) >= int(span * 0.85)
+    ]
+    if vcols:
+        return max(vcols) + max(2, int(round(4 * scale)))
+    return max(ox, 0)
+
+
 def find_swatches(width, height, channels, rows, ox, oy, scale):
+    # FormRow right-aligns each 32 x 24 logical-pixel swatch; locate them by
+    # geometry past the Activity Bar border so the S47 horizontal shift cannot break sampling.
     bg = median_patch(rows, channels, width * 3 // 4, height * 3 // 4, radius=4)
-    x0 = ox + int(round(28 * scale))
-    x1 = min(width - 1, ox + int(round(68 * scale)))
-    bg_probe_x = width * 3 // 4
-    # Skip past the ~32px custom titlebar so it is never mistaken for a swatch.
     y_start = oy + (int(round(36 * scale)) if oy < int(round(30 * scale)) else int(round(4 * scale)))
-    min_h = max(10, int(round(12 * scale)))
-    max_h = int(round(80 * scale))
-    swatches = []
-    in_run = None
+    x_start = body_left(width, height, channels, rows, ox, y_start, bg, scale)
+    min_w, max_w = round(24 * scale), round(36 * scale)
+    min_h, max_h = round(16 * scale), round(28 * scale)
+    runs = {}
+    rectangles = []
     for y in range(y_start, height - 12):
-        # Ensure this row is inside the window body (not a full-width bar).
-        if max(abs(a - b) for a, b in zip(pixel_rgb(rows, channels, bg_probe_x, y), bg)) > 6:
-            if in_run is not None:
-                if min_h <= (in_run[1] - in_run[0] + 1) <= max_h:
-                    swatches.append((in_run[0], in_run[1]))
-                in_run = None
-            continue
-        pts = [pixel_rgb(rows, channels, x, y) for x in range(x0, x1)]
-        if not pts:
-            continue
-        ref = pts[len(pts) // 2]
-        uniform = all(max(abs(a - b) for a, b in zip(p, ref)) <= 4 for p in pts)
-        l1_bg = sum(abs(a - b) for a, b in zip(ref, bg))
-        linf_bg = max(abs(a - b) for a, b in zip(ref, bg))
-        if uniform and (l1_bg >= 10 or linf_bg >= 5):
-            if in_run is None:
-                in_run = [y, y, ref]
-            elif max(abs(a - b) for a, b in zip(ref, in_run[2])) <= 6:
-                in_run[1] = y
-            else:
-                if min_h <= (in_run[1] - in_run[0] + 1) <= max_h:
-                    swatches.append((in_run[0], in_run[1]))
-                in_run = [y, y, ref]
-        else:
-            if in_run is not None:
-                if min_h <= (in_run[1] - in_run[0] + 1) <= max_h:
-                    swatches.append((in_run[0], in_run[1]))
-                in_run = None
-    if in_run is not None and min_h <= (in_run[1] - in_run[0] + 1) <= max_h:
-        swatches.append((in_run[0], in_run[1]))
-    cx = (x0 + x1) // 2
-    return [(cx, (y0 + y1) // 2) for y0, y1 in swatches]
+        current = {}
+        x = x_start
+        while x < width:
+            start = x
+            color = pixel_rgb(rows, channels, x, y)
+            x += 1
+            while x < width and max(abs(a - b) for a, b in zip(pixel_rgb(rows, channels, x, y), color)) <= 2:
+                x += 1
+            l1_bg = sum(abs(a - b) for a, b in zip(color, bg))
+            linf_bg = max(abs(a - b) for a, b in zip(color, bg))
+            if min_w <= x - start <= max_w and (l1_bg >= 10 or linf_bg >= 5):
+                key = (start + x) // 2
+                first = runs.get(key, y)
+                current[key] = first
+                if min_h <= y - first + 1 <= max_h:
+                    rectangles.append((start, x, first, y))
+        runs = current
+    unique = []
+    for x0, x1, y0, y1 in reversed(rectangles):
+        point = ((x0 + x1) // 2, (y0 + y1) // 2)
+        if not any(abs(point[0] - p[0]) < max_w and abs(point[1] - p[1]) < max_h for p in unique):
+            unique.append(point)
+    return sorted(unique, key=lambda p: p[1])
 
 
 def write_settings(home, payload):

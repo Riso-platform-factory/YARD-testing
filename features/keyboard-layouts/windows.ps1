@@ -115,8 +115,20 @@ function Invoke-KbLayoutCheck {
 
 function Read-KbLayoutCard([string]$Image, [string[]]$Expected) {
     $scale = [DesktopInput]::GetDpiForWindow($script:yardHandle) / 96.0
-    $region = [Drawing.Rectangle]::new(0, 0, [int](520 * $scale), [int](300 * $scale))
+    $region = [Drawing.Rectangle]::new(0, 0, [int](580 * $scale), [int](340 * $scale))
     Read-Card $Image $Expected -Phrase -Region $region
+}
+
+function Close-KbLayoutClean {
+    if (-not $script:app) { return }
+    if (-not $script:app.CloseMainWindow()) { throw 'Could not close YARD window cleanly.' }
+    if (-not $script:app.WaitForExit(15000) -or $script:app.ExitCode -ne 0) {
+        throw "YARD did not exit cleanly (HasExited=$($script:app.HasExited))."
+    }
+    $script:app.Dispose()
+    $script:app = $null
+    $script:yardWindow = $null
+    $script:yardHandle = [IntPtr]::Zero
 }
 
 function Run-KbLayoutCase([string]$Name) {
@@ -212,6 +224,7 @@ function Run-KbLayoutCase([string]$Name) {
             }
         }
     }
+    Close-KbLayoutClean
 }
 
 function Run-FeatureCase([string]$Name) {

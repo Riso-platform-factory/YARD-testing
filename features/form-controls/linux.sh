@@ -39,6 +39,8 @@ fc_start() {
     start_app
 }
 
+fc_exited() { ! kill -0 "$app_pid" 2>/dev/null; }
+
 fc_assert_json() {
     "$python" -c 'import json, sys; d = json.loads(sys.argv[1]); expr = sys.argv[2]
 if not eval(expr, {"__builtins__": {}}, {"d": d, "abs": abs}):
@@ -117,7 +119,7 @@ fc_case() {
             fc_atspi click --name Notifications >/dev/null
             # Walk with Shift+Tab or start from first control via Tab after clicking empty heading area:
             # Instead, Tab through until Wrap lines is focused so keyboard focus ring is active.
-            for step in 1 2 3 4 5 6 7 8 9 10 11 12 13 14 15 16 17 18; do
+            for step in 1 2 3 4 5 6 7 8 9 10 11 12 13 14 15 16 17 18 19 20 21 22 23 24; do
                 fc_key Tab
                 sleep 0.08
                 info=$(fc_atspi focus)
@@ -166,7 +168,7 @@ fc_case() {
             fc_assert_json "$info" 'not d["checked"]'
 
             # Tab into Appearance: must land on Light (the checked option), skipping disabled controls.
-            for step in 1 2 3 4 5 6 7 8 9 10; do
+            for step in 1 2 3 4 5 6 7 8 9 10 11 12 13 14; do
                 fc_key Tab
                 sleep 0.08
                 info=$(fc_atspi focus)
@@ -495,6 +497,13 @@ fc_case() {
             return 1
             ;;
     esac
+    if [[ -n ${app_pid:-} ]]; then
+        timeout 5s xdotool windowactivate --sync "$yard_window" || true
+        fc_key alt+F4 || true
+        wait_until 15 fc_exited
+        wait "$app_pid" || true
+        app_pid=''
+    fi
 }
 
 prepare_case() {

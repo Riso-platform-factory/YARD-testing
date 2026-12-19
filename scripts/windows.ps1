@@ -611,11 +611,17 @@ function Click-Yard([string]$Label, [switch]$Mouse) {
     $bounds = $script:yardWindow.Current.BoundingRectangle
     if ($bounds.IsEmpty) { throw "YARD HWND $handle has no visible bounds for '$Label'" }
     # Both pinned tours stack the buttons at the upper-left. Dismiss is
-    # the only second button. Offsets are measured from the runner screenshots.
+    # the only second button. Offsets are measured from the runner screenshots;
+    # S47 shifts page-tour bodies right by 48px when the Activity Bar is present.
     $scale = [DesktopInput]::GetDpiForWindow($handle) / 96.0
     if ($scale -le 0) { throw "Could not read DPI for YARD HWND $handle" }
+    $hasActivityBar = $false
+    try {
+        $hasActivityBar = $null -ne (Find-Element $script:yardWindow @{ Name = 'Activity Bar'; ControlType = [System.Windows.Automation.ControlType]::ToolBar })
+    } catch {}
+    $xOffset = if ($hasActivityBar) { 72 } else { 24 }
     $row = if ($Label -eq 'Dismiss') { 74 } else { 48 }
-    $x = [int]($bounds.Left + 24 * $scale)
+    $x = [int]($bounds.Left + $xOffset * $scale)
     $y = [int]($bounds.Top + $row * $scale)
     [void](Assert-PointInWindowAndWorkArea $x $y $handle $Label)
     Driver-Log "Coordinate fallback: no usable UIA bounds for '$Label'; click its card row at ($x, $y)."

@@ -58,7 +58,13 @@ function Run-FeatureCase([string]$Name) {
             Assert-PageTabs root
             $field = Wait-TourElement 'root Name input' @{Name='Name'; ControlType=[System.Windows.Automation.ControlType]::Edit}
             $field.SetFocus()
-            if ($Name -ne 'page-tabs-root') {
+            if ($Name -eq 'page-tabs-root') {
+                [Windows.Forms.SendKeys]::SendWait('^w')
+                Assert-PageTabs tour-closed
+                [Windows.Forms.SendKeys]::SendWait('^w')
+                Trace page-close --message refused --level INFO --event-field 'reason=the root cannot be closed'
+                Assert-PageTabs tour-closed
+            } else {
                 [Windows.Forms.SendKeys]::SendWait('^,')
                 Assert-PageTabs settings
                 [Windows.Forms.SendKeys]::SendWait('{ESC}')

@@ -1073,6 +1073,53 @@ sample_find_second_window
                  self.assertRaises(SystemExit):
                 i18n.screen('tesseract', str(img), 'vie', ['Không có kết quả'], phrase=True)
 
+    def test_tours_sidebar_manifest_scripts_and_s47_pin(self):
+        repo = Path(__file__).parents[1]
+        pin = '2d96c37a703fb4339f7e316d59837412872a71be'
+        plan = features.selected_features('tours-sidebar')
+        self.assertEqual(len(plan), 1)
+        manifest = plan[0]
+        self.assertEqual(manifest['commit'], pin)
+        self.assertEqual(manifest['issues'], {'linux': 0, 'windows': 0})
+        expected_cases = [
+            'tours-sidebar-fresh',
+            'tours-sidebar-open',
+            'tours-sidebar-enter',
+            'tours-sidebar-variable',
+            'tours-sidebar-vi',
+        ]
+        self.assertEqual(manifest['cases']['linux'], expected_cases)
+        self.assertEqual(manifest['cases']['windows'], expected_cases)
+        self.assertEqual(features.issue_matrix(plan), [])
+
+        ts_sh = (repo / 'features/tours-sidebar/linux.sh').read_text(encoding='utf-8')
+        ts_ps = (repo / 'features/tours-sidebar/windows.ps1').read_text(encoding='utf-8-sig')
+        self.assertIn('tours_sidebar_case() {', ts_sh)
+        self.assertNotIn('tours_sidebar_case() (', ts_sh)
+        self.assertIn('ctrl+shift+w', ts_sh)
+        self.assertIn("'^+w'", ts_ps)
+
+        readme = (repo / 'README.md').read_text(encoding='utf-8')
+        self.assertIn('`tours-sidebar`', readme)
+        self.assertTrue((repo / 'features/tours-sidebar/coverage.md').is_file())
+        self.assertIn('tours-sidebar', (repo / 'features.txt').read_text(encoding='utf-8').strip().split(','))
+
+        for slug in ('page-tabs', 'tour-tabs', 'window-bars', 'keyboard-navigation', 'tours-sidebar'):
+            data = json.loads((repo / 'features' / slug / 'feature.json').read_text(encoding='utf-8'))
+            self.assertEqual(data['commit'], pin, slug)
+
+        # S47 keyboard-navigation and window-bars checks reflect Toggle Left Side Bar / Tours / no root tab.
+        kb_sh = (repo / 'features/keyboard-navigation/linux.sh').read_text(encoding='utf-8')
+        kb_ps = (repo / 'features/keyboard-navigation/windows.ps1').read_text(encoding='utf-8-sig')
+        self.assertIn('Toggle Left Side Bar', kb_sh)
+        self.assertIn('Toggle Left Side Bar', kb_ps)
+        self.assertIn('kbnav_close_clean', kb_sh)
+        self.assertIn('Close-KbNavClean', kb_ps)
+
+        wb_py = (repo / 'features/window-bars/checks.py').read_text(encoding='utf-8')
+        self.assertNotIn('spec["root_tab"]', wb_py)
+        self.assertIn('spec["title_middle_item"]', wb_py)
+
 
 if __name__ == '__main__':
     unittest.main()

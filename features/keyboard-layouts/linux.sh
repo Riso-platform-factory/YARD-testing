@@ -9,7 +9,7 @@ kblayout_card() {
     local image=$1
     shift
     timeout 8s import -window "$yard_window" -resize 200% "$case_dir/$image-2x.png" &&
-        timeout 6s convert "$case_dir/$image-2x.png" -crop 1000x560+0+0 +repage -colorspace gray "$case_dir/$image.png" &&
+        timeout 6s convert "$case_dir/$image-2x.png" -crop 1120x620+0+0 +repage -colorspace gray "$case_dir/$image.png" &&
         "$python" "$scripts/results.py" ocr tesseract "$case_dir/$image.png" "$@" --phrase
 }
 
@@ -21,6 +21,17 @@ kblayout_wait_card() {
 
 kblayout_key() {
     timeout 5s xdotool key --clearmodifiers "$@"
+}
+
+kblayout_exited() { ! kill -0 "$app_pid" 2>/dev/null; }
+
+kblayout_close_clean() {
+    [[ -n ${app_pid:-} ]] || return 0
+    timeout 5s xdotool windowactivate --sync "$yard_window"
+    kblayout_key alt+F4
+    wait_until 15 kblayout_exited
+    wait "$app_pid" || true
+    app_pid=''
 }
 
 kblayout_case() {
@@ -85,6 +96,7 @@ kblayout_case() {
             shot restored-us
             ;;
     esac
+    kblayout_close_clean
 }
 
 prepare_case() {

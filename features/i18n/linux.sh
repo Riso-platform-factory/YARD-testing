@@ -12,7 +12,7 @@ i18n_capture() {
     timeout 8s import -window "$yard_window" -resize 200% "$image" || return
     if [[ $operation == greeting && $2 == en ]]; then
         local crop="${image%.png}-card.png"
-        timeout 6s convert "$image" -crop 620x600+0+65 +repage -resize 150% -colorspace gray "$crop" || return
+        timeout 6s convert "$image" -crop 720x660+0+65 +repage -resize 150% -colorspace gray "$crop" || return
         image=$crop
     fi
     if [[ $operation == line ]]; then
@@ -49,6 +49,17 @@ i18n_locale() {
     trace locale-apply --field status=matched --field "source=${2:-setting}" --message applied
 }
 
+i18n_exited() { ! kill -0 "$app_pid" 2>/dev/null; }
+
+i18n_close_clean() {
+    [[ -n ${app_pid:-} ]] || return 0
+    timeout 5s xdotool windowactivate --sync "$yard_window"
+    i18n_key alt+F4
+    wait_until 15 i18n_exited
+    wait "$app_pid" || true
+    app_pid=''
+}
+
 i18n_case() {
     local home="$case_dir/home" initial=en locale
     case "$case_name" in
@@ -76,6 +87,7 @@ i18n_case() {
         trace locale-apply --field status=matched --field source=setting --message applied
         i18n_check verify "$home" en
         wait_until 8 i18n_capture english greeting "$source_dir" en
+        i18n_close_clean
         return
     fi
     if [[ $case_name == i18n-system ]]; then
@@ -87,6 +99,7 @@ i18n_case() {
         trace locale-apply --field status=matched --field source=setting --message applied
         i18n_check verify "$home" en
         wait_until 10 i18n_caption english 'Language: English (en)'
+        i18n_close_clean
         return
     fi
     if [[ $case_name == i18n-toast ]]; then
@@ -111,6 +124,8 @@ i18n_case() {
             shot palette
             timeout 5s xdotool type --clearmodifiers zzzyardnomatchzzz
             wait_until 8 i18n_capture no-matches line vie 'Không có kết quả'
+            i18n_key Escape
+            i18n_close_clean
             printf 'The palette and rebuilt Vietnamese menu titles were verified. GPUI stores application menus on Linux and exposes no native application menu to open.\n'
             return 77
             ;;
@@ -128,6 +143,7 @@ i18n_case() {
             wait_until 8 i18n_capture settings-en phrase eng Settings Language Locale
             a11y name File --pid "$app_pid" --role 'menu item'
             a11y name View --pid "$app_pid" --role 'menu item'
+            i18n_close_clean
             printf 'The open editor and the rebuilt English menu titles were verified. GPUI exposes no native application menu on Linux.\n'
             return 77
             ;;
@@ -139,6 +155,7 @@ i18n_case() {
             wait_until 6 i18n_capture toast screen vie 'Thông báo từ bản thử ngôn ngữ'
             ;;
     esac
+    i18n_close_clean
 }
 
 prepare_case() {

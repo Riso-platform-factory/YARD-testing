@@ -32,6 +32,17 @@ kbnav_start() {
     start_app
 }
 
+kbnav_exited() { ! kill -0 "$app_pid" 2>/dev/null; }
+
+kbnav_close_clean() {
+    [[ -n ${app_pid:-} ]] || return 0
+    timeout 5s xdotool windowactivate --sync "$yard_window"
+    kbnav_key alt+F4
+    wait_until 15 kbnav_exited
+    wait "$app_pid" || true
+    app_pid=''
+}
+
 kbnav_case() {
     local info before_size after_size id_a id_b id_c id_d id_e id_prev id_curr
     case "$case_name" in
@@ -54,9 +65,14 @@ kbnav_case() {
             kbnav_atspi crop-control --name Button --role 'push button' --out "$case_dir/button-click.png" >/dev/null
             kbnav_check ring "$case_dir/button-click.png" 'Button after mouse click' absent
 
-            # Tab forward through Cases tab and all enabled controls, skipping Disabled and wrapping to Button.
+            # S47: F6 lands on Toggle Left Side Bar; Tab visits active page tab, Tours Activity Bar
+            # icon, Cases tab, and all enabled controls, skipping Disabled and wrapping back.
             kbnav_key F6
+            kbnav_atspi wait-focus --name 'Toggle Left Side Bar' --role 'push button' >/dev/null
+            kbnav_key Tab
             kbnav_atspi wait-focus --name 'Keyboard navigation' --role 'page tab' >/dev/null
+            kbnav_key Tab
+            kbnav_atspi wait-focus --name Tours --role 'push button' >/dev/null
             kbnav_key Tab
             kbnav_atspi wait-focus --name controls --role 'page tab' >/dev/null
             kbnav_key Tab
@@ -89,11 +105,16 @@ kbnav_case() {
             info=$(kbnav_atspi wait-focus --name 'Tour input')
             id_e=$(kbnav_json "$info" identity)
 
-            # Wrapping must skip Disabled and return through Keyboard navigation and Cases tab to Button.
+            # Wrapping must skip Disabled and return through Toggle Left Side Bar, Keyboard navigation,
+            # Tours, and Cases tab to Button.
             kbnav_key Tab
             kbnav_atspi wait-focus --name Dismiss --role 'push button' >/dev/null
             kbnav_key Tab
+            kbnav_atspi wait-focus --name 'Toggle Left Side Bar' --role 'push button' >/dev/null
+            kbnav_key Tab
             kbnav_atspi wait-focus --name 'Keyboard navigation' --role 'page tab' >/dev/null
+            kbnav_key Tab
+            kbnav_atspi wait-focus --name Tours --role 'push button' >/dev/null
             kbnav_key Tab
             kbnav_atspi wait-focus --name controls --role 'page tab' >/dev/null
             kbnav_key Tab
@@ -103,7 +124,11 @@ kbnav_case() {
             kbnav_key shift+Tab
             kbnav_atspi wait-focus --name controls --role 'page tab' >/dev/null
             kbnav_key shift+Tab
+            kbnav_atspi wait-focus --name Tours --role 'push button' >/dev/null
+            kbnav_key shift+Tab
             kbnav_atspi wait-focus --name 'Keyboard navigation' --role 'page tab' >/dev/null
+            kbnav_key shift+Tab
+            kbnav_atspi wait-focus --name 'Toggle Left Side Bar' --role 'push button' >/dev/null
             kbnav_key shift+Tab
             kbnav_atspi wait-focus --name Dismiss --role 'push button' >/dev/null
             kbnav_key shift+Tab
@@ -140,7 +165,11 @@ kbnav_case() {
             kbnav_key Tab
             kbnav_atspi wait-focus --name Dismiss --role 'push button' >/dev/null
             kbnav_key Tab
+            kbnav_atspi wait-focus --name 'Toggle Left Side Bar' --role 'push button' >/dev/null
+            kbnav_key Tab
             kbnav_atspi wait-focus --name 'Keyboard navigation' --role 'page tab' >/dev/null
+            kbnav_key Tab
+            kbnav_atspi wait-focus --name Tours --role 'push button' >/dev/null
             kbnav_key Tab
             kbnav_atspi wait-focus --name controls --role 'page tab' >/dev/null
             kbnav_key Tab
@@ -148,7 +177,11 @@ kbnav_case() {
             kbnav_key shift+Tab
             kbnav_atspi wait-focus --name controls --role 'page tab' >/dev/null
             kbnav_key shift+Tab
+            kbnav_atspi wait-focus --name Tours --role 'push button' >/dev/null
+            kbnav_key shift+Tab
             kbnav_atspi wait-focus --name 'Keyboard navigation' --role 'page tab' >/dev/null
+            kbnav_key shift+Tab
+            kbnav_atspi wait-focus --name 'Toggle Left Side Bar' --role 'push button' >/dev/null
             kbnav_key shift+Tab
             kbnav_atspi wait-focus --name Dismiss --role 'push button' >/dev/null
             kbnav_key shift+Tab
@@ -161,9 +194,13 @@ kbnav_case() {
             kbnav_start controls
             trace keyboard-nav-tour-init --field mode=controls
 
-            # Pages tab -> Cases tab -> card controls in drawing order.
+            # Toggle Left Side Bar -> page tab -> Tours icon -> Cases tab -> card controls in drawing order.
             kbnav_key F6
+            kbnav_atspi wait-focus --name 'Toggle Left Side Bar' --role 'push button' >/dev/null
+            kbnav_key Tab
             kbnav_atspi wait-focus --name 'Keyboard navigation' --role 'page tab' >/dev/null
+            kbnav_key Tab
+            kbnav_atspi wait-focus --name Tours --role 'push button' >/dev/null
             kbnav_key Tab
             kbnav_atspi wait-focus --name controls --role 'page tab' >/dev/null
             kbnav_key Tab Tab Tab Tab
@@ -192,7 +229,11 @@ kbnav_case() {
             trace keyboard-nav-tour-init --field mode=modal
 
             kbnav_key F6
+            kbnav_atspi wait-focus --name 'Toggle Left Side Bar' --role 'push button' >/dev/null
+            kbnav_key Tab
             kbnav_atspi wait-focus --name 'Keyboard navigation' --role 'page tab' >/dev/null
+            kbnav_key Tab
+            kbnav_atspi wait-focus --name Tours --role 'push button' >/dev/null
             kbnav_key Tab
             kbnav_atspi wait-focus --name modal --role 'page tab' >/dev/null
             kbnav_key Tab
@@ -300,9 +341,13 @@ kbnav_case() {
             kbnav_start composites
             trace keyboard-nav-tour-init --field mode=composites
 
-            # Pages tab -> Cases tab -> card Tab bar (one stop: lands on Alpha).
+            # Toggle Left Side Bar -> page tab -> Tours icon -> Cases tab -> card Tab bar (Alpha).
             kbnav_key F6
+            kbnav_atspi wait-focus --name 'Toggle Left Side Bar' --role 'push button' >/dev/null
+            kbnav_key Tab
             kbnav_atspi wait-focus --name 'Keyboard navigation' --role 'page tab' >/dev/null
+            kbnav_key Tab
+            kbnav_atspi wait-focus --name Tours --role 'push button' >/dev/null
             kbnav_key Tab
             kbnav_atspi wait-focus --name composites --role 'page tab' >/dev/null
             kbnav_key Tab
@@ -381,7 +426,11 @@ kbnav_case() {
             kbnav_key Tab
             kbnav_atspi wait-focus --name Dismiss --role 'push button' >/dev/null
             kbnav_key Tab
+            kbnav_atspi wait-focus --name 'Toggle Left Side Bar' --role 'push button' >/dev/null
+            kbnav_key Tab
             kbnav_atspi wait-focus --name 'Keyboard navigation' --role 'page tab' >/dev/null
+            kbnav_key Tab
+            kbnav_atspi wait-focus --name Tours --role 'push button' >/dev/null
             kbnav_key Tab
             kbnav_atspi wait-focus --name composites --role 'page tab' >/dev/null
             kbnav_key Tab
@@ -389,6 +438,7 @@ kbnav_case() {
             kbnav_check trace composites "$case_dir/home"
             ;;
     esac
+    kbnav_close_clean
 }
 
 prepare_case() {

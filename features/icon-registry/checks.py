@@ -164,12 +164,26 @@ def load_json_arg(arg):
     return json.loads(text.lstrip("\ufeff"))
 
 
+def body_left(width, channels, rows, ox, y0, y1, bg, scale):
+    """Return the x coordinate past the S47 Activity Bar right border when present."""
+    search_lo = ox + int(round(20 * scale))
+    search_hi = min(width, ox + int(round(90 * scale)))
+    span = max(1, y1 - y0)
+    vcols = [
+        x for x in range(search_lo, search_hi)
+        if sum(1 for y in range(y0, y1) if rgb_dist(pixel_rgb(rows, channels, x, y), bg) > 12) >= int(span * 0.85)
+    ]
+    if vcols:
+        return max(vcols) + max(2, int(round(4 * scale)))
+    return ox + int(round(12 * scale))
+
+
 def find_icon_grid(width, height, channels, rows, ox, oy, bg, scale):
-    x0 = ox + int(round(12 * scale))
-    x1 = min(width, ox + int(round(150 * scale)))
     # Skip past the ~32px custom titlebar so the "yard" window title is never counted as a row.
     y0 = oy + int(round(36 * scale))
     y1 = min(height, oy + int(round(300 * scale)))
+    x0 = body_left(width, channels, rows, ox, y0, y1, bg, scale)
+    x1 = min(width, x0 + int(round(200 * scale)))
     bands = []
     start = None
     for y in range(y0, y1):

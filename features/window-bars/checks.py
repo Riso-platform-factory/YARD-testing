@@ -152,19 +152,22 @@ def check_joined_colors(args):
     tb = rel(spec["title_bar"])
     sb = rel(spec["status_bar"])
     mid_x = (tb[0] + tb[2]) // 2
-    # Native bounds identify genuinely empty page-strip space after the root tab.
-    strip = rel(spec["page_strip"])
-    root = rel(spec["root_tab"])
-    empty_left, empty_right = root[2] + 4, strip[2] - 8
+    # S47: root has no page tab or Pages tab list; sample empty title-bar middle
+    # space between Title Bar · Middle and the open right side bar.
+    mid_item = rel(spec["title_middle_item"])
+    right_box = rel(spec["right_side_bar"])
+    empty_left, empty_right = mid_item[2] + 8, right_box[0] - 8
     if empty_right - empty_left < 8:
-        raise SystemExit("No empty title-bar page-strip space available for color sample")
+        raise SystemExit(
+            "No empty title-bar middle space available for color sample "
+            f"(title_middle_item right={mid_item[2]}, right_side_bar left={right_box[0]})"
+        )
     tb_mid_rgb, _, _ = dominant_rgb(rows, channels, width, height,
-                                   empty_left, strip[1] + 3, empty_right, strip[3] - 3)
+                                   empty_left, tb[1] + 2, empty_right, tb[3] - 2)
     sb_mid_rgb, _, _ = dominant_rgb(rows, channels, width, height, mid_x - 30, sb[1] + 2, mid_x + 30, sb[3] - 2)
 
     if mode == "open":
         left_box = rel(spec["left_side_bar"])
-        right_box = rel(spec["right_side_bar"])
         # Sample interior of left and right side bars (away from label at top).
         left_bg, _, _ = dominant_rgb(
             rows, channels, width, height,

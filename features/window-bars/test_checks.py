@@ -1,0 +1,113 @@
+"""Unit tests for window-bars S47 Joined color sampling and trace checks."""
+
+import json
+from pathlib import Path
+import struct
+import sys
+import tempfile
+import unittest
+import zlib
+
+sys.path.insert(0, str(Path(__file__).resolve().parent))
+import checks
+
+
+def _write_png(path, width, height, fill_rgb, rects=()):
+    rows = [bytearray(fill_rgb) * width for _ in range(height)]
+    for x0, y0, x1, y1, rgb in rects:
+        for y in range(max(0, y0), min(height, y1)):
+            row = rows[y]
+            for x in range(max(0, x0), min(width, x1)):
+                row[x * 3:x * 3 + 3] = bytes(rgb)
+    raw = b"".join(b"\x00" + bytes(r) for r in rows)
+
+    def chunk(kind, data):
+        return (
+            struct.pack(">I", len(data))
+            + kind
+            + data
+            + struct.pack(">I", zlib.crc32(kind + data) & 0xFFFFFFFF)
+        )
+
+    ihdr = struct.pack(">IIBBBBB", width, height, 8, 2, 0, 0, 0)
+    png = b"\x89PNG\r\n\x1a\n" + chunk(b"IHDR", ihdr) + chunk(b"IDAT", zlib.compress(raw)) + chunk(b"IEND", b"")
+    Path(path).write_bytes(png)
+
+
+class JoinedColorsTests(unittest.TestCase):
+    def test_open_and_closed_left_sample_title_bar_middle_without_page_strip(self):
+        mid_bg = (220, 220, 220)
+        side_bg = (242, 242, 242)
+        with tempfile.TemporaryDirectory() as tmp:
+            open_png = Path(tmp) / "joined-open.png"
+            _write_png(
+                open_png,
+                960,
+                600,
+                mid_bg,
+                rects=[
+                    (48, 0, 304, 600, side_bg),
+                    (704, 0, 960, 600, side_bg),
+                ],
+            )
+            spec_open = {
+                "origin": {"x": 0, "y": 0},
+                "title_bar": {"x": 0, "y": 0, "w": 960, "h": 36},
+                "title_middle_item": {"x": 460, "y": 8, "w": 85, "h": 20},
+                "status_bar": {"x": 0, "y": 564, "w": 960, "h": 36},
+                "left_side_bar": {"x": 48, "y": 36, "w": 256, "h": 528},
+                "right_side_bar": {"x": 704, "y": 36, "w": 256, "h": 528},
+            }
+            checks.check_joined_colors([str(open_png), "open", json.dumps(spec_open)])
+
+            closed_png = Path(tmp) / "joined-closed-left.png"
+            _write_png(
+                closed_png,
+                960,
+                600,
+                mid_bg,
+                rects=[
+                    (704, 0, 960, 600, side_bg),
+                ],
+            )
+            spec_closed = {
+                "origin": {"x": 0, "y": 0},
+                "title_bar": {"x": 0, "y": 0, "w": 960, "h": 36},
+                "title_middle_item": {"x": 360, "y": 8, "w": 85, "h": 20},
+                "right_side_bar": {"x": 704, "y": 36, "w": 256, "h": 528},
+                "status_bar": {"x": 0, "y": 564, "w": 960, "h": 36},
+                "sample_left_x": 60,
+            }
+            checks.check_joined_colors([str(closed_png), "closed-left", json.dumps(spec_closed)])
+
+    def test_joined_open_rejects_unmatched_title_bar_segment(self):
+        mid_bg = (220, 220, 220)
+        side_bg = (242, 242, 242)
+        with tempfile.TemporaryDirectory() as tmp:
+            bad_png = Path(tmp) / "plain-not-joined.png"
+            # Side bars have side_bg, but title bar and status bar stay mid_bg.
+            _write_png(
+                bad_png,
+                960,
+                600,
+                mid_bg,
+                rects=[
+                    (48, 36, 304, 564, side_bg),
+                    (704, 36, 960, 564, side_bg),
+                ],
+            )
+            spec = {
+                "origin": {"x": 0, "y": 0},
+                "title_bar": {"x": 0, "y": 0, "w": 960, "h": 36},
+                "title_middle_item": {"x": 460, "y": 8, "w": 85, "h": 20},
+                "status_bar": {"x": 0, "y": 564, "w": 960, "h": 36},
+                "left_side_bar": {"x": 48, "y": 36, "w": 256, "h": 528},
+                "right_side_bar": {"x": 704, "y": 36, "w": 256, "h": 528},
+            }
+            with self.assertRaises(SystemExit) as ctx:
+                checks.check_joined_colors([str(bad_png), "open", json.dumps(spec)])
+            self.assertIn("title bar over left side bar", str(ctx.exception))
+
+
+if __name__ == "__main__":
+    unittest.main()

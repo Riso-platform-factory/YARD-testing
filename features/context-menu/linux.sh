@@ -57,7 +57,7 @@ print(v)' "$1" "$2"
 
 cm_tab_to_target() {
     local target_name=$1 target_role=${2:-} step info
-    for step in 1 2 3 4 5 6 7 8 9 10 11 12; do
+    for step in 1 2 3 4 5 6 7 8 9 10 11 12 13 14 15 16; do
         cm_key Tab
         sleep 0.08
         info=$(cm_atspi focus --timeout 2) || continue

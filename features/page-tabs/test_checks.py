@@ -8,26 +8,33 @@ from checks import check, trace_check, NAMES
 
 
 def tree(locale='en', phase='settings', system='linux'):
-    pages, settings, close, search = NAMES[locale]
-    roles = (('page tab list', 'page tab', 'push button', 'panel', 'entry')
+    pages, settings, close, search, title_bar_name, hint = NAMES[locale]
+    roles = (('page tab list', 'page tab', 'push button', 'panel', 'entry', 'label')
              if system == 'linux' else ('ControlType.Tab', 'ControlType.TabItem',
-                 'ControlType.Button', 'ControlType.Pane', 'ControlType.Edit'))
+                 'ControlType.Button', 'ControlType.Pane', 'ControlType.Edit', 'ControlType.Text'))
+    group_role = 'panel' if system == 'linux' else 'ControlType.Group'
     rows = []
-    def add(name, role, parent=None, selected=False, focused=False):
+    def add(name, role, parent=None, selected=False, focused=False, text=''):
         rows.append(dict(id=len(rows), parent=parent, name=name, role=role,
-                         selected=selected, focused=focused))
-    add(pages, roles[0])
+                         selected=selected, focused=focused, text=text))
+        return len(rows) - 1
+    title_bar = add(title_bar_name, group_role)
+    if phase == 'tour-closed':
+        add('yard', roles[5], title_bar)
+        add(hint, roles[5])
+        return rows
+    tab_list = add(pages, roles[0], title_bar)
     active = phase in ('settings', 'escaped')
-    add('yard', roles[1], 0)
-    add('Accessibility', roles[1], 0, selected=not active)
-    add('Close Accessibility', roles[2], 2)
+    tour_tab = add('Accessibility', roles[1], tab_list, selected=not active)
+    close_tour = 'Close Accessibility' if locale == 'en' else 'Đóng Accessibility'
+    add(close_tour, roles[2], tour_tab)
     if phase in ('settings', 'escaped', 'root-open'):
-        add(settings, roles[1], 0, selected=active)
-        add(close, roles[2], 4)
+        settings_tab = add(settings, roles[1], tab_list, selected=active)
+        add(close, roles[2], settings_tab)
     if active:
-        add(settings, roles[3])
-        add(search, roles[4], focused=True)
-        add('Settings › General' if locale == 'en' else 'Cài đặt › Chung', 'label')
+        body = add(settings, roles[3])
+        add(search, roles[4], body, focused=True)
+        add('Settings › General' if locale == 'en' else 'Cài đặt › Chung', roles[5], body)
     else:
         add('Name', roles[4], focused=True)
     return rows
@@ -35,35 +42,71 @@ def tree(locale='en', phase='settings', system='linux'):
 
 class NativeEvidence(unittest.TestCase):
     def test_linux_breadcrumb_text_interface(self):
-        rows=tree()
-        crumb=next(r for r in rows if r['name']=='Settings › General')
-        crumb.update(name='',value='',text='Settings › General')
-        check(rows,'settings')
-        crumb['text']=''
-        crumb['value']='Settings › General'
-        with self.assertRaises(AssertionError):check(rows,'settings')
+        rows = tree()
+        crumb = next(r for r in rows if r['name'] == 'Settings › General')
+        crumb.update(name='', value='', text='Settings › General')
+        check(rows, 'settings')
+        crumb['text'] = ''
+        crumb['value'] = 'Settings › General'
+        with self.assertRaises(AssertionError):
+            check(rows, 'settings')
 
     def test_all_phases_and_locales_on_both_systems(self):
         for system in ('linux', 'windows'):
             for locale in NAMES:
-                for phase in ('root', 'settings', 'escaped', 'root-open', 'returned'):
+                for phase in ('root', 'settings', 'escaped', 'root-open', 'returned', 'tour-closed'):
                     with self.subTest(system=system, locale=locale, phase=phase):
                         check(tree(locale, phase, system), phase, locale)
 
+    def test_tour_closed_requires_plain_title_hint_and_no_pages_list(self):
+        for system in ('linux', 'windows'):
+            good = tree(phase='tour-closed', system=system)
+            check(good, 'tour-closed')
+            if system == 'linux':
+                atspi = copy.deepcopy(good)
+                atspi[1].update(name='', text='yard')
+                atspi[2].update(name='', text=NAMES['en'][5])
+                check(atspi, 'tour-closed')
+            for change in ('pages-list', 'title-missing', 'title-outside-bar', 'hint-missing', 'root-tab'):
+                bad = copy.deepcopy(good)
+                if change == 'pages-list':
+                    bad.append(dict(id=len(bad), parent=0, name='Pages',
+                                    role='page tab list' if system == 'linux' else 'ControlType.Tab',
+                                    selected=False, focused=False, text=''))
+                elif change == 'title-missing':
+                    bad[1]['name'] = ''
+                elif change == 'title-outside-bar':
+                    bad[1]['parent'] = None
+                elif change == 'hint-missing':
+                    bad[2]['name'] = ''
+                elif change == 'root-tab':
+                    bad.append(dict(id=len(bad), parent=0, name='yard',
+                                    role='page tab' if system == 'linux' else 'ControlType.TabItem',
+                                    selected=True, focused=False, text=''))
+                with self.subTest(system=system, change=change), self.assertRaises(AssertionError):
+                    check(bad, 'tour-closed')
+
     def test_rejects_missing_list_wrong_ancestry_selection_labels_close_and_focus(self):
         good = tree()
-        for change in ('list', 'ancestry', 'selected', 'name', 'close', 'body', 'focus', 'duplicate', 'root-close', 'standalone-close'):
+        for change in ('list', 'ancestry', 'selected', 'name', 'close', 'body', 'focus',
+                       'duplicate', 'root-tab', 'title-shown', 'standalone-close'):
             bad = copy.deepcopy(good)
-            if change == 'list': bad[0]['name'] = ''
+            if change == 'list': bad[1]['name'] = ''
             if change == 'ancestry': bad[4]['parent'] = None
-            if change == 'selected': bad[1]['selected'] = True
+            if change == 'selected': bad[2]['selected'] = True
             if change == 'name': bad[4]['name'] = 'wrong'
             if change == 'close': bad[5]['name'] = 'Close'
             if change == 'body': bad[6]['role'] = 'dialog'
             if change == 'focus': bad[7]['focused'] = False
             if change == 'duplicate': bad.append(dict(bad[4], id=len(bad)))
-            if change == 'standalone-close': bad.append(dict(bad[5], id=len(bad), parent=6, name='Close'))
-            if change == 'root-close': bad.append(dict(bad[5], id=len(bad), parent=1))
+            if change == 'root-tab':
+                bad.insert(2, dict(id=len(bad), parent=1, name='yard', role=bad[2]['role'],
+                                   selected=False, focused=False, text=''))
+            if change == 'title-shown':
+                bad.append(dict(id=len(bad), parent=0, name='yard', role='label',
+                                selected=False, focused=False, text=''))
+            if change == 'standalone-close':
+                bad.append(dict(bad[5], id=len(bad), parent=6, name='Close'))
             with self.subTest(change=change), self.assertRaises(AssertionError):
                 check(bad, 'settings')
 
@@ -71,7 +114,7 @@ class NativeEvidence(unittest.TestCase):
         for system in ('linux', 'windows'):
             rows = tree(system=system)
             rows.append(dict(id=len(rows), parent=None, name='Close', role=rows[5]['role'],
-                             focused=False, selected=False))
+                             focused=False, selected=False, text=''))
             check(rows, 'settings')
             rows[-1]['parent'] = 6
             with self.assertRaises(AssertionError):
@@ -94,10 +137,12 @@ class TraceEvidence(unittest.TestCase):
         (self.root / 'home/logs').mkdir(parents=True)
         self.path = self.root / 'home/logs/lifecycle.jsonl'
         self.rows = [dict(kind='group-start', id=i, name='page-select',
-                          fields=dict(page='settings_editor.settings' if via=='open' else 'root', via=via))
+                          fields=dict(page='settings_editor.settings' if via=='open' else 'tour:a11y_tour', via=via))
                      for i, via in enumerate(('open', 'key', 'close'))]
-        self.rows += [dict(kind='group-start', id=3, name='page-close', fields=dict(page='root', via='key')),
-                      dict(kind='line', group=3, level='INFO', message='refused',
+        self.rows += [dict(kind='group-start', id=3, name='page-close', fields=dict(page='tour:a11y_tour', via='key')),
+                      dict(kind='line', group=3, level='DEBUG', message='root shown', fields={}),
+                      dict(kind='group-start', id=4, name='page-close', fields=dict(page='tour-list-root', via='key')),
+                      dict(kind='line', group=4, level='INFO', message='refused',
                            fields=dict(reason='the root cannot be closed'))]
 
     def write(self, rows):
@@ -106,12 +151,14 @@ class TraceEvidence(unittest.TestCase):
     def test_routes_info_refusal_error_and_title_privacy(self):
         self.write(self.rows)
         trace_check(self.root)
-        for change in ('key', 'open', 'close', 'refusal', 'error', 'group', 'title', 'root-title'):
+        for change in ('key', 'open', 'close', 'root-shown', 'refusal', 'error', 'group', 'title', 'root-title'):
             rows = copy.deepcopy(self.rows)
             if change in ('key', 'open', 'close'):
                 rows = [r for r in rows if r.get('fields', {}).get('via') != change]
+            if change == 'root-shown':
+                rows = [r for r in rows if r.get('message') != 'root shown']
             if change == 'refusal': rows[-1]['level'] = 'WARN'
-            if change == 'error': rows.append(dict(kind='line', group=3, level='ERROR', message='bad'))
+            if change == 'error': rows.append(dict(kind='line', group=4, level='ERROR', message='bad'))
             if change == 'group': rows[-1]['group'] = 0
             if change == 'title': rows[0]['fields']['title'] = 'private'
             if change == 'root-title': rows[-1]['fields']['label'] = 'yard'

@@ -178,8 +178,9 @@ def check_panel_color(args):
     target = parse_hex(expected_hex)
     width, height, channels, rows = read_png(path)
     ox, oy = detect_origin(width, height, channels, rows, is_linux)
-    # Locate the bordered panel interior below the ~32px titlebar on the right side (clear of labels).
-    px_x = min(width - 24, ox + int(round(360 * scale)))
+    # Locate the bordered panel interior below the ~32px titlebar on the right side (clear of labels,
+    # shifted +48px for the S47 Tours Activity Bar).
+    px_x = min(width - 24, ox + int(round(408 * scale)))
     bg_above = pixel_rgb(rows, channels, px_x, min(height - 1, oy + int(round(20 * scale))))
     scan_start = oy + int(round(28 * scale))
     scan_end = min(height - 24, oy + int(round(120 * scale)))

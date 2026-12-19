@@ -333,20 +333,21 @@ def check_tour_card(args):
 
     # 1. Card bounds & start alignment (Card max_w = 36rem = 576px * scale, padding = 16px * scale).
     pad16 = int(round(16 * scale))
+    body_left = int(spec.get("body_left", win["x"]))
     inner_left = min(int(hd["x"]) for hd in headings)
     inner_right = max(int(hd["x"]) + int(hd["w"]) for hd in headings)
     card_left = inner_left - pad16
     card_right = inner_right + pad16
     card_w = card_right - card_left
     max_allowed_w = int(round(576 * scale)) + 8
-    notes.append(f"card=[{card_left}..{card_right}] w={card_w}px (limit={max_allowed_w}px, scale={scale:.2f})")
+    notes.append(f"card=[{card_left}..{card_right}] body_left={body_left} w={card_w}px (limit={max_allowed_w}px, scale={scale:.2f})")
 
     if card_w > max_allowed_w:
         errors.append(f"card width {card_w}px exceeds 576*scale ({max_allowed_w}px)")
     if card_w < int(round(200 * scale)):
         errors.append(f"card width {card_w}px unexpectedly small")
-    if card_left - int(win["x"]) > int(round(56 * scale)):
-        errors.append(f"card is not start-aligned (card_left={card_left}, win.x={win['x']})")
+    if card_left < body_left - 4 or card_left - body_left > int(round(56 * scale)):
+        errors.append(f"card is not start-aligned to body (card_left={card_left}, body_left={body_left}, win.x={win['x']})")
     if (int(win["x"]) + int(win["w"])) - card_right < int(round(120 * scale)):
         errors.append(
             f"wide window expected empty canvas right of card (card_right={card_right}, win_right={win['x'] + win['w']})"

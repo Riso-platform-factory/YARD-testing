@@ -71,6 +71,18 @@ function Wait-ColorsSwatches([string]$Image, [string]$Accent, [string]$Badge, [s
     throw $last
 }
 
+function Close-ColorsClean {
+    if (-not $script:app) { return }
+    if (-not $script:app.CloseMainWindow()) { throw 'Could not close YARD window cleanly.' }
+    if (-not $script:app.WaitForExit(15000) -or $script:app.ExitCode -ne 0) {
+        throw "YARD did not exit cleanly (HasExited=$($script:app.HasExited))."
+    }
+    $script:app.Dispose()
+    $script:app = $null
+    $script:yardWindow = $null
+    $script:yardHandle = [IntPtr]::Zero
+}
+
 function Run-ColorsCase([string]$Name) {
     $homePath = Join-Path $caseDir home
     switch ($Name) {
@@ -120,6 +132,7 @@ function Run-ColorsCase([string]$Name) {
             Invoke-ColorsCheck logs warnings $homePath
         }
     }
+    Close-ColorsClean
 }
 
 function Run-FeatureCase([string]$Name) {

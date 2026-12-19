@@ -11,8 +11,11 @@ def plan(scenario):
     def row(name,enter=False):
         search(name)
         add('enter' if enter else 'click',name=name,role='item')
-    def tabs(titles,selected,case=None):
-        observe('tabs',titles=titles,selected=selected,**({'case':case} if case else {}))
+    def tabs(titles,selected,case=None,sidebar_closed=False):
+        extra = {}
+        if case: extra['case'] = case
+        if sidebar_closed: extra['sidebar_closed'] = True
+        observe('tabs',titles=titles,selected=selected,**extra)
     if scenario in ('list','language'):
         locale='vi' if scenario=='language' else 'en'
         observe('list',locale=locale)
@@ -20,19 +23,19 @@ def plan(scenario):
             search(q);observe('list',locale=locale,query=q)
     elif scenario=='open':
         observe('list');row('Data table');tabs(['Data table'],'Data table','wide')
-        add('key',key='close');tabs([],'yard')
+        add('key',key='close');tabs([],None)
         row('Rich text',enter=True);tabs(['Rich text'],'Rich text','spans')
-        add('key',key='close');tabs([],'yard')
+        add('key',key='close');tabs([],None)
         add('key',key='palette');add('type',text='Tours: Open Data table');observe('palette');add('key',key='enter')
         tabs(['Data table'],'Data table','wide')
     elif scenario=='variables':
-        tabs(['Data table','Rich text'],'Rich text','links')
-        add('click',name='Data table',role='tab');tabs(['Data table','Rich text'],'Data table','selection')
-    elif scenario=='unknown': tabs(['Data table'],'Data table','s45-unknown')
+        tabs(['Data table','Rich text'],'Rich text','links',sidebar_closed=True)
+        add('click',name='Data table',role='tab');tabs(['Data table','Rich text'],'Data table','selection',sidebar_closed=True)
+    elif scenario=='unknown': tabs(['Data table'],'Data table','s45-unknown',sidebar_closed=True)
     elif scenario=='cases-and-close':
         row('Data table');tabs(['Data table'],'Data table','wide')
         add('click',name='empty',role='tab');tabs(['Data table'],'Data table','empty')
-        add('key',key='close');tabs([],'yard')
+        add('key',key='close');tabs([],None)
         row('Data table');tabs(['Data table'],'Data table','empty')
     elif scenario=='own-window':
         row('Layout');observe('own');add('click',name='Run card in its own window',role='button');add('child');observe('own')

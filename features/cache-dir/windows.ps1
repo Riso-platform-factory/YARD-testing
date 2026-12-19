@@ -15,7 +15,7 @@ function Run-CacheCase([string]$Name) {
     if ($Name -ne 'cache-inactive') { Click-Yard 'Write sample' }
     Trace paths-resolve --message cache --event-field "path=$root"
     $scale = [DesktopInput]::GetDpiForWindow($script:yardHandle) / 96.0
-    $region = [Drawing.Rectangle]::new(0, 0, 4096, [int](170 * $scale))
+    $region = [Drawing.Rectangle]::new(0, 0, 4096, [int](280 * $scale))
     switch ($Name) {
         cache-inactive {
             if (Find-YardButton $script:yardWindow Reveal -AnyControlType) { throw 'The inactive cache card appeared.' }

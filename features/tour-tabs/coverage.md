@@ -1,6 +1,6 @@
 # Tour tabs (S45)
 
-Pinned YARD: `efd8f1c31661bf7d4a68de5cbb52da7c441c828c`.
+Pinned YARD: `2d96c37a703fb4339f7e316d59837412872a71be`.
 
 Both Linux and Windows register these six cases. Input uses real keys and pointer coordinates inside the observed application window. The runner closes the parent and own-window child and restores the isolated language setting to English.
 
@@ -26,3 +26,11 @@ Run 50265084100 follow-up: The native root tab is yard while its body is Tours. 
 Round 3: AT-SPI snapshots now record a separate `text` field using `Atspi.Text.get_character_count` and `Atspi.Text.get_text` with the explicit end offset. Static label checks consume `text`, independently of an empty Name or Value. Editable fields retain their value checks. Empty Text content still fails and the snapshot is saved; no text is reconstructed from the catalog or screenshot. The 22 round-two label defect entries are withdrawn because their dumps do not establish empty Text content. Native reruns are required to judge the new observations.
 
 The explicit Text field also restores native tag checks for Own window and Uses the system; row titles and descriptions still come from their native row metadata.
+
+
+S47 runner update, YARD `2d96c37a703fb4339f7e316d59837412872a71be`:
+
+- The Tours list is a left side bar view (`Tours` / `Các chuyến tham quan`), not the root; its Activity Bar icon, side bar group ancestry, and side-bar-filling row geometry are checked on both Linux and Windows.
+- The root has no tab; closing the last page removes `Pages`, restores plain window title `yard` in the title bar and the root hint (`Choose a tour in the Tours side bar` / vi), and clears row selection.
+- With page-tour variables set (`tour-tabs-variables`, `unknown`), the Tours side bar starts closed while its Activity Bar icon stays present and `tour-list-view` is not built on startup.
+- Own-window children (`LAYOUT_TOUR=card`) register no Tours list, Tours Activity Bar icon, or Activity Bar.

@@ -6,12 +6,12 @@ Linux and Windows run the same four cases using real window keys and native AT-S
 
 | Case | Evidence |
 | --- | --- |
-| page-tabs-root | One selected root tab named yard in Pages; no root close button. |
-| page-tabs-settings | Settings tab and body, Escape retention, next/previous wrapping, Ctrl+W close, restored Name focus. |
+| page-tabs-root | Only open pages have tabs (no root tab); closing the last page removes Pages, restores plain window title `yard` in Title Bar and root hint, and refuses another ClosePage with INFO. |
+| page-tabs-settings | Settings tab and body, Escape retention, next/previous wrapping across pages only, Ctrl+W close, restored Name focus. |
 | page-tabs-a11y | English and Vietnamese list/tab/close names and selected state; language restored to English in the isolated home. |
-| page-tabs-trace | INFO root close refusal; page-select page/via key, open, close; no page-action ERROR or Settings title in completed application streams. |
+| page-tabs-trace | DEBUG `root shown` on closing the last page, INFO root close refusal; page-select page/via key, open, close; no page-action ERROR or Settings title in completed application streams. |
 
-The root title yard is also the product and Rust module name: privacy checks reject it as a structured line value or entire message, rather than rejecting product/module metadata. Session order, overflow scrolling, pointer close/middle click, modal blocking, F6 arrows, and custom title-bar colors are outside these four cases. The window-bars feature checks status claims and joined colors; keyboard-navigation accounts for the root tab before body controls.
+The root title yard is also the product and Rust module name: privacy checks reject it as a structured line value or entire message, rather than rejecting product/module metadata. Session order, overflow scrolling, pointer close/middle click, modal blocking, F6 arrows, and custom title-bar colors are outside these four cases. The window-bars feature checks status claims and joined colors; keyboard-navigation accounts for the side bar toggle, active page tab, and Tours Activity Bar icon before body controls.
 
 Local verification judges synthetic native evidence and malformed trace evidence. Native Linux/Windows runs require their CI desktops and are not claimed by local unit checks.
 
@@ -22,7 +22,7 @@ Triage 2: language switching writes the isolated profile and waits for translate
 S44 opening a Settings tab requires its General breadcrumb in en/vi in addition to tab and search focus evidence.
 
 
-S45 runner update, YARD `efd8f1c31661bf7d4a68de5cbb52da7c441c828c`:
+S45 runner update, YARD `2d96c37a703fb4339f7e316d59837412872a71be`:
 
 - Linux breadcrumb text is exposed by the Text interface, with an empty accessible name.
 - Capture AT-SPI Text evidence for breadcrumb labels.
@@ -39,3 +39,10 @@ Run 50265084100 follow-up: The permanent root tab label is yard, not Tours. Sett
 
 
 Round 3: AT-SPI snapshots now record a separate `text` field using `Atspi.Text.get_character_count` and `Atspi.Text.get_text` with the explicit end offset. Static label checks consume `text`, independently of an empty Name or Value. Editable fields retain their value checks. Empty Text content still fails and the snapshot is saved; no text is reconstructed from the catalog or screenshot. The 22 round-two label defect entries are withdrawn because their dumps do not establish empty Text content. Native reruns are required to judge the new observations.
+
+
+S47 runner update, YARD `2d96c37a703fb4339f7e316d59837412872a71be`:
+
+- The root has no tab; only open pages appear in `Pages`, each with its close button, and window title plain text `yard` is hidden while a page is open.
+- `page-tabs-root` closes the initial `Accessibility` tab and checks the no-page state: no `Pages` tab list, plain title text `yard` in Title Bar, root hint visible, and `ClosePage` refused at `INFO`.
+- `page-tabs-trace` also checks the `DEBUG` `"root shown"` line in `page-close` when the last page closes.

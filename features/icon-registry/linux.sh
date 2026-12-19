@@ -9,6 +9,17 @@ icons_shot_1x() {
     timeout 8s import -window "$yard_window" "$case_dir/$1.png"
 }
 
+icons_exited() { ! kill -0 "$app_pid" 2>/dev/null; }
+
+icons_close_clean() {
+    [[ -n ${app_pid:-} ]] || return 0
+    timeout 5s xdotool windowactivate --sync "$yard_window"
+    timeout 5s xdotool key --clearmodifiers alt+F4
+    wait_until 15 icons_exited
+    wait "$app_pid" || true
+    app_pid=''
+}
+
 icons_control_crop() {
     local label=$1 out=$2 crop
     crop=$(timeout 12s "$python" - "$app_pid" "$label" <<'PY'
@@ -135,6 +146,7 @@ icons_case() {
             timeout 5s xdotool key --clearmodifiers Escape
             ;;
     esac
+    icons_close_clean
 }
 
 prepare_case() {

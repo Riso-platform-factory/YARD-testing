@@ -7,10 +7,13 @@ function Read-TourTabsNode($Element, $Parent, $Rows) {
     $value = Get-Pattern $Element ([System.Windows.Automation.ValuePattern]::Pattern)
     $textPattern = Get-Pattern $Element ([System.Windows.Automation.TextPattern]::Pattern)
     $description = if ($c.ControlType -eq [System.Windows.Automation.ControlType]::ListItem) { [NativeUiaProperties]::ReadDescription($script:yardHandle, $c.Name) } else { '' }
+    $b = $c.BoundingRectangle
+    $bounds = if ($b.IsEmpty -or [double]::IsNaN($b.X) -or [double]::IsInfinity($b.Width)) { $null } else { @([int]$b.X, [int]$b.Y, [int]$b.Width, [int]$b.Height) }
     $Rows.Add([pscustomobject]@{ id=$id; parent=$Parent; name=$c.Name; description=$description
         role=$c.ControlType.ProgrammaticName; focused=$c.HasKeyboardFocus
         selected=$(if ($selected) { $selected.Current.IsSelected } else { $false })
-        value=$(if ($value) { $value.Current.Value } elseif ($textPattern) { $textPattern.DocumentRange.GetText(-1).Trim() } else { '' }) })
+        value=$(if ($value) { $value.Current.Value } elseif ($textPattern) { $textPattern.DocumentRange.GetText(-1).Trim() } else { '' })
+        bounds=$bounds })
     $walker = [System.Windows.Automation.TreeWalker]::RawViewWalker
     $child = $walker.GetFirstChild($Element)
     while ($child) { Read-TourTabsNode $child $id $Rows; $child = $walker.GetNextSibling($child) }
@@ -75,7 +78,8 @@ function Invoke-TourTabsChild {
         $rows = [System.Collections.Generic.List[object]]::new()
         Read-TourTabsNode $root $null $rows
         ConvertTo-Json -InputObject @($rows.ToArray()) -Depth 8 | Set-Content -Encoding UTF8 (Join-Path $caseDir child-uia.json)
-        if (@($rows | Where-Object { $_.name -eq 'Tours' -and $_.role -eq 'ControlType.List' }).Count) { throw 'Tours claimed own-window root' }
+        if (@($rows | Where-Object { $_.name -eq 'Tours' -and $_.role -in @('ControlType.List', 'ControlType.Button') }).Count) { throw 'Own-window variable must not register Tours view' }
+        if (@($rows | Where-Object { $_.name -eq 'Activity Bar' }).Count) { throw 'Own-window variable must not show Tours Activity Bar' }
         Capture child $root
     } finally {
         if ($child -and -not $child.HasExited) {

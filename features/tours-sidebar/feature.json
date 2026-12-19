@@ -1,0 +1,50 @@
+{
+  "commit": "2d96c37a703fb4339f7e316d59837412872a71be",
+  "tour": "TOURS_SIDEBAR_RUNNER",
+  "lifecycle": "yard",
+  "lifecycle_targets": [
+    "yard_shell",
+    "yard_ui",
+    "cache_tour"
+  ],
+  "build_log": "tours-sidebar",
+  "label": "tours-sidebar",
+  "issues": {
+    "linux": 0,
+    "windows": 0
+  },
+  "cases": {
+    "linux": [
+      "tours-sidebar-fresh",
+      "tours-sidebar-open",
+      "tours-sidebar-enter",
+      "tours-sidebar-variable",
+      "tours-sidebar-vi"
+    ],
+    "windows": [
+      "tours-sidebar-fresh",
+      "tours-sidebar-open",
+      "tours-sidebar-enter",
+      "tours-sidebar-variable",
+      "tours-sidebar-vi"
+    ]
+  },
+  "runner": {
+    "tours-sidebar-fresh": {
+      "value": ""
+    },
+    "tours-sidebar-open": {
+      "value": ""
+    },
+    "tours-sidebar-enter": {
+      "value": ""
+    },
+    "tours-sidebar-variable": {
+      "value": ""
+    },
+    "tours-sidebar-vi": {
+      "value": ""
+    }
+  },
+  "check_trace_errors": true
+}

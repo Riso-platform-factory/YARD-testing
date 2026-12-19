@@ -6,15 +6,8 @@ On Linux and Windows, kbnav-palette-and-settings retains the palette Tab/Shift+T
 
 A person still judges focus-ring appearance throughout Settings, complete traversal of structured list/map actions, narrow layouts, and spoken navigation in VoiceOver, Narrator and Orca.
 
-S43 adds the root page tab before the body. Controls and composites now assert that stop on initial entry and forward/backward wrapping; modal launch and dropdown entry account for it too.
+S47 runner update, YARD `2d96c37a703fb4339f7e316d59837412872a71be`:
 
-
-S44 audit: the shared settings-page open check now verifies General. This feature walks distinct controls rather than old section positions, so its six-Tab traversal requires no position rewrite. The new settings-groups keyboard case verifies the stronger page traversal and Tab boundary contract.
-
-
-S45 runner update, YARD `efd8f1c31661bf7d4a68de5cbb52da7c441c828c`:
-
-- The selected tour is Keyboard navigation, with a focusable Cases tab between Pages and card controls.
-
-
-Run 50265084100 follow-up: Removed the assumed extra Cases Tab stop; selecting a tour page already establishes body focus. F6 enters Pages for initial traversal. Normal forward and backward wrapping checks remain. Native desktop reruns remain required; local unit and artifact checks do not establish later interaction outcomes.
+- The root no longer has a page tab; page tours started with a variable have the left side bar closed with `Toggle Left Side Bar` in the title bar and the `Tours` icon in the Activity Bar.
+- `F6` enters the Title Bar on `Toggle Left Side Bar`, then `Tab` visits `Keyboard navigation` (active page tab), `Tours` (Activity Bar icon), the tour's `Cases` tab, and the card controls in drawing order (and `Shift+Tab` walks the exact reverse). `kbnav-controls`, `kbnav-dropdown`, `kbnav-modal`, and `kbnav-composites` assert this order on initial entry and forward/backward wrapping.
+- Every case closes its YARD window cleanly before finishing. Native desktop reruns remain required to confirm runner behavior on Linux and Windows.

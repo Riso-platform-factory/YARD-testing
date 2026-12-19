@@ -365,7 +365,7 @@ function Wait-CmFocus([string]$Name = '', [string]$ControlType = '', [string]$Id
 }
 
 function Tab-ToCmTarget([string]$Name, [string]$ControlType = '') {
-    for ($step = 1; $step -le 12; $step++) {
+    for ($step = 1; $step -le 16; $step++) {
         Send-CmKey Tab
         Start-Sleep -Milliseconds 80
         $f = Get-CmFocusInfo

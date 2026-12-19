@@ -258,11 +258,14 @@ function Run-WbCase([string]$Name) {
         wb-off {
             Start-Yard $feature.tour ''
             Start-Sleep -Milliseconds 400
-            Wait-WbAbsent -Name 'Activity Bar'
+            # S47: yard dev mounts the Tours side bar and its Activity Bar/left toggle;
+            # verify none of window_bars_tour's own bars, toggles, views, or items register.
             Wait-WbAbsent -Name 'Status Bar'
-            Wait-WbAbsent -Name 'Toggle Left Side Bar'
             Wait-WbAbsent -Name 'Toggle Right Side Bar'
             Wait-WbAbsent -Name 'Title Bar · Left'
+            Wait-WbAbsent -Name 'Search' -ControlType 'ControlType.Button'
+            Wait-WbAbsent -Name 'Tasks' -ControlType 'ControlType.Button'
+            Wait-WbAbsent -Name 'Workspace' -ControlType 'ControlType.Button'
             Capture off $script:yardWindow
             Invoke-WbCheck trace off $homePath
         }
@@ -372,12 +375,13 @@ function Run-WbCase([string]$Name) {
             $sb = Wait-WbNode -Name 'Status Bar'
             $lb = Wait-WbNode -Name 'Search' -NotControlType 'ControlType.Button'
             $rb = Wait-WbNode -Name 'Explorer' -NotControlType 'ControlType.Button'
+            Wait-WbAbsent -Name 'Pages' -ControlType 'ControlType.Tab'
+            $midItem = Wait-WbNode -Name 'Title Bar · Middle'
             $origin = Capture-WbScreen joined-open
             $spec = @{
                 origin = $origin
                 title_bar = (Get-WbRect $tb.Current.BoundingRectangle)
-                page_strip = (Get-WbRect (Wait-WbNode -Name 'Pages' -ControlType 'ControlType.Tab').Current.BoundingRectangle)
-                root_tab = (Get-WbRect (Wait-WbNode -Name 'yard' -ControlType 'ControlType.TabItem').Current.BoundingRectangle)
+                title_middle_item = (Get-WbRect $midItem.Current.BoundingRectangle)
                 status_bar = (Get-WbRect $sb.Current.BoundingRectangle)
                 left_side_bar = (Get-WbRect $lb.Current.BoundingRectangle)
                 right_side_bar = (Get-WbRect $rb.Current.BoundingRectangle)
@@ -388,12 +392,15 @@ function Run-WbCase([string]$Name) {
             Click-WbNode (Wait-WbNode -Name 'Toggle Left Side Bar' -ControlType 'ControlType.Button')
             Trace side-bar-show --field side_bar=left --field open=False
             Start-Sleep -Milliseconds 300
+            Wait-WbAbsent -Name 'Pages' -ControlType 'ControlType.Tab'
+            $midItem = Wait-WbNode -Name 'Title Bar · Middle'
+            $rb = Wait-WbNode -Name 'Explorer' -NotControlType 'ControlType.Button'
             $origin2 = Capture-WbScreen joined-left-closed
             $spec2 = @{
                 origin = $origin2
                 title_bar = (Get-WbRect $tb.Current.BoundingRectangle)
-                page_strip = (Get-WbRect (Wait-WbNode -Name 'Pages' -ControlType 'ControlType.Tab').Current.BoundingRectangle)
-                root_tab = (Get-WbRect (Wait-WbNode -Name 'yard' -ControlType 'ControlType.TabItem').Current.BoundingRectangle)
+                title_middle_item = (Get-WbRect $midItem.Current.BoundingRectangle)
+                right_side_bar = (Get-WbRect $rb.Current.BoundingRectangle)
                 status_bar = (Get-WbRect $sb.Current.BoundingRectangle)
                 sample_left_x = $sampleLeftX
             } | ConvertTo-Json -Compress -Depth 4
@@ -547,11 +554,12 @@ function Run-WbCase([string]$Name) {
             [void](Wait-WbNode -Name 'Explorer' -NotControlType 'ControlType.Button')
             Capture page-remembered $script:yardWindow
 
-            # Close Workspace and verify bar middles return.
+            # Close Workspace and verify bar middles return and Pages strip disappears.
             Click-WbNode (Wait-WbNode -Name 'Close Workspace' -ControlType 'ControlType.Button')
             Trace page-close --field page=workspace --message closed
             Wait-WbAbsent -Name 'Close Workspace' -ControlType 'ControlType.Button'
             Wait-WbAbsent -Name 'a.rs'
+            Wait-WbAbsent -Name 'Pages' -ControlType 'ControlType.Tab'
             [void](Wait-WbNode -Name 'Title Bar · Middle')
             [void](Wait-WbNode -Name 'Status Bar · Middle')
             Capture page-closed $script:yardWindow
@@ -559,6 +567,7 @@ function Run-WbCase([string]$Name) {
 
         default { throw "Unknown window-bars case '$Name'" }
     }
+    Close-WbClean
 }
 
 function Run-FeatureCase([string]$Name) {

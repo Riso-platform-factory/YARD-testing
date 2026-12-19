@@ -51,7 +51,7 @@ def observe(image, expected, pid=None):
     processed = image.with_name(image.stem + '-caption.png')
     # The card is at the left. Avoid the large blank canvas and give muted
     # captions full contrast; never change the text or synthesize a pixel.
-    subprocess.run(['convert', str(image), '-crop', '1280x+0+0', '+repage',
+    subprocess.run(['convert', str(image), '-crop', '1400x+0+0', '+repage',
                     '-colorspace', 'Gray', '-threshold', '65%', str(processed)],
                    check=True, timeout=8, stderr=subprocess.DEVNULL)
     text = subprocess.check_output(['tesseract', str(processed), 'stdout', '--psm', '6'],

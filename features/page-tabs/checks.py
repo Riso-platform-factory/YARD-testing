@@ -8,11 +8,17 @@ sys.path.insert(0, str(Path(__file__).resolve().parents[2] / 'scripts'))
 from atspi_text import read_atspi_text, display_text
 
 
-NAMES = {'en': ('Pages', 'Settings', 'Close Settings', 'Search settings'),
-         'vi': ('Các trang', 'Cài đặt', 'Đóng Cài đặt', 'Tìm cài đặt')}
+NAMES = {
+    'en': ('Pages', 'Settings', 'Close Settings', 'Search settings', 'Title Bar',
+           'Choose a tour in the Tours side bar'),
+    'vi': ('Các trang', 'Cài đặt', 'Đóng Cài đặt', 'Tìm cài đặt', 'Thanh tiêu đề',
+           'Chọn một chuyến tham quan trong thanh bên Chuyến tham quan'),
+}
 TABLIST = ('page tab list', 'ControlType.Tab')
 TAB = ('page tab', 'ControlType.TabItem')
 BUTTON = ('push button', 'ControlType.Button')
+GROUP = ('panel', 'grouping', 'section', 'ControlType.Group')
+LABEL = ('label', 'static', 'ControlType.Text')
 
 
 def below(rows, node, ancestor):
@@ -25,19 +31,31 @@ def below(rows, node, ancestor):
 
 
 def check(rows, phase, locale='en', title='Accessibility'):
-    pages, settings, close, search = NAMES[locale]
+    pages, settings, close, search, title_bar_name, hint = NAMES[locale]
     lists = [r for r in rows if r['role'] in TABLIST and r['name'] == pages]
+    title_bars = [r for r in rows if r['role'] in GROUP and r['name'] == title_bar_name]
+    if phase == 'tour-closed':
+        assert not lists, 'Pages tab list must be absent when no page is open'
+        assert not any(r['role'] in TAB and r['name'] in ('yard', title, settings)
+                       for r in rows), 'Unexpected page tab when no page is open'
+        assert len(title_bars) == 1, 'Expected one named Title Bar group'
+        assert any(r['role'] in LABEL and display_text(r) == 'yard' and below(rows, r, title_bars[0])
+                   for r in rows), 'Window title text missing from Title Bar with no page open'
+        assert not any(r['name'] == search for r in rows), 'Hidden Settings body remains exposed'
+        assert any(display_text(r) == hint for r in rows), 'Root hint label missing with no page open'
+        return
     assert len(lists) == 1, 'Expected one named Pages tab list'
     tabs = [r for r in rows if r['role'] in TAB and below(rows, r, lists[0])]
     opened = phase in ('settings', 'escaped', 'root-open')
-    root_title = 'yard'
-    expected = [root_title] if phase == 'tour-closed' else [root_title, title] + ([settings] if opened else [])
+    expected = [title] + ([settings] if opened else [])
     assert [r['name'] for r in tabs] == expected, 'Wrong tab count/order/names'
-    selected = root_title if phase == 'tour-closed' else settings if phase in ('settings', 'escaped') else title
+    selected = settings if phase in ('settings', 'escaped') else title
     assert [r['name'] for r in tabs if r['selected']] == [selected], 'Wrong native tab selection'
-    assert not any(r['role'] in BUTTON and below(rows, r, tabs[0]) for r in rows), 'Root tab has a close button'
+    if title_bars:
+        assert not any(r['role'] in LABEL and display_text(r) == 'yard' and below(rows, r, title_bars[0])
+                       for r in rows), 'Window title text must be hidden while a page is open'
     if selected == settings:
-        assert any(r['name'] == close and r['role'] in BUTTON and below(rows, r, tabs[2])
+        assert any(r['name'] == close and r['role'] in BUTTON and below(rows, r, tabs[1])
                    for r in rows), 'Missing named Settings tab close button'
         assert any(r['name'] == settings and r['role'] in ('panel', 'pane', 'ControlType.Pane')
                    for r in rows), 'Selected Settings body absent'
@@ -50,9 +68,12 @@ def check(rows, phase, locale='en', title='Accessibility'):
                        and any(below(rows, r, body) for body in bodies)
                        for r in rows), 'Settings has a standalone close button'
     else:
+        close_title = f'Close {title}' if locale == 'en' else f'Đóng {title}'
+        assert any(r['name'] == close_title and r['role'] in BUTTON and below(rows, r, tabs[0])
+                   for r in rows), 'Missing named page tab close button'
         assert not any(r['name'] == search for r in rows), 'Hidden Settings body remains exposed'
         if phase in ('returned', 'root-open'):
-            assert any(r['name'] == 'Name' and r['focused'] for r in rows), 'Root Name focus not restored'
+            assert any(r['name'] == 'Name' and r['focused'] for r in rows), 'Page Name focus not restored'
 
 
 def trace_check(directory):
@@ -66,6 +87,10 @@ def trace_check(directory):
     for via in ('key', 'open', 'close'):
         assert any(r.get('fields', {}).get('via') == via and r['fields'].get('page')
                    for r in selections), 'Missing page-select via=' + via
+    assert any(r.get('kind') == 'line' and r.get('level') == 'DEBUG'
+               and r.get('message') == 'root shown'
+               and groups.get(r.get('group'), {}).get('name') == 'page-close'
+               for r in rows), 'Missing DEBUG root shown line on closing last page'
     assert any(r.get('kind') == 'line' and r.get('level') == 'INFO'
                and r.get('message') == 'refused'
                and r.get('fields', {}).get('reason') == 'the root cannot be closed'

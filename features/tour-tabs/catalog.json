@@ -804,6 +804,7 @@
   ],
   "labels": {
     "en": {
+      "hint": "Choose a tour in the Tours side bar",
       "title": "Tours",
       "search": "Search tours",
       "own_window": "Own window",
@@ -939,6 +940,7 @@
       "case.window_bars_tour.joined": "Open each sidebar: title and status bars share its color and border over that side, while middle items stay in the center segment."
     },
     "vi": {
+      "hint": "Chọn một chuyến tham quan trong thanh bên Chuyến tham quan",
       "title": "Các chuyến tham quan",
       "search": "Tìm chuyến tham quan",
       "own_window": "Cửa sổ riêng",

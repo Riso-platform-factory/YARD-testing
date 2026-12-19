@@ -13,8 +13,19 @@ a11y_prefs_panel_ocr() {
     local image=$1
     shift
     timeout 8s import -window "$yard_window" -resize 200% "$case_dir/$image-2x.png" &&
-        timeout 6s convert "$case_dir/$image-2x.png" -crop 880x440+0+0 +repage -colorspace gray "$case_dir/$image-panel.png" &&
+        timeout 6s convert "$case_dir/$image-2x.png" -crop 1260x800+0+0 +repage -colorspace gray "$case_dir/$image-panel.png" &&
         a11y_prefs_check panel-ocr tesseract "$case_dir/$image-panel.png" "$@"
+}
+
+a11y_prefs_exited() { ! kill -0 "$app_pid" 2>/dev/null; }
+
+a11y_prefs_close_clean() {
+    [[ -n ${app_pid:-} ]] || return 0
+    timeout 5s xdotool windowactivate --sync "$yard_window"
+    timeout 5s xdotool key --clearmodifiers alt+F4
+    wait_until 15 a11y_prefs_exited
+    wait "$app_pid" || true
+    app_pid=''
 }
 
 a11y_prefs_wait_panel() {
@@ -173,12 +184,14 @@ a11y_prefs_case() {
             trace a11y-apply --field high_contrast=False --field reduce_motion=True --field text_scale=1.0
             a11y_prefs_wait_panel rm-on 'reduced motion\W+on'
 
-            # Tab into the TextInput and confirm the caret stays steady across 1.1 seconds.
-            timeout 5s xdotool key --clearmodifiers Tab
-            sleep 0.35
-            local crop
+            # Click the TextInput directly (S47 Activity Bar shifts Tab order and page open
+            # already focuses the first control) and confirm the caret stays steady across 1.1s.
+            local crop cx cy
             crop=$(a11y_prefs_input_bounds)
             printf 'TextInput screen crop: %s\n' "$crop"
+            read -r cx cy < <("$python" -c 'import re, sys; w, h, x, y = map(int, re.findall(r"\d+", sys.argv[1])); print(x + w // 2, y + h // 2)' "$crop")
+            timeout 5s xdotool mousemove "$cx" "$cy" click 1
+            sleep 0.35
             timeout 8s import -window root -crop "$crop" "$case_dir/caret-rm-1.png"
             sleep 0.55
             timeout 8s import -window root -crop "$crop" "$case_dir/caret-rm-2.png"
@@ -196,8 +209,6 @@ a11y_prefs_case() {
             a11y_prefs_check write-settings "$home" "$s_off"
             trace a11y-apply --field reduce_motion=False
             a11y_prefs_wait_panel rm-off 'reduced motion\W+off'
-            local cx cy
-            read -r cx cy < <("$python" -c 'import re, sys; w, h, x, y = map(int, re.findall(r"\d+", sys.argv[1])); print(x + w // 2, y + h // 2)' "$crop")
             timeout 5s xdotool mousemove "$cx" "$cy" click 1
             sleep 0.25
             local frames=() idx
@@ -221,6 +232,7 @@ a11y_prefs_case() {
             a11y_prefs_wait_panel scale-off 'text scale\W+100%'
             ;;
     esac
+    a11y_prefs_close_clean
 }
 
 prepare_case() {

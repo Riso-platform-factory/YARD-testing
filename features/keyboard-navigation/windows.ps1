@@ -173,6 +173,18 @@ function Capture-KbNavRect([string]$Image, $Bounds, [int]$Pad = 6) {
     }
 }
 
+function Close-KbNavClean {
+    if (-not $script:app) { return }
+    if (-not $script:app.CloseMainWindow()) { throw 'Could not close YARD window cleanly.' }
+    if (-not $script:app.WaitForExit(15000) -or $script:app.ExitCode -ne 0) {
+        throw "YARD did not exit cleanly (HasExited=$($script:app.HasExited))."
+    }
+    $script:app.Dispose()
+    $script:app = $null
+    $script:yardWindow = $null
+    $script:yardHandle = [IntPtr]::Zero
+}
+
 function Run-KbNavCase([string]$Name) {
     $previousLifecycle = $env:YARD_LIFECYCLE
     $env:YARD_LIFECYCLE = "$previousLifecycle,yard_shell=trace,yard_ui=trace"
@@ -203,9 +215,14 @@ function Run-KbNavCase([string]$Name) {
                 Capture-KbNavRect 'button-click' $beforeRect
                 Invoke-KbNavCheck ring (Join-Path $caseDir 'button-click.png') 'Button after mouse click' absent
 
-                # Tab forward through Cases tab and enabled controls, skipping Disabled and wrapping to Button.
+                # S47: F6 lands on Toggle Left Side Bar; Tab visits page tab, Tours icon,
+                # Cases tab, and enabled controls, skipping Disabled and wrapping back.
                 Send-KbNavKey F6
+                [void](Wait-KbNavFocus -Name 'Toggle Left Side Bar' -ControlType 'ControlType.Button')
+                Send-KbNavKey Tab
                 [void](Wait-KbNavFocus -Name 'Keyboard navigation')
+                Send-KbNavKey Tab
+                [void](Wait-KbNavFocus -Name 'Tours' -ControlType 'ControlType.Button')
                 Send-KbNavKey Tab
                 [void](Wait-KbNavFocus -Name 'controls' -ControlType 'ControlType.TabItem')
                 Send-KbNavKey Tab
@@ -231,11 +248,16 @@ function Run-KbNavCase([string]$Name) {
                 Send-KbNavKey Tab
                 $fInput = Wait-KbNavFocus -Name 'Tour input'
 
-                # Wrap skips Disabled and returns through Keyboard navigation and Cases tab to Button.
+                # Wrap skips Disabled and returns through Toggle Left Side Bar, Keyboard navigation,
+                # Tours, and Cases tab to Button.
                 Send-KbNavKey Tab
                 [void](Wait-KbNavFocus -Name 'Dismiss')
                 Send-KbNavKey Tab
+                [void](Wait-KbNavFocus -Name 'Toggle Left Side Bar' -ControlType 'ControlType.Button')
+                Send-KbNavKey Tab
                 [void](Wait-KbNavFocus -Name 'Keyboard navigation')
+                Send-KbNavKey Tab
+                [void](Wait-KbNavFocus -Name 'Tours' -ControlType 'ControlType.Button')
                 Send-KbNavKey Tab
                 [void](Wait-KbNavFocus -Name 'controls' -ControlType 'ControlType.TabItem')
                 Send-KbNavKey Tab
@@ -245,7 +267,11 @@ function Run-KbNavCase([string]$Name) {
                 Send-KbNavKey Tab @('Shift')
                 [void](Wait-KbNavFocus -Name 'controls' -ControlType 'ControlType.TabItem')
                 Send-KbNavKey Tab @('Shift')
+                [void](Wait-KbNavFocus -Name 'Tours' -ControlType 'ControlType.Button')
+                Send-KbNavKey Tab @('Shift')
                 [void](Wait-KbNavFocus -Name 'Keyboard navigation')
+                Send-KbNavKey Tab @('Shift')
+                [void](Wait-KbNavFocus -Name 'Toggle Left Side Bar' -ControlType 'ControlType.Button')
                 Send-KbNavKey Tab @('Shift')
                 [void](Wait-KbNavFocus -Name 'Dismiss')
                 Send-KbNavKey Tab @('Shift')
@@ -283,7 +309,11 @@ function Run-KbNavCase([string]$Name) {
                 Send-KbNavKey Tab
                 [void](Wait-KbNavFocus -Name 'Dismiss')
                 Send-KbNavKey Tab
+                [void](Wait-KbNavFocus -Name 'Toggle Left Side Bar' -ControlType 'ControlType.Button')
+                Send-KbNavKey Tab
                 [void](Wait-KbNavFocus -Name 'Keyboard navigation')
+                Send-KbNavKey Tab
+                [void](Wait-KbNavFocus -Name 'Tours' -ControlType 'ControlType.Button')
                 Send-KbNavKey Tab
                 [void](Wait-KbNavFocus -Name 'controls' -ControlType 'ControlType.TabItem')
                 Send-KbNavKey Tab
@@ -291,7 +321,11 @@ function Run-KbNavCase([string]$Name) {
                 Send-KbNavKey Tab @('Shift')
                 [void](Wait-KbNavFocus -Name 'controls' -ControlType 'ControlType.TabItem')
                 Send-KbNavKey Tab @('Shift')
+                [void](Wait-KbNavFocus -Name 'Tours' -ControlType 'ControlType.Button')
+                Send-KbNavKey Tab @('Shift')
                 [void](Wait-KbNavFocus -Name 'Keyboard navigation')
+                Send-KbNavKey Tab @('Shift')
+                [void](Wait-KbNavFocus -Name 'Toggle Left Side Bar' -ControlType 'ControlType.Button')
                 Send-KbNavKey Tab @('Shift')
                 [void](Wait-KbNavFocus -Name 'Dismiss')
                 Send-KbNavKey Tab @('Shift')
@@ -304,7 +338,11 @@ function Run-KbNavCase([string]$Name) {
                 Start-Yard $feature.tour controls
                 Trace keyboard-nav-tour-init --field mode=controls
                 Send-KbNavKey F6
+                [void](Wait-KbNavFocus -Name 'Toggle Left Side Bar' -ControlType 'ControlType.Button')
+                Send-KbNavKey Tab
                 [void](Wait-KbNavFocus -Name 'Keyboard navigation')
+                Send-KbNavKey Tab
+                [void](Wait-KbNavFocus -Name 'Tours' -ControlType 'ControlType.Button')
                 Send-KbNavKey Tab
                 [void](Wait-KbNavFocus -Name 'controls' -ControlType 'ControlType.TabItem')
                 foreach ($i in 1..4) { Send-KbNavKey Tab }
@@ -347,7 +385,11 @@ function Run-KbNavCase([string]$Name) {
                 Trace keyboard-nav-tour-init --field mode=modal
 
                 Send-KbNavKey F6
+                [void](Wait-KbNavFocus -Name 'Toggle Left Side Bar' -ControlType 'ControlType.Button')
+                Send-KbNavKey Tab
                 [void](Wait-KbNavFocus -Name 'Keyboard navigation')
+                Send-KbNavKey Tab
+                [void](Wait-KbNavFocus -Name 'Tours' -ControlType 'ControlType.Button')
                 Send-KbNavKey Tab
                 [void](Wait-KbNavFocus -Name 'modal' -ControlType 'ControlType.TabItem')
                 Send-KbNavKey Tab
@@ -444,9 +486,13 @@ function Run-KbNavCase([string]$Name) {
                 Start-Yard $feature.tour composites
                 Trace keyboard-nav-tour-init --field mode=composites
 
-                # Pages tab -> Cases tab -> card Tab bar (one stop: lands on Alpha).
+                # Toggle Left Side Bar -> page tab -> Tours icon -> Cases tab -> card Tab bar (Alpha).
                 Send-KbNavKey F6
+                [void](Wait-KbNavFocus -Name 'Toggle Left Side Bar' -ControlType 'ControlType.Button')
+                Send-KbNavKey Tab
                 [void](Wait-KbNavFocus -Name 'Keyboard navigation')
+                Send-KbNavKey Tab
+                [void](Wait-KbNavFocus -Name 'Tours' -ControlType 'ControlType.Button')
                 Send-KbNavKey Tab
                 [void](Wait-KbNavFocus -Name 'composites' -ControlType 'ControlType.TabItem')
                 Send-KbNavKey Tab
@@ -511,7 +557,11 @@ function Run-KbNavCase([string]$Name) {
                 Send-KbNavKey Tab
                 [void](Wait-KbNavFocus -Name 'Dismiss')
                 Send-KbNavKey Tab
+                [void](Wait-KbNavFocus -Name 'Toggle Left Side Bar' -ControlType 'ControlType.Button')
+                Send-KbNavKey Tab
                 [void](Wait-KbNavFocus -Name 'Keyboard navigation')
+                Send-KbNavKey Tab
+                [void](Wait-KbNavFocus -Name 'Tours' -ControlType 'ControlType.Button')
                 Send-KbNavKey Tab
                 [void](Wait-KbNavFocus -Name 'composites' -ControlType 'ControlType.TabItem')
                 Send-KbNavKey Tab
@@ -519,6 +569,7 @@ function Run-KbNavCase([string]$Name) {
                 Invoke-KbNavCheck trace composites (Join-Path $caseDir home)
             }
         }
+        Close-KbNavClean
     } finally {
         $env:YARD_LIFECYCLE = $previousLifecycle
     }

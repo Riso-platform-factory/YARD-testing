@@ -8,7 +8,7 @@ cache_card_crop() {
     timeout 8s import -window "$yard_window" -resize 200% "$case_dir/$name-window.png" &&
         read -r width height < <(identify -format '%w %h\n' "$case_dir/$name-window.png") &&
         timeout 6s convert "$case_dir/$name-window.png" \
-            -crop "${width}x$((height / 4))+0+0" +repage "$case_dir/$name.png" &&
+            -crop "${width}x$((height / 2))+0+0" +repage "$case_dir/$name.png" &&
         "$python" "$scripts/results.py" ocr tesseract "$case_dir/$name.png" "$@" --phrase
 }
 

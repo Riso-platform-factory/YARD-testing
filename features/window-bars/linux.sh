@@ -95,7 +95,7 @@ wb_click_popup_row() {
 }
 
 wb_case() {
-    local info left_box right_box tb_box sb_box win_box item_box row_box
+    local info left_box right_box tb_box sb_box mid_box win_box item_box row_box
     local initial_w resized_w reset_w sash_x sash_y snap_x item_id tick1 tick2
     local mid_x toggle_x spec_json
 
@@ -103,11 +103,14 @@ wb_case() {
         wb-off)
             wb_start ''
             sleep 0.4
-            wb_atspi absent --name 'Activity Bar' >/dev/null
+            # S47: yard dev mounts the Tours side bar and its Activity Bar/left toggle;
+            # verify none of window_bars_tour's own bars, toggles, views, or items register.
             wb_atspi absent --name 'Status Bar' >/dev/null
-            wb_atspi absent --name 'Toggle Left Side Bar' >/dev/null
             wb_atspi absent --name 'Toggle Right Side Bar' >/dev/null
             wb_atspi absent --name 'Title Bar · Left' >/dev/null
+            wb_atspi absent --name Search --role 'push button' >/dev/null
+            wb_atspi absent --name Tasks --role 'push button' >/dev/null
+            wb_atspi absent --name Workspace --role 'push button' >/dev/null
             shot off
             wb_check trace off "$case_dir/home"
             ;;
@@ -221,20 +224,19 @@ wb_case() {
             sb_box=$(wb_atspi find --name 'Status Bar')
             left_box=$(wb_atspi find --name Search --not-role 'push button')
             right_box=$(wb_atspi find --name Explorer --not-role 'push button')
-            pages_box=$(wb_atspi find --name Pages --role 'page tab list')
-            root_box=$(wb_atspi find --name yard --role 'page tab')
+            wb_atspi absent --name Pages --role 'page tab list' >/dev/null
+            mid_box=$(wb_atspi find --name 'Title Bar · Middle')
             shot joined-open
             spec_json=$("$python" -c '
 import json, sys
 print(json.dumps({
     "origin": {"x": 0, "y": 0},
     "title_bar": json.loads(sys.argv[1])["bounds"],
-    "page_strip": json.loads(sys.argv[5])["bounds"],
-    "root_tab": json.loads(sys.argv[6])["bounds"],
+    "title_middle_item": json.loads(sys.argv[5])["bounds"],
     "status_bar": json.loads(sys.argv[2])["bounds"],
     "left_side_bar": json.loads(sys.argv[3])["bounds"],
     "right_side_bar": json.loads(sys.argv[4])["bounds"],
-}))' "$tb_box" "$sb_box" "$left_box" "$right_box" "$pages_box" "$root_box")
+}))' "$tb_box" "$sb_box" "$left_box" "$right_box" "$mid_box")
             wb_check joined "$case_dir/joined-open.png" open "$spec_json"
 
             # Close left side bar: title bar left returns to title_bar middle color.
@@ -243,19 +245,20 @@ print(json.dumps({
             wb_atspi click --name 'Toggle Left Side Bar' --role 'push button' >/dev/null
             trace side-bar-show --field side_bar=left --field open=False
             sleep 0.3
-            pages_box=$(wb_atspi find --name Pages --role 'page tab list')
-            root_box=$(wb_atspi find --name yard --role 'page tab')
+            wb_atspi absent --name Pages --role 'page tab list' >/dev/null
+            mid_box=$(wb_atspi find --name 'Title Bar · Middle')
+            right_box=$(wb_atspi find --name Explorer --not-role 'push button')
             shot joined-left-closed
             spec_json=$("$python" -c '
 import json, sys
 print(json.dumps({
     "origin": {"x": 0, "y": 0},
     "title_bar": json.loads(sys.argv[1])["bounds"],
-    "page_strip": json.loads(sys.argv[5])["bounds"],
-    "root_tab": json.loads(sys.argv[6])["bounds"],
+    "title_middle_item": json.loads(sys.argv[5])["bounds"],
+    "right_side_bar": json.loads(sys.argv[4])["bounds"],
     "status_bar": json.loads(sys.argv[2])["bounds"],
     "sample_left_x": int(sys.argv[3]),
-}))' "$tb_box" "$sb_box" "$sample_left_x" unused "$pages_box" "$root_box")
+}))' "$tb_box" "$sb_box" "$sample_left_x" "$right_box" "$mid_box")
             wb_check joined "$case_dir/joined-left-closed.png" closed-left "$spec_json"
             ;;
 
@@ -417,11 +420,12 @@ print(json.dumps({
             wb_atspi find --name Explorer --not-role 'push button' >/dev/null
             shot page-remembered
 
-            # Close Workspace and verify bar middles return.
+            # Close Workspace and verify bar middles return and Pages strip disappears.
             wb_atspi click --name 'Close Workspace' --role 'push button' >/dev/null
             trace page-close --field page=workspace --message closed
             wb_atspi absent --name 'Close Workspace' --role 'push button' >/dev/null
             wb_atspi absent --name 'a.rs' >/dev/null
+            wb_atspi absent --name Pages --role 'page tab list' >/dev/null
             wb_atspi find --name 'Title Bar · Middle' >/dev/null
             wb_atspi find --name 'Status Bar · Middle' >/dev/null
             shot page-closed
@@ -431,6 +435,7 @@ print(json.dumps({
             return 1
             ;;
     esac
+    wb_close_clean
 }
 
 prepare_case() {

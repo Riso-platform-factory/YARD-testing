@@ -18,6 +18,17 @@ colors_wait() {
     wait_until 6 colors_shot_and_check "$image" "$@"
 }
 
+colors_exited() { ! kill -0 "$app_pid" 2>/dev/null; }
+
+colors_close_clean() {
+    [[ -n ${app_pid:-} ]] || return 0
+    timeout 5s xdotool windowactivate --sync "$yard_window"
+    timeout 5s xdotool key --clearmodifiers alt+F4
+    wait_until 15 colors_exited
+    wait "$app_pid" || true
+    app_pid=''
+}
+
 colors_case() {
     local home="$case_dir/home"
     case "$case_name" in
@@ -69,6 +80,7 @@ colors_case() {
             colors_check logs warnings "$home"
             ;;
     esac
+    colors_close_clean
 }
 
 prepare_case() {

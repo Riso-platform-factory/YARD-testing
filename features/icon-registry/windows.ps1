@@ -98,6 +98,18 @@ function Click-IconsControl([string]$Label, $ControlType = $null) {
     Driver-Log "Clicked UI Automation control '$Label'"
 }
 
+function Close-IconsClean {
+    if (-not $script:app) { return }
+    if (-not $script:app.CloseMainWindow()) { throw 'Could not close YARD window cleanly.' }
+    if (-not $script:app.WaitForExit(15000) -or $script:app.ExitCode -ne 0) {
+        throw "YARD did not exit cleanly (HasExited=$($script:app.HasExited))."
+    }
+    $script:app.Dispose()
+    $script:app = $null
+    $script:yardWindow = $null
+    $script:yardHandle = [IntPtr]::Zero
+}
+
 function Run-IconsCase([string]$Name) {
     $homePath = Join-Path $caseDir home
     switch ($Name) {
@@ -194,6 +206,7 @@ function Run-IconsCase([string]$Name) {
             [System.Windows.Forms.SendKeys]::SendWait('{ESC}')
         }
     }
+    Close-IconsClean
 }
 
 function Run-FeatureCase([string]$Name) {

@@ -152,6 +152,14 @@ def snapshot(pid, wid, expect_heading=None, timeout=8.0):
                 and n["bounds"]["y"] < win["y"] + 60
             ]
             tb_bottom = max(top_chrome) if top_chrome else (win["y"] + 34)
+            # S47: page tours mount the Tours Activity Bar left of the body; record its
+            # right edge as body_left and exclude chrome inside the Activity Bar from card controls.
+            activity_bars = [
+                n["bounds"]
+                for n in nodes
+                if n["role"] == "tool bar" and n["name"] == "Activity Bar"
+            ]
+            body_left = max((b["x"] + b["w"] for b in activity_bars), default=win["x"])
             # Filter content-region nodes strictly below the title bar and visible inside window.
             headings, fields, controls = [], [], []
             for n in nodes:
@@ -159,6 +167,10 @@ def snapshot(pid, wid, expect_heading=None, timeout=8.0):
                 if b["y"] < tb_bottom - 2:
                     continue
                 if b["y"] >= win["y"] + win["h"] - 2:
+                    continue
+                if activity_bars and b["x"] + b["w"] <= body_left + 2:
+                    continue
+                if n["role"] == "tool bar" and n["name"] == "Activity Bar":
                     continue
                 if n["role"] in (
                     "frame",
@@ -183,6 +195,7 @@ def snapshot(pid, wid, expect_heading=None, timeout=8.0):
             return {
                 "window": win,
                 "title_bar_bottom": tb_bottom,
+                "body_left": body_left,
                 "headings": headings,
                 "fields": fields,
                 "controls": controls,

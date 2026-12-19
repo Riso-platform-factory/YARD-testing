@@ -80,6 +80,7 @@ print(json.dumps({
     "window": win,
     "scale": 1.0,
     "title_bar_bottom": snap["title_bar_bottom"],
+    "body_left": snap["body_left"],
     "headings": snap["headings"],
     "fields": snap["fields"],
     "controls": snap["controls"],
@@ -99,6 +100,7 @@ print(json.dumps({
     "window": win,
     "scale": 1.0,
     "title_bar_bottom": snap["title_bar_bottom"],
+    "body_left": snap["body_left"],
     "headings": snap["headings"],
     "controls": snap["controls"],
 }))

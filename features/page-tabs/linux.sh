@@ -15,7 +15,13 @@ page_tabs_case() {
     page_tabs_observe root
     a11y select Name --pid "$app_pid"
     a11y focused Name --pid "$app_pid"
-    if [[ $case_name != page-tabs-root ]]; then
+    if [[ $case_name == page-tabs-root ]]; then
+        timeout 5s xdotool key --clearmodifiers ctrl+w
+        page_tabs_observe tour-closed
+        timeout 5s xdotool key --clearmodifiers ctrl+w
+        trace page-close --message refused --level INFO --event-field 'reason=the root cannot be closed'
+        page_tabs_observe tour-closed
+    else
         timeout 5s xdotool key --clearmodifiers ctrl+comma
         page_tabs_observe settings
         timeout 5s xdotool key --clearmodifiers Escape

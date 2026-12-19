@@ -63,6 +63,7 @@ YARD is developed and run by hand on macOS. On Linux and Windows, YARD's runner 
 | #81 `prompt-and-close-guard`: the prompt's default answer, close guards that see changes, and PDF exports at quit | `pocket_tasks`, `printing_tour` (`quit`) | [#103](../../issues/103) | [#104](../../issues/104) |
 | #39 `linux-flatpak`: desktop metadata and AppStream, an offline Flatpak build, and `.deb` and `.rpm` packages | `examples/linux_packaging_fixture` | [#105](../../issues/105) | — (Linux only) |
 | #52 `windows-forced-colors`: in a Windows contrast theme, YARD draws with the theme's own system colors and follows a switch live | `examples/windows_forced_colors_tour` | — (Windows only) | [#106](../../issues/106) |
+| S47 `tours-sidebar`: the dev tour list as a left side bar view (`Tours`), no root page tab, hint root, and live locale switching | `yard dev` (`CACHE_TOUR=1` for variable case) | — | — |
 
 ## How a feature gets here
 

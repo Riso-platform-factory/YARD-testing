@@ -109,7 +109,7 @@ function Capture-A11yRect([string]$Image, $Bounds) {
 
 function Wait-A11yPanelOcr([string]$Image, [string[]]$Patterns) {
     $scale = [DesktopInput]::GetDpiForWindow($script:yardHandle) / 96.0
-    $region = [Drawing.Rectangle]::new(0, 0, [int](460 * $scale), [int](260 * $scale))
+    $region = [Drawing.Rectangle]::new(0, 0, [int](640 * $scale), [int](520 * $scale))
     $panelImage = "$Image-panel"
     $timer = [Diagnostics.Stopwatch]::StartNew()
     do {
@@ -139,6 +139,18 @@ function Wait-A11yPanelColor([string]$Image, [string]$Hex) {
         }
     } while ($timer.Elapsed.TotalSeconds -lt 6)
     throw $last
+}
+
+function Close-A11yPrefsClean {
+    if (-not $script:app) { return }
+    if (-not $script:app.CloseMainWindow()) { throw 'Could not close YARD window cleanly.' }
+    if (-not $script:app.WaitForExit(15000) -or $script:app.ExitCode -ne 0) {
+        throw "YARD did not exit cleanly (HasExited=$($script:app.HasExited))."
+    }
+    $script:app.Dispose()
+    $script:app = $null
+    $script:yardWindow = $null
+    $script:yardHandle = [IntPtr]::Zero
 }
 
 function Run-A11yPrefsCase([string]$Name) {
@@ -224,13 +236,13 @@ function Run-A11yPrefsCase([string]$Name) {
             Trace a11y-apply --field high_contrast=False --field reduce_motion=True --field text_scale=1.0
             Wait-A11yPanelOcr rm-on @('reduced motion\W+on')
 
-            Focus-Window $script:yardHandle
-            [System.Windows.Forms.SendKeys]::SendWait('{TAB}')
-            Start-Sleep -Milliseconds 350
-            $inputEl = Wait-Observation 'focused TextInput' {
+            $inputEl = Wait-Observation 'TextInput in accessibility preferences tour' {
                 $script:yardWindow = [System.Windows.Automation.AutomationElement]::FromHandle($script:yardHandle)
                 Find-Element $script:yardWindow @{ ControlType = $editType; IsOffscreen = $false }
             } 6
+            Focus-Window $script:yardHandle
+            Click-Element $inputEl
+            Start-Sleep -Milliseconds 350
             $bounds = $inputEl.Current.BoundingRectangle
             Capture-A11yRect 'caret-rm-1' $bounds
             Start-Sleep -Milliseconds 550
@@ -313,6 +325,7 @@ function Run-A11yPrefsCase([string]$Name) {
             }
         }
     }
+    Close-A11yPrefsClean
 }
 
 function Run-FeatureCase([string]$Name) {

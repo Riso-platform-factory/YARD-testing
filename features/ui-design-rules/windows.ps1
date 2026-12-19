@@ -142,6 +142,15 @@ function Get-UiSnapshot([string[]]$HeadingNames, [string[]]$OtherNames) {
     } | ForEach-Object { $_.y + $_.h })
     $tbBottom = if ($topChrome.Count -gt 0) { ($topChrome | Measure-Object -Maximum).Maximum } else { $win.y + [int][Math]::Round(34 * $scale) }
 
+    # S47: page tours mount the Tours Activity Bar left of the body; record its
+    # right edge as body_left and exclude Activity Bar controls from card controls.
+    $activityBars = @($all | Where-Object { $_.role -ceq 'ControlType.ToolBar' -and $_.name -ceq 'Activity Bar' })
+    $bodyLeft = if ($activityBars.Count -gt 0) {
+        ($activityBars | ForEach-Object { $_.x + $_.w } | Measure-Object -Maximum).Maximum
+    } else {
+        $win.x
+    }
+
     $headings = [System.Collections.Generic.List[object]]::new()
     $fields = [System.Collections.Generic.List[object]]::new()
     $controls = [System.Collections.Generic.List[object]]::new()
@@ -149,6 +158,8 @@ function Get-UiSnapshot([string[]]$HeadingNames, [string[]]$OtherNames) {
 
     foreach ($n in $all) {
         if ($n.y -lt ($tbBottom - 2) -or $n.y -ge ($win.y + $win.h - 2)) { continue }
+        if ($activityBars.Count -gt 0 -and ($n.x + $n.w) -le ($bodyLeft + 2)) { continue }
+        if ($n.role -ceq 'ControlType.ToolBar' -and $n.name -ceq 'Activity Bar') { continue }
         if ($n.role -cin @('ControlType.Window', 'ControlType.Pane', 'ControlType.Group', 'ControlType.Custom')) { continue }
         if ($n.role -cin @('ControlType.Text', 'ControlType.Header') -and $n.name -cin $HeadingNames) {
             $headings.Add($n)
@@ -165,6 +176,7 @@ function Get-UiSnapshot([string[]]$HeadingNames, [string[]]$OtherNames) {
         window = $win
         scale = $scale
         title_bar_bottom = $tbBottom
+        body_left = $bodyLeft
         headings = $headings.ToArray()
         fields = $fields.ToArray()
         controls = $controls.ToArray()
@@ -224,6 +236,7 @@ function Test-UiTour([string]$TourVar, [string]$TourSlug, [string]$InitSpan, [st
             window = $snap.window
             scale = $snap.scale
             title_bar_bottom = $snap.title_bar_bottom
+            body_left = $snap.body_left
             headings = $snap.headings
             fields = $snap.fields
             controls = $snap.controls
@@ -244,6 +257,7 @@ function Test-UiTour([string]$TourVar, [string]$TourSlug, [string]$InitSpan, [st
             window = $snap.window
             scale = $snap.scale
             title_bar_bottom = $snap.title_bar_bottom
+            body_left = $snap.body_left
             headings = $snap.headings
             fields = $snap.fields
             controls = $snap.controls
@@ -262,6 +276,7 @@ function Test-UiTour([string]$TourVar, [string]$TourSlug, [string]$InitSpan, [st
             window = $snap.window
             scale = $snap.scale
             title_bar_bottom = $snap.title_bar_bottom
+            body_left = $snap.body_left
             headings = $snap.headings
             controls = $snap.controls
         } | ConvertTo-Json -Depth 6 -Compress
