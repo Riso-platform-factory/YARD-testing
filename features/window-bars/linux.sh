@@ -108,8 +108,8 @@ wb_case() {
             wb_atspi absent --name 'Status Bar' >/dev/null
             wb_atspi absent --name 'Toggle Right Side Bar' >/dev/null
             wb_atspi absent --name 'Title Bar · Left' >/dev/null
-            wb_atspi absent --name Search --role 'push button' >/dev/null
-            wb_atspi absent --name Tasks --role 'push button' >/dev/null
+            wb_atspi absent --name Search --role 'push button,toggle button' >/dev/null
+            wb_atspi absent --name Tasks --role 'push button,toggle button' >/dev/null
             wb_atspi absent --name Workspace --role 'push button' >/dev/null
             shot off
             wb_check trace off "$case_dir/home"
@@ -121,48 +121,48 @@ wb_case() {
 
             # At start: Activity Bar with Search/Tasks, both side bars closed, toggles visible.
             wb_atspi find --name 'Activity Bar' >/dev/null
-            wb_atspi find --name 'Toggle Left Side Bar' --role 'push button' >/dev/null
-            wb_atspi find --name 'Toggle Right Side Bar' --role 'push button' >/dev/null
-            wb_atspi find --name Search --role 'push button' >/dev/null
-            info=$(wb_atspi find --name Tasks --role 'push button')
+            wb_atspi find --name 'Toggle Left Side Bar' --role 'push button,toggle button' >/dev/null
+            wb_atspi find --name 'Toggle Right Side Bar' --role 'push button,toggle button' >/dev/null
+            wb_atspi find --name Search --role 'push button,toggle button' >/dev/null
+            info=$(wb_atspi find --name Tasks --role 'push button,toggle button')
             printf 'Tasks activity icon: %s\n' "$info"
-            wb_atspi absent --name Search --not-role 'push button' >/dev/null
-            wb_atspi absent --name Explorer --role 'push button' >/dev/null
-            wb_atspi absent --name Outline --role 'push button' >/dev/null
+            wb_atspi absent --name Search --not-role 'push button,toggle button' >/dev/null
+            wb_atspi absent --name Explorer --role 'push button,toggle button' >/dev/null
+            wb_atspi absent --name Outline --role 'push button,toggle button' >/dev/null
             shot plain-start
 
             # Left toggle opens left side bar on Search (side-bar-show #1).
-            wb_atspi click --name 'Toggle Left Side Bar' --role 'push button' >/dev/null
+            wb_atspi click --name 'Toggle Left Side Bar' --role 'push button,toggle button' >/dev/null
             trace side-bar-show --field side_bar=left --field view=search --field open=True
-            left_box=$(wb_atspi find --name Search --not-role 'push button')
+            left_box=$(wb_atspi find --name Search --not-role 'push button,toggle button')
             printf 'Left side bar Search opened: %s\n' "$left_box"
 
             # Right toggle opens right side bar on Explorer (#2) and shows view icons in title bar.
-            wb_atspi click --name 'Toggle Right Side Bar' --role 'push button' >/dev/null
+            wb_atspi click --name 'Toggle Right Side Bar' --role 'push button,toggle button' >/dev/null
             trace side-bar-show --field side_bar=right --field view=explorer --field open=True
-            wb_atspi find --name Explorer --not-role 'push button' >/dev/null
-            wb_atspi find --name Explorer --role 'push button' >/dev/null
-            wb_atspi find --name Outline --role 'push button' >/dev/null
+            wb_atspi find --name Explorer --not-role 'push button,toggle button' >/dev/null
+            wb_atspi find --name Explorer --role 'push button,toggle button' >/dev/null
+            wb_atspi find --name Outline --role 'push button,toggle button' >/dev/null
 
             # Switch right side bar to Outline (#3), then close via right toggle (#4).
-            wb_atspi click --name Outline --role 'push button' >/dev/null
+            wb_atspi click --name Outline --role 'push button,toggle button' >/dev/null
             trace side-bar-show --field side_bar=right --field view=outline --field open=True
-            wb_atspi find --name Outline --not-role 'push button' >/dev/null
-            wb_atspi click --name 'Toggle Right Side Bar' --role 'push button' >/dev/null
+            wb_atspi find --name Outline --not-role 'push button,toggle button' >/dev/null
+            wb_atspi click --name 'Toggle Right Side Bar' --role 'push button,toggle button' >/dev/null
             trace side-bar-show --field side_bar=right --field open=False
-            wb_atspi absent --name Outline --role 'push button' >/dev/null
-            wb_atspi absent --name Explorer --role 'push button' >/dev/null
+            wb_atspi absent --name Outline --role 'push button,toggle button' >/dev/null
+            wb_atspi absent --name Explorer --role 'push button,toggle button' >/dev/null
 
             # Activity Bar icons: switch to Tasks (#5), close on shown view (#6), reopen on Tasks (#7).
-            wb_atspi click --name Tasks --role 'push button' >/dev/null
+            wb_atspi click --name Tasks --role 'push button,toggle button' >/dev/null
             trace side-bar-show --field side_bar=left --field view=tasks --field open=True
-            wb_atspi find --name Tasks --not-role 'push button' >/dev/null
-            wb_atspi click --name Tasks --role 'push button' >/dev/null
+            wb_atspi find --name Tasks --not-role 'push button,toggle button' >/dev/null
+            wb_atspi click --name Tasks --role 'push button,toggle button' >/dev/null
             trace side-bar-show --field side_bar=left --field open=False
-            wb_atspi absent --name Tasks --not-role 'push button' >/dev/null
-            wb_atspi click --name Tasks --role 'push button' >/dev/null
+            wb_atspi absent --name Tasks --not-role 'push button,toggle button' >/dev/null
+            wb_atspi click --name Tasks --role 'push button,toggle button' >/dev/null
             trace side-bar-show --field side_bar=left --field view=tasks --field open=True --minimum 2
-            wb_atspi find --name Tasks --not-role 'push button' >/dev/null
+            wb_atspi find --name Tasks --not-role 'push button,toggle button' >/dev/null
 
             # Keyboard toggles: Ctrl+B closes (#8) and reopens (#9) left; Ctrl+Alt+B opens (#10) and closes (#11) right.
             wb_key ctrl+b
@@ -175,13 +175,13 @@ wb_case() {
             trace side-bar-show --field side_bar=right --field open=False --minimum 2
 
             # Sash resize, double-click reset, and snap-close below 10rem.
-            left_box=$(wb_atspi find --name Tasks --not-role 'push button')
+            left_box=$(wb_atspi find --name Tasks --not-role 'push button,toggle button')
             initial_w=$(wb_json_field "$left_box" bounds.w)
             sash_x=$(( $(wb_json_field "$left_box" bounds.x) + initial_w ))
             sash_y=$(( $(wb_json_field "$left_box" bounds.y) + $(wb_json_field "$left_box" bounds.h) / 2 ))
             wb_drag "$sash_x" "$sash_y" $((sash_x + 70)) "$sash_y"
             sleep 0.25
-            left_box=$(wb_atspi find --name Tasks --not-role 'push button')
+            left_box=$(wb_atspi find --name Tasks --not-role 'push button,toggle button')
             resized_w=$(wb_json_field "$left_box" bounds.w)
             printf 'Sash drag width: initial=%s resized=%s\n' "$initial_w" "$resized_w"
             (( resized_w >= initial_w + 35 )) || {
@@ -192,7 +192,7 @@ wb_case() {
             sash_x=$(( $(wb_json_field "$left_box" bounds.x) + resized_w ))
             timeout 5s xdotool mousemove "$sash_x" "$sash_y" click --repeat 2 --delay 60 1
             sleep 0.25
-            left_box=$(wb_atspi find --name Tasks --not-role 'push button')
+            left_box=$(wb_atspi find --name Tasks --not-role 'push button,toggle button')
             reset_w=$(wb_json_field "$left_box" bounds.w)
             printf 'Sash double-click reset width: %s (initial=%s)\n' "$reset_w" "$initial_w"
             (( reset_w >= initial_w - 8 && reset_w <= initial_w + 8 )) || {
@@ -207,23 +207,23 @@ wb_case() {
             snap_x=$(( $(wb_json_field "$left_box" bounds.x) + 40 ))
             wb_drag "$sash_x" "$sash_y" "$snap_x" "$sash_y"
             trace side-bar-show --field side_bar=left --field open=False --minimum 3
-            wb_atspi absent --name Tasks --not-role 'push button' >/dev/null
+            wb_atspi absent --name Tasks --not-role 'push button,toggle button' >/dev/null
             shot plain-after-sash
             ;;
 
         wb-joined)
             wb_start joined
             trace window-bars-tour-register
-            wb_atspi click --name 'Toggle Left Side Bar' --role 'push button' >/dev/null
+            wb_atspi click --name 'Toggle Left Side Bar' --role 'push button,toggle button' >/dev/null
             trace side-bar-show --field side_bar=left --field open=True
-            wb_atspi click --name 'Toggle Right Side Bar' --role 'push button' >/dev/null
+            wb_atspi click --name 'Toggle Right Side Bar' --role 'push button,toggle button' >/dev/null
             trace side-bar-show --field side_bar=right --field open=True
             sleep 0.3
 
             tb_box=$(wb_atspi find --name 'Title Bar')
             sb_box=$(wb_atspi find --name 'Status Bar')
-            left_box=$(wb_atspi find --name Search --not-role 'push button')
-            right_box=$(wb_atspi find --name Explorer --not-role 'push button')
+            left_box=$(wb_atspi find --name Search --not-role 'push button,toggle button')
+            right_box=$(wb_atspi find --name Explorer --not-role 'push button,toggle button')
             wb_atspi absent --name Pages --role 'page tab list' >/dev/null
             mid_box=$(wb_atspi find --name 'Title Bar · Middle')
             shot joined-open
@@ -242,12 +242,12 @@ print(json.dumps({
             # Close left side bar: title bar left returns to title_bar middle color.
             local sample_left_x
             sample_left_x=$(( $(wb_json_field "$left_box" bounds.x) + 12 ))
-            wb_atspi click --name 'Toggle Left Side Bar' --role 'push button' >/dev/null
+            wb_atspi click --name 'Toggle Left Side Bar' --role 'push button,toggle button' >/dev/null
             trace side-bar-show --field side_bar=left --field open=False
             sleep 0.3
             wb_atspi absent --name Pages --role 'page tab list' >/dev/null
             mid_box=$(wb_atspi find --name 'Title Bar · Middle')
-            right_box=$(wb_atspi find --name Explorer --not-role 'push button')
+            right_box=$(wb_atspi find --name Explorer --not-role 'push button,toggle button')
             shot joined-left-closed
             spec_json=$("$python" -c '
 import json, sys
@@ -416,8 +416,8 @@ print(json.dumps({
             wb_atspi absent --name 'Close Workspace' --role 'push button' >/dev/null
             wb_atspi click --name Workspace --role 'push button' >/dev/null
             wb_atspi find --name 'Close Workspace' --role 'push button' >/dev/null
-            wb_atspi find --name Search --not-role 'push button' >/dev/null
-            wb_atspi find --name Explorer --not-role 'push button' >/dev/null
+            wb_atspi find --name Search --not-role 'push button,toggle button' >/dev/null
+            wb_atspi find --name Explorer --not-role 'push button,toggle button' >/dev/null
             shot page-remembered
 
             # Close Workspace and verify bar middles return and Pages strip disappears.

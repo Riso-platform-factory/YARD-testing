@@ -29,3 +29,6 @@ S44 audit: this feature checks the A11Y tour root, text inputs, palette and moda
 
 
 Run 50265084100 follow-up: Shared native UIA helper can read ListItem FullDescription, the AccessKit description property; HelpText is its placeholder property. Native desktop reruns remain required; local unit and artifact checks do not establish later interaction outcomes.
+
+
+Run 50470790493 follow-up: Windows `NativeUiaProperties::ReadForElement` now matches the walked UIA element by RuntimeId (with ControlType fallback) instead of name-only `FindFirst`. Under S47, Title Bar `Button` `"Toggle Left Side Bar"` precedes the Command palette `ListItem` of the same name in tree order; matching the walked element prevents reading `PositionInSet=0, SizeOfSet=0` from the Title Bar button.

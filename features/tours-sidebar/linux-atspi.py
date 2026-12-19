@@ -76,6 +76,8 @@ def snapshot(pid):
             role=node.get_role_name(),
             focused=state.contains(Atspi.StateType.FOCUSED),
             selected=state.contains(Atspi.StateType.SELECTED),
+            pressed=state.contains(Atspi.StateType.PRESSED),
+            checked=state.contains(Atspi.StateType.CHECKED),
             text=content,
             value=content if node.get_role_name() in ('entry', 'text') else '',
             bounds=[b.x, b.y, b.width, b.height] if b else None,

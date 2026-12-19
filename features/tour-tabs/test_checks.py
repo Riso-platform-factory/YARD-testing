@@ -11,7 +11,7 @@ from plan import plan
 def tree(system='linux', locale='en', query=''):
     labels = CATALOG['labels'][locale]
     rows = []
-    roles = (('list', 'entry', 'grouping', 'list item', 'label', 'push button')
+    roles = (('list', 'entry', 'grouping', 'list item', 'label', 'toggle button')
              if system == 'linux' else
              ('ControlType.List', 'ControlType.Edit', 'ControlType.Group', 'ControlType.ListItem',
               'ControlType.Text', 'ControlType.Button'))
@@ -23,7 +23,8 @@ def tree(system='linux', locale='en', query=''):
         return row['id']
     title_bar = add(TITLE_BAR[locale], roles[2], bounds=[0, 0, 1024, 32])
     add('yard', roles[4], title_bar)
-    add(labels['title'], roles[5], selected=True, bounds=[8, 40, 24, 24])
+    icon_state = dict(pressed=True, checked=False) if system == 'linux' else dict(toggle_state='On')
+    add(labels['title'], roles[5], bounds=[8, 40, 24, 24], **icon_state)
     sidebar = add(labels['title'], roles[2], bounds=[48, 32, 256, 700])
     add(labels['search'], roles[1], sidebar, value=query, bounds=[56, 40, 240, 32])
     root = add(labels['title'], roles[0], sidebar, bounds=[56, 84, 240, 640])
@@ -69,7 +70,8 @@ class NativeEvidence(unittest.TestCase):
         for system in ('linux', 'windows'):
             for mutation in ('group', 'title', 'description', 'ancestry', 'query',
                              'sidebar-ancestry', 'row-outside-sidebar', 'row-narrow',
-                             'missing-hint', 'missing-title', 'pages-present', 'selected-row'):
+                             'missing-hint', 'missing-title', 'pages-present', 'selected-row',
+                             'old-pin-icon', 'icon-toggled-off'):
                 rows = tree(system)
                 item = next(r for r in rows if r['name'] == 'Layout' and r['description'])
                 if mutation == 'group':
@@ -98,23 +100,52 @@ class NativeEvidence(unittest.TestCase):
                                      value='', selected=False, focused=False, description='', text='', bounds=None))
                 if mutation == 'selected-row':
                     item['selected'] = True
+                if mutation == 'old-pin-icon':
+                    icon = rows[2]
+                    if system == 'linux':
+                        icon.update(role='push button', selected=True, pressed=False, checked=False)
+                    else:
+                        icon['toggle_state'] = None
+                if mutation == 'icon-toggled-off':
+                    icon = rows[2]
+                    if system == 'linux':
+                        icon.update(pressed=False, checked=False)
+                    else:
+                        icon['toggle_state'] = 'Off'
                 with self.subTest(system=system, mutation=mutation), self.assertRaises(AssertionError):
                     list_check(rows)
 
     def test_tabs_require_selection_no_root_tab_and_cases_require_refusal(self):
-        for roles in (('page tab list', 'page tab', 'label', 'grouping', 'push button', 'list', 'list item'),
-                      ('ControlType.Tab', 'ControlType.TabItem', 'ControlType.Text', 'ControlType.Group',
-                       'ControlType.Button', 'ControlType.List', 'ControlType.ListItem')):
-            # Open page: no yard tab, Pages contains only open pages, Tours row follows selection.
+        for system, roles in (
+            ('linux', ('page tab list', 'page tab', 'label', 'grouping', 'toggle button', 'list', 'list item')),
+            ('windows', ('ControlType.Tab', 'ControlType.TabItem', 'ControlType.Text', 'ControlType.Group',
+                         'ControlType.Button', 'ControlType.List', 'ControlType.ListItem')),
+        ):
+            icon_on = dict(pressed=True, checked=False) if system == 'linux' else dict(toggle_state='On')
+            icon_off = dict(pressed=False, checked=False) if system == 'linux' else dict(toggle_state='Off')
+            # Open page: no yard tab, Pages contains only open pages, Tours row and icon follow state.
             rows = [
                 dict(id=0, parent=None, name='Title Bar', role=roles[3], selected=False),
                 dict(id=1, parent=0, name='Pages', role=roles[0], selected=False),
                 dict(id=2, parent=1, name='Data table', role=roles[1], selected=True),
-                dict(id=3, parent=None, name='Tours', role=roles[4], selected=True),
+                dict(id=3, parent=None, name='Tours', role=roles[4], selected=False, **icon_on),
                 dict(id=4, parent=None, name='Tours', role=roles[5], selected=False),
                 dict(id=5, parent=4, name='Data table', role=roles[6], selected=True),
             ]
             tabs_check(rows, ['Data table'], 'Data table')
+            # Linux checked state on toggle button is also accepted.
+            if system == 'linux':
+                checked_rows = copy.deepcopy(rows)
+                checked_rows[3].update(pressed=False, checked=True)
+                tabs_check(checked_rows, ['Data table'], 'Data table')
+            # Old pin icon without toggle state fails when side bar is open.
+            old_open = copy.deepcopy(rows)
+            if system == 'linux':
+                old_open[3].update(role='push button', selected=True, pressed=False, checked=False)
+            else:
+                old_open[3]['toggle_state'] = None
+            with self.assertRaises(AssertionError):
+                tabs_check(old_open, ['Data table'], 'Data table')
             # A stale S43 root tab must fail.
             with_root = copy.deepcopy(rows)
             with_root.insert(2, dict(id=6, parent=1, name='yard', role=roles[1], selected=False))
@@ -125,14 +156,27 @@ class NativeEvidence(unittest.TestCase):
             bad_row[5]['selected'] = False
             with self.assertRaises(AssertionError):
                 tabs_check(bad_row, ['Data table'], 'Data table')
-            # Variable startup: Tours side bar closed, Tours icon unselected.
+            # Variable startup: Tours side bar closed, Tours icon toggled off.
             var_rows = [
                 dict(id=0, parent=None, name='Title Bar', role=roles[3], selected=False),
                 dict(id=1, parent=0, name='Pages', role=roles[0], selected=False),
                 dict(id=2, parent=1, name='Data table', role=roles[1], selected=True),
-                dict(id=3, parent=None, name='Tours', role=roles[4], selected=False),
+                dict(id=3, parent=None, name='Tours', role=roles[4], selected=False, **icon_off),
             ]
             tabs_check(var_rows, ['Data table'], 'Data table', sidebar_closed=True)
+            # Old pin icon without toggle state fails even when side bar is closed.
+            old_var = copy.deepcopy(var_rows)
+            if system == 'linux':
+                old_var[3].update(role='push button', selected=False, pressed=False, checked=False)
+            else:
+                old_var[3]['toggle_state'] = None
+            with self.assertRaises(AssertionError):
+                tabs_check(old_var, ['Data table'], 'Data table', sidebar_closed=True)
+            # Toggled-on icon fails when side bar is closed.
+            bad_var = copy.deepcopy(var_rows)
+            bad_var[3].update(icon_on)
+            with self.assertRaises(AssertionError):
+                tabs_check(bad_var, ['Data table'], 'Data table', sidebar_closed=True)
             # No page open: no Pages list, plain yard title and hint restored.
             empty_rows = [
                 dict(id=0, parent=None, name='Title Bar', role=roles[3], selected=False),

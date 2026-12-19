@@ -13,10 +13,12 @@ function Read-ControlView($Element, $Parent, $Rows, [string]$Phase) {
     $current = $Element.Current
     $id = $Rows.Count
     $role = $current.ControlType.ProgrammaticName -replace '^ControlType\.', ''
+    $runtimeId = [int[]]$Element.GetRuntimeId()
+    $controlTypeId = [int]$current.ControlType.Id
     $selected = Get-Pattern $Element ([System.Windows.Automation.SelectionItemPattern]::Pattern)
     $row = [ordered]@{
         id = $id
-        native_id = ($Element.GetRuntimeId() -join ',')
+        native_id = ($runtimeId -join ',')
         parent = $Parent
         role = $role
         name = $current.Name
@@ -29,14 +31,16 @@ function Read-ControlView($Element, $Parent, $Rows, [string]$Phase) {
             @($bounds.X, $bounds.Y, $bounds.Width, $bounds.Height)
         }
         if ($role -eq 'ListItem') {
-            $values = [NativeUiaProperties]::Read($script:yardHandle, $current.Name,
+            $values = [NativeUiaProperties]::ReadForElement($script:yardHandle, $current.Name,
+                $runtimeId, $controlTypeId,
                 [NativeUiaProperties]::PositionInSet, [NativeUiaProperties]::SizeOfSet)
             $row['position'] = $values[0]
             $row['size'] = $values[1]
         }
     }
     if ($Phase -eq 'tree' -and $role -eq 'TabItem' -and $current.Name -cin @('Overview', 'Details')) {
-        $values = [NativeUiaProperties]::Read($script:yardHandle, $current.Name,
+        $values = [NativeUiaProperties]::ReadForElement($script:yardHandle, $current.Name,
+            $runtimeId, $controlTypeId,
             [NativeUiaProperties]::PositionInSet, [NativeUiaProperties]::SizeOfSet)
         $row['position'] = $values[0]
         $row['size'] = $values[1]
@@ -44,7 +48,8 @@ function Read-ControlView($Element, $Parent, $Rows, [string]$Phase) {
     if (($Phase -eq 'about' -and $current.Name -ceq 'About') -or
         ($Phase -eq 'palette' -and $current.Name -ceq 'Command palette') -or
         ($Phase -eq 'error-toast' -and $current.Name -ceq 'Error from the tour')) {
-        $values = [NativeUiaProperties]::Read($script:yardHandle, $current.Name,
+        $values = [NativeUiaProperties]::ReadForElement($script:yardHandle, $current.Name,
+            $runtimeId, $controlTypeId,
             [NativeUiaProperties]::AriaRole, [NativeUiaProperties]::LiveSetting)
         $row['aria'] = $values[0]
         $row['live'] = $values[1]

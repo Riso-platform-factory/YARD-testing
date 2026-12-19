@@ -19,7 +19,7 @@ def rows(report, feature, os_name):
         if row['status'] == 'PASS':
             try:
                 slug = row['case'][len('tours-sidebar-'):]
-                checks.trace_check(directory, slug)
+                checks.trace_check(directory, slug, os_name=os_name)
             except (AssertionError, ValueError, OSError) as error:
                 row['status'] = 'FAIL'
                 row['detail'] += ' ' + str(error)

@@ -20,6 +20,7 @@ def snapshot(pid):
         b=component.get_extents(Atspi.CoordType.WINDOW) if component else None
         row=dict(id=len(rows),parent=parent,name=node.get_name() or '',description=node.get_description() or '',role=node.get_role_name(),
                  focused=state.contains(Atspi.StateType.FOCUSED),selected=state.contains(Atspi.StateType.SELECTED),
+                 pressed=state.contains(Atspi.StateType.PRESSED),checked=state.contains(Atspi.StateType.CHECKED),
                  text=content,value=content if node.get_role_name() in ('entry','text') else '',bounds=[b.x,b.y,b.width,b.height] if b else None)
         rows.append(row)
         for i in range(node.get_child_count()):
@@ -146,7 +147,7 @@ def run(pid,directory,scenario):
             try:
                 child_rows=wait_for(lambda:snapshot(child) or (_ for _ in ()).throw(AssertionError('No child tree')))
                 assert child!=pid and any(r['role'] in ('frame','window') for r in child_rows),'No second process window'
-                assert not any(r['name']=='Tours' and r['role'] in ('list','list box','push button') for r in child_rows),'Own-window variable must not register Tours view'
+                assert not any(r['name']=='Tours' and r['role'] in ('list','list box','push button','toggle button') for r in child_rows),'Own-window variable must not register Tours view'
                 assert not any(r['name']=='Activity Bar' for r in child_rows),'Own-window variable must not show Tours Activity Bar'
                 (directory/'child-atspi.json').write_text(json.dumps(child_rows,indent=2))
             finally:

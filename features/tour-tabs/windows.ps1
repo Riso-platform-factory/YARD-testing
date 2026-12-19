@@ -4,6 +4,7 @@ if (-not ('NativeUiaProperties' -as [type])) { Add-Type -Path (Join-Path $PSScri
 function Read-TourTabsNode($Element, $Parent, $Rows) {
     $id = $Rows.Count; $c = $Element.Current
     $selected = Get-Pattern $Element ([System.Windows.Automation.SelectionItemPattern]::Pattern)
+    $toggle = Get-Pattern $Element ([System.Windows.Automation.TogglePattern]::Pattern)
     $value = Get-Pattern $Element ([System.Windows.Automation.ValuePattern]::Pattern)
     $textPattern = Get-Pattern $Element ([System.Windows.Automation.TextPattern]::Pattern)
     $description = if ($c.ControlType -eq [System.Windows.Automation.ControlType]::ListItem) { [NativeUiaProperties]::ReadDescription($script:yardHandle, $c.Name) } else { '' }
@@ -12,6 +13,7 @@ function Read-TourTabsNode($Element, $Parent, $Rows) {
     $Rows.Add([pscustomobject]@{ id=$id; parent=$Parent; name=$c.Name; description=$description
         role=$c.ControlType.ProgrammaticName; focused=$c.HasKeyboardFocus
         selected=$(if ($selected) { $selected.Current.IsSelected } else { $false })
+        toggle_state=$(if ($toggle) { $toggle.Current.ToggleState.ToString() } else { $null })
         value=$(if ($value) { $value.Current.Value } elseif ($textPattern) { $textPattern.DocumentRange.GetText(-1).Trim() } else { '' })
         bounds=$bounds })
     $walker = [System.Windows.Automation.TreeWalker]::RawViewWalker

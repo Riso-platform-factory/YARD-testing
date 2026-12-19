@@ -10,6 +10,6 @@ A person still checks the associated desktop JSON editor and completion UI (comp
 The built-in Theme fields now live on Appearance, so both runners select that page. Application settings retain their titled page under the product group; their field selectors are unchanged. Shared open evidence requires the General breadcrumb before navigation.
 
 
-S45 runner update, YARD `2d96c37a703fb4339f7e316d59837412872a71be`:
+S45 runner update, YARD `699be6f0bb08bc2ed0e3212e2bc86a68a5cdcb8a`:
 
 - Description registration may already exist; require its INFO span, then independently verify schema output.

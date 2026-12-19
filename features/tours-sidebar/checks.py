@@ -1,6 +1,7 @@
 """Native accessibility tree and lifecycle trace checks for S47 tours-sidebar."""
 
 import json
+import os
 from pathlib import Path
 import sys
 
@@ -10,6 +11,8 @@ from atspi_text import display_text
 GROUPS = ('panel', 'grouping', 'ControlType.Group')
 TOOLBARS = ('tool bar', 'ControlType.ToolBar')
 BUTTONS = ('push button', 'ControlType.Button')
+TOGGLE_BUTTONS = ('toggle button', 'ControlType.Button')
+ANY_BUTTONS = ('push button', 'toggle button', 'ControlType.Button')
 LISTS = ('list', 'list box', 'ControlType.List')
 ITEMS = ('list item', 'ControlType.ListItem')
 TEXTS = ('label', 'static', 'ControlType.Text')
@@ -94,9 +97,28 @@ def valid_bounds(node):
     return b if isinstance(b, list) and len(b) == 4 and b[2] > 0 and b[3] > 0 else None
 
 
+def view_icon_toggled(icon):
+    """Return True/False from native toggle-button state, or None when absent."""
+    role = icon.get('role')
+    if role == 'ControlType.Button':
+        state = icon.get('toggle_state')
+        if state == 'On':
+            return True
+        if state == 'Off':
+            return False
+        return None
+    if role == 'toggle button':
+        pressed = icon.get('pressed')
+        checked = icon.get('checked')
+        if not isinstance(pressed, bool) and not isinstance(checked, bool):
+            return None
+        return bool(pressed) or bool(checked)
+    return None
+
+
 def check_root_chrome(rows, s, sidebar):
     title_bar = one(rows, s['title_bar'], GROUPS)
-    one(rows, s['toggle_left'], BUTTONS, title_bar)
+    one(rows, s['toggle_left'], ANY_BUTTONS, title_bar)
     assert title_text_nodes(rows, title_bar), 'Title bar must show "yard" as plain text when no page is open'
     assert not any(r['name'] == s['pages'] and r['role'] in TABLISTS for r in rows), (
         'No Pages tab list may exist when no page is open'
@@ -114,7 +136,7 @@ def check_root_chrome(rows, s, sidebar):
 
 def check_open_chrome(rows, s):
     title_bar = one(rows, s['title_bar'], GROUPS)
-    one(rows, s['toggle_left'], BUTTONS, title_bar)
+    one(rows, s['toggle_left'], ANY_BUTTONS, title_bar)
     pages = one(rows, s['pages'], TABLISTS, title_bar)
     tabs = [r for r in rows if r['role'] in TABS and below(rows, r, pages)]
     assert [t['name'] for t in tabs] == [TOUR_TITLE], (
@@ -130,8 +152,10 @@ def check_open_chrome(rows, s):
 
 def check_sidebar_open(rows, s):
     activity_bar = one(rows, s['activity_bar'], TOOLBARS)
-    icon = one(rows, s['tours'], BUTTONS, activity_bar)
-    assert icon.get('selected') is True, f'Activity Bar icon {s["tours"]!r} must be selected while side bar is open'
+    icon = one(rows, s['tours'], TOGGLE_BUTTONS, activity_bar)
+    assert view_icon_toggled(icon) is True, (
+        f'Activity Bar icon {s["tours"]!r} must be toggled on while side bar is open'
+    )
     sidebar = one(rows, s['tours'], GROUPS)
     tours_list = one(rows, s['tours'], LISTS, sidebar)
     one(rows, s['search'], ENTRIES, sidebar)
@@ -150,7 +174,7 @@ def check_tree(rows, phase, locale='en'):
         selected_rows = [r['name'] for r in items if r.get('selected')]
         assert not selected_rows, f'No tour row may be selected when root is shown: {selected_rows}'
         assert not any(
-            r['name'] == s['stale_tours'] and r['role'] in BUTTONS + GROUPS + LISTS
+            r['name'] == s['stale_tours'] and r['role'] in ANY_BUTTONS + GROUPS + LISTS
             for r in rows
         ), f'Stale {s["stale_tours"]!r} label still present under locale {locale!r}'
         assert not hint_nodes(rows, s['stale_hint']), f'Stale hint still present under locale {locale!r}'
@@ -191,8 +215,10 @@ def check_tree(rows, phase, locale='en'):
 
     if phase == 'variable':
         activity_bar = one(rows, s['activity_bar'], TOOLBARS)
-        icon = one(rows, s['tours'], BUTTONS, activity_bar)
-        assert not icon.get('selected'), f'Activity Bar icon {s["tours"]!r} must not be selected while side bar is closed'
+        icon = one(rows, s['tours'], TOGGLE_BUTTONS, activity_bar)
+        assert view_icon_toggled(icon) is False, (
+            f'Activity Bar icon {s["tours"]!r} must be toggled off while side bar is closed'
+        )
         assert not any(r['name'] == s['tours'] and r['role'] in GROUPS for r in rows), (
             'Tours side bar group must start closed under a page tour variable'
         )
@@ -219,14 +245,28 @@ def load_trace(directory):
     return rows
 
 
-def trace_check(directory, case_slug):
+def trace_check(directory, case_slug, os_name=None):
+    directory = Path(directory)
+    home = directory / 'home'
+    resolved_os = os_name or ('windows' if os.name == 'nt' else 'linux')
+    os.environ.setdefault('RESULTS', str(directory.resolve().parent))
+    from results import diagnostic_check
+
+    detail, failed, _, restarts, _ = diagnostic_check(
+        directory.name,
+        resolved_os,
+        None,
+        (),
+        check_trace_errors=True,
+        home=home,
+        check_warnings=True,
+    )
+    assert not failed and not restarts, detail
+
     rows = load_trace(directory)
     groups = [r for r in rows if r.get('kind') == 'group-start']
     lines = [r for r in rows if r.get('kind') == 'line']
     group_by_id = {g['id']: g for g in groups}
-
-    bad = [l for l in lines if l.get('level') in ('WARN', 'ERROR')]
-    assert not bad, f'Unexpected WARN/ERROR lifecycle lines: {bad[:3]}'
 
     def has_group(name, **fields):
         return any(
@@ -259,7 +299,10 @@ def trace_check(directory, case_slug):
         assert has_group('tour-open', tour='cache_tour', via='variable'), (
             'Expected tour-open{tour=cache_tour, via=variable}'
         )
-        assert has_group('page-open', page='tour:cache_tour'), 'Expected page-open for tour:cache_tour'
+        assert has_group('cache-tour-init'), 'Expected cache-tour-init for CACHE_TOUR=1'
+        assert has_group('page-select', page='tour:cache_tour'), (
+            'Expected page-select for tour:cache_tour when started via variable'
+        )
         assert not has_group('tour-list-view'), (
             'Page tour variable starts side bar closed and must not mount tour-list-view'
         )
@@ -287,7 +330,8 @@ def main():
         check_tree(rows, phase, locale)
         print(f'Verified tours-sidebar tree phase={phase} locale={locale} ({len(rows)} nodes).')
     elif cmd == 'trace':
-        trace_check(sys.argv[2], sys.argv[3])
+        os_name = sys.argv[4] if len(sys.argv) > 4 else None
+        trace_check(sys.argv[2], sys.argv[3], os_name=os_name)
         print(f'Verified tours-sidebar trace for {sys.argv[3]}.')
     else:
         raise SystemExit(f'Unknown command {cmd!r}')

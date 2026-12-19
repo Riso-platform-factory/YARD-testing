@@ -75,9 +75,9 @@ def matches(info, name=None, prefix=None, role=None, not_role=None):
         return False
     if prefix is not None and not info["name"].startswith(prefix):
         return False
-    if role is not None and info["role"] != role:
+    if role is not None and info["role"] not in role.split(","):
         return False
-    if not_role is not None and info["role"] == not_role:
+    if not_role is not None and info["role"] in not_role.split(","):
         return False
     return True
 

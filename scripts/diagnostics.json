@@ -113,6 +113,12 @@
       "summary": "`Found no xinput mouse pointers` line(s). The dummy X server has no pointer device."
     },
     {
+      "os": "linux",
+      "level": "WARN",
+      "target": "^yard_shell::system_events$",
+      "message": "system events: (?:power-source|power-saver|network|display-events|sleep-events) unavailable"
+    },
+    {
       "os": "windows",
       "target": "gpui_windows/src/platform\\.rs:",
       "message": "The notification platform is unavailable\\. \\(0x803E0105\\)",

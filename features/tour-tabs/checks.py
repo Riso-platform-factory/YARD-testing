@@ -14,6 +14,7 @@ LIST = ('list', 'list box', 'ControlType.List')
 ITEM = ('list item', 'ControlType.ListItem')
 GROUP = ('panel', 'grouping', 'section', 'ControlType.Group')
 BUTTON = ('push button', 'ControlType.Button')
+TOGGLE_BUTTON = ('toggle button', 'ControlType.Button')
 LABEL = ('label', 'static', 'ControlType.Text')
 TITLE_BAR = {'en': 'Title Bar', 'vi': 'Thanh tiêu đề'}
 PAGES_NAME = {'en': 'Pages', 'vi': 'Các trang'}
@@ -50,10 +51,29 @@ def has_bounds(row):
     return isinstance(b, (list, tuple)) and len(b) == 4 and b[2] > 0 and b[3] > 0
 
 
+def view_icon_toggled(icon):
+    """Return True/False from native toggle-button state, or None when absent."""
+    role = icon.get('role')
+    if role == 'ControlType.Button':
+        state = icon.get('toggle_state')
+        if state == 'On':
+            return True
+        if state == 'Off':
+            return False
+        return None
+    if role == 'toggle button':
+        pressed = icon.get('pressed')
+        checked = icon.get('checked')
+        if not isinstance(pressed, bool) and not isinstance(checked, bool):
+            return None
+        return bool(pressed) or bool(checked)
+    return None
+
+
 def list_check(rows, locale='en', query=''):
     labels = CATALOG['labels'][locale]
-    icon = one(rows, labels['title'], BUTTON)
-    assert icon.get('selected'), 'Tours Activity Bar icon must be selected while side bar is open'
+    icon = one(rows, labels['title'], TOGGLE_BUTTON)
+    assert view_icon_toggled(icon) is True, 'Tours Activity Bar icon must be toggled on while side bar is open'
     sidebar = one(rows, labels['title'], GROUP)
     root = one(rows, labels['title'], LIST)
     assert below(rows, root, sidebar), 'Tours list must live inside the Tours left side bar'
@@ -116,11 +136,13 @@ def tabs_check(rows, titles, selected, locale='en', sidebar_closed=False):
     if sidebar_closed:
         assert not any(r['role'] in LIST and r['name'] == labels['title'] for r in rows), 'Tours side bar must start closed when a page tour variable is set'
         assert not any(r['role'] in GROUP and r['name'] == labels['title'] for r in rows), 'Tours side bar group must be absent when closed'
-        icon = one(rows, labels['title'], BUTTON)
-        assert not icon.get('selected'), 'Tours Activity Bar icon must not be selected while side bar is closed'
+        icon = one(rows, labels['title'], TOGGLE_BUTTON)
+        assert view_icon_toggled(icon) is False, 'Tours Activity Bar icon must be toggled off while side bar is closed'
     else:
         tour_lists = [r for r in rows if r['role'] in LIST and r['name'] == labels['title']]
         if tour_lists:
+            icon = one(rows, labels['title'], TOGGLE_BUTTON)
+            assert view_icon_toggled(icon) is True, 'Tours Activity Bar icon must be toggled on while side bar is open'
             visible = [r for r in rows if r['role'] in ITEM and below(rows, r, tour_lists[0])]
             expected_selected = [selected] if any(r['name'] == selected for r in visible) else []
             assert [r['name'] for r in visible if r['selected']] == expected_selected, 'Selected tour row does not match active page'

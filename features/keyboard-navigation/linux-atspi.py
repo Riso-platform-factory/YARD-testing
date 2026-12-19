@@ -104,7 +104,7 @@ def wait_focus(pid, *, name=None, role=None, identity=None, not_identity=None, t
                 last = info
                 if name is not None and info["name"] != name:
                     continue
-                if role is not None and info["role"] != role:
+                if role is not None and info["role"] not in role.split(","):
                     continue
                 if identity is not None and info["identity"] != identity:
                     continue
@@ -130,7 +130,7 @@ def find_control(pid, name, role=None, timeout=5.0, expected_text=None):
                 r = node.get_role_name() or ""
                 if n:
                     seen.add((r, n))
-                if n == name and (role is None or r == role):
+                if n == name and (role is None or r in role.split(",")):
                     info = describe(node, path)
                     if expected_text is None or info["text"] == expected_text:
                         return info

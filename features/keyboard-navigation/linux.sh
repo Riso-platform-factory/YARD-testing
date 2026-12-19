@@ -68,11 +68,11 @@ kbnav_case() {
             # S47: F6 lands on Toggle Left Side Bar; Tab visits active page tab, Tours Activity Bar
             # icon, Cases tab, and all enabled controls, skipping Disabled and wrapping back.
             kbnav_key F6
-            kbnav_atspi wait-focus --name 'Toggle Left Side Bar' --role 'push button' >/dev/null
+            kbnav_atspi wait-focus --name 'Toggle Left Side Bar' --role 'push button,toggle button' >/dev/null
             kbnav_key Tab
             kbnav_atspi wait-focus --name 'Keyboard navigation' --role 'page tab' >/dev/null
             kbnav_key Tab
-            kbnav_atspi wait-focus --name Tours --role 'push button' >/dev/null
+            kbnav_atspi wait-focus --name Tours --role 'push button,toggle button' >/dev/null
             kbnav_key Tab
             kbnav_atspi wait-focus --name controls --role 'page tab' >/dev/null
             kbnav_key Tab
@@ -110,11 +110,11 @@ kbnav_case() {
             kbnav_key Tab
             kbnav_atspi wait-focus --name Dismiss --role 'push button' >/dev/null
             kbnav_key Tab
-            kbnav_atspi wait-focus --name 'Toggle Left Side Bar' --role 'push button' >/dev/null
+            kbnav_atspi wait-focus --name 'Toggle Left Side Bar' --role 'push button,toggle button' >/dev/null
             kbnav_key Tab
             kbnav_atspi wait-focus --name 'Keyboard navigation' --role 'page tab' >/dev/null
             kbnav_key Tab
-            kbnav_atspi wait-focus --name Tours --role 'push button' >/dev/null
+            kbnav_atspi wait-focus --name Tours --role 'push button,toggle button' >/dev/null
             kbnav_key Tab
             kbnav_atspi wait-focus --name controls --role 'page tab' >/dev/null
             kbnav_key Tab
@@ -124,11 +124,11 @@ kbnav_case() {
             kbnav_key shift+Tab
             kbnav_atspi wait-focus --name controls --role 'page tab' >/dev/null
             kbnav_key shift+Tab
-            kbnav_atspi wait-focus --name Tours --role 'push button' >/dev/null
+            kbnav_atspi wait-focus --name Tours --role 'push button,toggle button' >/dev/null
             kbnav_key shift+Tab
             kbnav_atspi wait-focus --name 'Keyboard navigation' --role 'page tab' >/dev/null
             kbnav_key shift+Tab
-            kbnav_atspi wait-focus --name 'Toggle Left Side Bar' --role 'push button' >/dev/null
+            kbnav_atspi wait-focus --name 'Toggle Left Side Bar' --role 'push button,toggle button' >/dev/null
             kbnav_key shift+Tab
             kbnav_atspi wait-focus --name Dismiss --role 'push button' >/dev/null
             kbnav_key shift+Tab
@@ -165,11 +165,11 @@ kbnav_case() {
             kbnav_key Tab
             kbnav_atspi wait-focus --name Dismiss --role 'push button' >/dev/null
             kbnav_key Tab
-            kbnav_atspi wait-focus --name 'Toggle Left Side Bar' --role 'push button' >/dev/null
+            kbnav_atspi wait-focus --name 'Toggle Left Side Bar' --role 'push button,toggle button' >/dev/null
             kbnav_key Tab
             kbnav_atspi wait-focus --name 'Keyboard navigation' --role 'page tab' >/dev/null
             kbnav_key Tab
-            kbnav_atspi wait-focus --name Tours --role 'push button' >/dev/null
+            kbnav_atspi wait-focus --name Tours --role 'push button,toggle button' >/dev/null
             kbnav_key Tab
             kbnav_atspi wait-focus --name controls --role 'page tab' >/dev/null
             kbnav_key Tab
@@ -177,11 +177,11 @@ kbnav_case() {
             kbnav_key shift+Tab
             kbnav_atspi wait-focus --name controls --role 'page tab' >/dev/null
             kbnav_key shift+Tab
-            kbnav_atspi wait-focus --name Tours --role 'push button' >/dev/null
+            kbnav_atspi wait-focus --name Tours --role 'push button,toggle button' >/dev/null
             kbnav_key shift+Tab
             kbnav_atspi wait-focus --name 'Keyboard navigation' --role 'page tab' >/dev/null
             kbnav_key shift+Tab
-            kbnav_atspi wait-focus --name 'Toggle Left Side Bar' --role 'push button' >/dev/null
+            kbnav_atspi wait-focus --name 'Toggle Left Side Bar' --role 'push button,toggle button' >/dev/null
             kbnav_key shift+Tab
             kbnav_atspi wait-focus --name Dismiss --role 'push button' >/dev/null
             kbnav_key shift+Tab
@@ -196,11 +196,11 @@ kbnav_case() {
 
             # Toggle Left Side Bar -> page tab -> Tours icon -> Cases tab -> card controls in drawing order.
             kbnav_key F6
-            kbnav_atspi wait-focus --name 'Toggle Left Side Bar' --role 'push button' >/dev/null
+            kbnav_atspi wait-focus --name 'Toggle Left Side Bar' --role 'push button,toggle button' >/dev/null
             kbnav_key Tab
             kbnav_atspi wait-focus --name 'Keyboard navigation' --role 'page tab' >/dev/null
             kbnav_key Tab
-            kbnav_atspi wait-focus --name Tours --role 'push button' >/dev/null
+            kbnav_atspi wait-focus --name Tours --role 'push button,toggle button' >/dev/null
             kbnav_key Tab
             kbnav_atspi wait-focus --name controls --role 'page tab' >/dev/null
             kbnav_key Tab Tab Tab Tab
@@ -229,11 +229,11 @@ kbnav_case() {
             trace keyboard-nav-tour-init --field mode=modal
 
             kbnav_key F6
-            kbnav_atspi wait-focus --name 'Toggle Left Side Bar' --role 'push button' >/dev/null
+            kbnav_atspi wait-focus --name 'Toggle Left Side Bar' --role 'push button,toggle button' >/dev/null
             kbnav_key Tab
             kbnav_atspi wait-focus --name 'Keyboard navigation' --role 'page tab' >/dev/null
             kbnav_key Tab
-            kbnav_atspi wait-focus --name Tours --role 'push button' >/dev/null
+            kbnav_atspi wait-focus --name Tours --role 'push button,toggle button' >/dev/null
             kbnav_key Tab
             kbnav_atspi wait-focus --name modal --role 'page tab' >/dev/null
             kbnav_key Tab
@@ -343,11 +343,11 @@ kbnav_case() {
 
             # Toggle Left Side Bar -> page tab -> Tours icon -> Cases tab -> card Tab bar (Alpha).
             kbnav_key F6
-            kbnav_atspi wait-focus --name 'Toggle Left Side Bar' --role 'push button' >/dev/null
+            kbnav_atspi wait-focus --name 'Toggle Left Side Bar' --role 'push button,toggle button' >/dev/null
             kbnav_key Tab
             kbnav_atspi wait-focus --name 'Keyboard navigation' --role 'page tab' >/dev/null
             kbnav_key Tab
-            kbnav_atspi wait-focus --name Tours --role 'push button' >/dev/null
+            kbnav_atspi wait-focus --name Tours --role 'push button,toggle button' >/dev/null
             kbnav_key Tab
             kbnav_atspi wait-focus --name composites --role 'page tab' >/dev/null
             kbnav_key Tab
@@ -426,11 +426,11 @@ kbnav_case() {
             kbnav_key Tab
             kbnav_atspi wait-focus --name Dismiss --role 'push button' >/dev/null
             kbnav_key Tab
-            kbnav_atspi wait-focus --name 'Toggle Left Side Bar' --role 'push button' >/dev/null
+            kbnav_atspi wait-focus --name 'Toggle Left Side Bar' --role 'push button,toggle button' >/dev/null
             kbnav_key Tab
             kbnav_atspi wait-focus --name 'Keyboard navigation' --role 'page tab' >/dev/null
             kbnav_key Tab
-            kbnav_atspi wait-focus --name Tours --role 'push button' >/dev/null
+            kbnav_atspi wait-focus --name Tours --role 'push button,toggle button' >/dev/null
             kbnav_key Tab
             kbnav_atspi wait-focus --name composites --role 'page tab' >/dev/null
             kbnav_key Tab

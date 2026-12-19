@@ -432,9 +432,10 @@ def diagnostic_check(name, os_name, preflight, expected_errors, check_trace_erro
             probe_events = probe_checks.read_text(encoding="utf-8-sig", errors="replace")
             probe_toggled = "Do not disturb toggle applied in preflight." in probe_events
 
-    def environment_rule(target, message):
+    def environment_rule(target, message, level="ERROR"):
         return next((rule for rule in environment_rules
-                     if re.search(rule["target"], target)
+                     if rule.get("level", "ERROR") == level
+                     and re.search(rule["target"], target)
                      and re.fullmatch(rule["message"], message)
                      and (not rule.get("requires_dnd_toggle") or toggled_dnd or probe_toggled)), None)
 
@@ -503,7 +504,7 @@ def diagnostic_check(name, os_name, preflight, expected_errors, check_trace_erro
                 if conditions is not None and all(group["fields"].get(k) == v for k, v in conditions.items()):
                     started.add(issue)
                 active = issue in started
-            if not active or not line or line["level"] not in levels:
+            if not active or not line or line["level"] != rule.get("level", "ERROR") or line["level"] not in levels:
                 continue
             for index, pattern in enumerate(rule["patterns"]):
                 if pattern.get('after_last_window_closed') and number not in linux_client_lines:
@@ -523,7 +524,7 @@ def diagnostic_check(name, os_name, preflight, expected_errors, check_trace_erro
         level, target, message = line["level"], line["target"], line["message"]
         if expected_job_trace:
             continue
-        if known_trace or environment_rule(target, message):
+        if known_trace or environment_rule(target, message, level):
             if allowed_messages is not None:
                 # Console events append structured fields after the message.
                 fields = []
@@ -644,13 +645,13 @@ def diagnostic_check(name, os_name, preflight, expected_errors, check_trace_erro
                 continue
             if level == "ERROR" and any(matches_diagnostic(rule, target, message) for rule in expected_errors):
                 continue
-            rule = environment_rule(target, message)
+            rule = environment_rule(target, message, level)
             if rule:
                 log_allowed[level, message] += 1
                 if rule.get("requires_dnd_toggle"):
                     platform_restarts += 1
                     platform_reason = rule["blocked_detail"]
-                else:
+                elif level == "ERROR":
                     environment += 1
                 continue
             if run_idx < last_run_idx:
@@ -937,7 +938,7 @@ def render_markdown(os_name, image, system, run_url, harness_ref, harness_sha, p
         "", f"[Workflow run and results-{os_name} artifact]({run_url})", "",
     ]
     for rule in DIAGNOSTICS["environment"]:
-        if rule["os"] != os_name:
+        if rule["os"] != os_name or "summary" not in rule:
             continue
         count = platform_restart_count if rule.get("requires_dnd_toggle") else environment_count
         if count:

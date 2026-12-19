@@ -5,6 +5,7 @@ function Read-ToursSidebarNode($Element, $Parent, $Rows) {
     $id = $Rows.Count
     $c = $Element.Current
     $selected = Get-Pattern $Element ([System.Windows.Automation.SelectionItemPattern]::Pattern)
+    $toggle = Get-Pattern $Element ([System.Windows.Automation.TogglePattern]::Pattern)
     $value = Get-Pattern $Element ([System.Windows.Automation.ValuePattern]::Pattern)
     $textPattern = Get-Pattern $Element ([System.Windows.Automation.TextPattern]::Pattern)
     $b = $c.BoundingRectangle
@@ -19,6 +20,7 @@ function Read-ToursSidebarNode($Element, $Parent, $Rows) {
         role = $c.ControlType.ProgrammaticName
         focused = $c.HasKeyboardFocus
         selected = $(if ($selected) { $selected.Current.IsSelected } else { $false })
+        toggle_state = $(if ($toggle) { $toggle.Current.ToggleState.ToString() } else { $null })
         value = $(if ($value) { $value.Current.Value } elseif ($textPattern) { $textPattern.DocumentRange.GetText(-1).Trim() } else { '' })
         bounds = $bounds
     })

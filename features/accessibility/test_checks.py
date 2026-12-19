@@ -112,6 +112,44 @@ class PaletteNativeOrder(unittest.TestCase):
             with self.subTest(phase=phase, rows=rows), self.assertRaises(ObservationError):
                 check_palette_scroll('linux', phase, rows, initial)
 
+    def test_windows_native_uia_reader_disambiguates_colliding_control_names(self):
+        # Run 50470790493 regression: S47 added a Title Bar Button named
+        # "Toggle Left Side Bar" ahead of the Command palette ListItem of the
+        # same name. Name-only FindFirst read PositionInSet=0/SizeOfSet=0 from
+        # the Title Bar Button.
+        here = Path(__file__).resolve().parent
+        cs = (here / 'NativeUiaProperties.cs').read_text(encoding='utf-8')
+        ps = (here / 'windows.ps1').read_text(encoding='utf-8-sig')
+        self.assertIn('const int RuntimeId = 30000;', cs)
+        self.assertIn('const int ControlType = 30003;', cs)
+        self.assertIn('ReadForElement(', cs)
+        self.assertIn('window.FindAll(Descendants,', cs)
+        self.assertNotIn('window.FindFirst(Descendants,', cs)
+        self.assertIn('[NativeUiaProperties]::ReadForElement(', ps)
+        self.assertNotIn('[NativeUiaProperties]::Read(', ps)
+
+        # Palette containing "Toggle Left Side Bar" alongside a Title Bar Button
+        # of the same name passes when the ListItem's own metadata is read.
+        rows = [
+            dict(id=0, parent=None, name='yard', role='Window'),
+            dict(id=1, parent=0, name='Title Bar', role='Group'),
+            dict(id=2, parent=1, name='Toggle Left Side Bar', role='Button', selected=None, focused=False),
+            dict(id=3, parent=0, name='Command palette', role='Window'),
+            dict(id=4, parent=3, name='Command', role='Edit'),
+            dict(id=5, parent=3, name='', role='List', bounds=[0, 100, 300, 40]),
+        ]
+        labels = ['Close Page', 'Toggle Left Side Bar', 'Tours: Open Accessibility']
+        for idx, label in enumerate(labels):
+            rows.append(dict(
+                id=6 + idx, native_id=f'42,1,4,{idx}', parent=5, name=label, role='ListItem',
+                position=idx + 1, size=len(labels), selected=idx == 0, focused=idx == 0,
+                bounds=[0, 100 + idx * 20, 300, 20] if idx < 2 else [0, 0, 0, 0],
+            ))
+        self.assertEqual(palette_plan('windows', rows)['target'], 'Tours: Open Accessibility')
+        rows[7]['position'] = rows[7]['size'] = 0
+        with self.assertRaisesRegex(ObservationError, 'result position/size metadata'):
+            palette_state('windows', rows)
+
 
 class TextProtocol(unittest.TestCase):
     def test_palette_allows_active_descendant_focus_but_rejects_duplicate_selection(self):

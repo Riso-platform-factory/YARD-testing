@@ -1075,7 +1075,7 @@ sample_find_second_window
 
     def test_tours_sidebar_manifest_scripts_and_s47_pin(self):
         repo = Path(__file__).parents[1]
-        pin = '2d96c37a703fb4339f7e316d59837412872a71be'
+        pin = '699be6f0bb08bc2ed0e3212e2bc86a68a5cdcb8a'
         plan = features.selected_features('tours-sidebar')
         self.assertEqual(len(plan), 1)
         manifest = plan[0]
@@ -1119,6 +1119,75 @@ sample_find_second_window
         wb_py = (repo / 'features/window-bars/checks.py').read_text(encoding='utf-8')
         self.assertNotIn('spec["root_tab"]', wb_py)
         self.assertIn('spec["title_middle_item"]', wb_py)
+
+    def test_shared_environment_warn_rule_and_toggle_icon_drivers(self):
+        repo = Path(__file__).parents[1]
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            logs = root / 'tours-sidebar-fresh' / 'home' / 'logs'
+            logs.mkdir(parents=True)
+            rows = [
+                dict(kind='group-start', id=1, name='app-startup', fields={}),
+                dict(kind='line', t=100, group=1, level='ERROR', target='gpui_linux::linux::x11::client',
+                     message='Found no xinput mouse pointers.', known='gpui-x11-no-xinput-pointers', fields={}),
+                dict(kind='group-start', id=2, name='app-running', fields={}),
+                dict(kind='line', t=200, group=2, level='WARN', target='yard_shell::system_events',
+                     message='system events: power-source unavailable', fields={}),
+                dict(kind='line', t=210, group=2, level='WARN', target='yard_shell::system_events',
+                     message='system events: power-saver unavailable', fields={}),
+                dict(kind='line', t=220, group=2, level='WARN', target='yard_shell::system_events',
+                     message='system events: network unavailable', fields={}),
+                dict(kind='line', t=230, group=2, level='WARN', target='yard_shell::system_events',
+                     message='system events: display-events unavailable', fields={}),
+            ]
+            (logs / 'lifecycle.jsonl').write_text(''.join(json.dumps(r) + '\n' for r in rows), encoding='utf-8')
+            (logs / 'yard.log').write_text(
+                '2026-12-19T10:00:00+00:00 INFO  [yard_log::diagnostic_log] yard 0.1.0 (vn.risotech.yard) starting\n'
+                '2026-12-19T10:00:00+00:00 ERROR [gpui_linux::linux::x11::client] Found no xinput mouse pointers.\n'
+                '2026-12-19T10:00:00+00:00 WARN  [yard_shell::system_events] system events: power-source unavailable\n'
+                '2026-12-19T10:00:00+00:00 WARN  [yard_shell::system_events] system events: power-saver unavailable\n'
+                '2026-12-19T10:00:00+00:00 WARN  [yard_shell::system_events] system events: network unavailable\n'
+                '2026-12-19T10:00:00+00:00 WARN  [yard_shell::system_events] system events: display-events unavailable\n',
+                encoding='utf-8',
+            )
+            with patch.dict(os.environ, RESULTS=str(root)):
+                report = module('results')
+                detail, failed, env_count, restarts, known = report.diagnostic_check(
+                    'tours-sidebar-fresh', 'linux', None, (), check_trace_errors=True,
+                    home=logs.parent, check_warnings=True,
+                )
+                self.assertFalse(failed, detail)
+                self.assertEqual(restarts, 0)
+                self.assertEqual(known, [])
+                # Only environment ERRORs count toward environment_error_count.
+                self.assertEqual(env_count, 1)
+                md = report.render_markdown(
+                    'linux', 'ubuntu-24.04', 'sys', 'https://example.invalid', 'ref', 'sha',
+                    [dict(label='tours-sidebar', commit='699be6f0')],
+                    [dict(case='tours-sidebar-fresh', status='PASS', detail='ok', evidence=[],
+                          environment_error_count=env_count)],
+                )
+                self.assertEqual(md.count('**Environment** —'), 1)
+                # Windows must not accept Linux-only system_events WARNs.
+                _, win_failed, *_ = report.diagnostic_check(
+                    'tours-sidebar-fresh', 'windows', None, (), check_trace_errors=True,
+                    home=logs.parent, check_warnings=True,
+                )
+                self.assertTrue(win_failed)
+
+        # Drivers capture toggle button state (YARD#87) and Linux chrome checks accept toggle button.
+        for rel in ('features/tours-sidebar/windows.ps1', 'features/tour-tabs/windows.ps1'):
+            ps = (repo / rel).read_text(encoding='utf-8-sig')
+            self.assertIn('[System.Windows.Automation.TogglePattern]::Pattern', ps, rel)
+            self.assertIn('ToggleState', ps, rel)
+        for rel in ('features/tours-sidebar/linux-atspi.py', 'features/tour-tabs/linux-atspi.py'):
+            py = (repo / rel).read_text(encoding='utf-8')
+            self.assertIn('Atspi.StateType.PRESSED', py, rel)
+            self.assertIn('Atspi.StateType.CHECKED', py, rel)
+        self.assertIn("--not-role 'push button,toggle button'",
+                      (repo / 'features/window-bars/linux.sh').read_text(encoding='utf-8'))
+        self.assertIn("--name Tours --role 'push button,toggle button'",
+                      (repo / 'features/keyboard-navigation/linux.sh').read_text(encoding='utf-8'))
 
 
 if __name__ == '__main__':
