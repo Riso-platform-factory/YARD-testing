@@ -10,7 +10,7 @@ A person still opens native product menus on installed systems, hears translated
 The Vietnamese editor selects Chung (General), where the Ngôn ngữ subgroup contains Mã ngôn ngữ. Ngôn ngữ is no longer a selectable sidebar section. Both runners keep their live language-switch and Locale name checks.
 
 
-S45 runner update, YARD `9e2ea6395747b06bbaa6d22d9123d139e71e30ee`:
+S45 runner update, YARD `ec06c85a8478315a0bbb3570c109a238b9b16165`:
 
 - INFO span fields are source/status; raw requested/resolved language tags are no longer logged.
 

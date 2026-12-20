@@ -1,0 +1,35 @@
+{
+  "commit": "ec06c85a8478315a0bbb3570c109a238b9b16165",
+  "tour": "TEXT_AREA_TOUR",
+  "lifecycle": "text_area_tour",
+  "lifecycle_targets": [
+    "yard_shell",
+    "yard_ui"
+  ],
+  "lifecycle_trace_targets": [
+    "yard_ui::text_input::completion"
+  ],
+  "build_log": "text-completion",
+  "label": "text-completion",
+  "issues": {
+    "linux": 0,
+    "windows": 0
+  },
+  "cases": {
+    "linux": [
+      "complete-open",
+      "complete-keys",
+      "complete-pending",
+      "complete-closed-keys",
+      "complete-dialog"
+    ],
+    "windows": [
+      "complete-open",
+      "complete-keys",
+      "complete-pending",
+      "complete-closed-keys",
+      "complete-dialog"
+    ]
+  },
+  "check_trace_errors": true
+}
