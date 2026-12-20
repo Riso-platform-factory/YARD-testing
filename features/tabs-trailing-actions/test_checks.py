@@ -1,12 +1,16 @@
 """Unit tests for #82 tabs-trailing-actions native tree, pixel, narrow, drop, and trace checks."""
 
+from contextlib import redirect_stdout
 import copy
 import importlib.util
+import io
 import json
 import os
 from pathlib import Path
 import struct
+import sys
 import tempfile
+from types import SimpleNamespace
 import unittest
 from unittest.mock import patch
 import zlib
@@ -633,6 +637,77 @@ class TabsTrailingActionsTraceAndManifestTests(unittest.TestCase):
                 summarized = rep_mod.rows(fake_report, manifest, 'linux')
             self.assertEqual([r['status'] for r in summarized], ['PASS'] * 6)
             self.assertTrue(all(r['evidence'] for r in summarized))
+
+
+class TabsTrailingActionsLinuxDriverTests(unittest.TestCase):
+    def load_driver(self):
+        atspi = SimpleNamespace(init=lambda: None)
+        repository = SimpleNamespace(Atspi=atspi, GLib=SimpleNamespace(Error=RuntimeError))
+        gi_mod = SimpleNamespace(require_version=lambda *_: None, repository=repository)
+        with patch.dict(sys.modules, {'gi': gi_mod, 'gi.repository': repository}):
+            spec = importlib.util.spec_from_file_location(
+                'tabs_trailing_actions_linux_atspi',
+                REPO / 'features/tabs-trailing-actions/linux-atspi.py',
+            )
+            mod = importlib.util.module_from_spec(spec)
+            spec.loader.exec_module(mod)
+        return mod
+
+    def test_click_node_never_uses_mousemove_sync(self):
+        driver = self.load_driver()
+        rows = make_tree('linux', bar_width=1000)
+        count_btn = next(r for r in rows if r['name'] == 'Count' and r['role'] == 'push button')
+        bx, by, bw, bh = count_btn['bounds']
+        wx, wy = 100, 20
+        expected_x = str(wx + int(bx + bw / 2))
+        expected_y = str(wy + int(by + bh / 2))
+        calls = []
+
+        with patch.object(driver, 'window_box', return_value=('42', wx, wy, 1000, 640)), \
+             patch.object(driver, 'command', side_effect=lambda *args: calls.append(args)):
+            driver.click_node(123, count_btn)
+            driver.click_node(123, count_btn)
+
+        expected_click = [
+            ('xdotool', 'windowactivate', '--sync', '42'),
+            ('xdotool', 'mousemove', expected_x, expected_y, 'click', '1'),
+        ]
+        self.assertEqual(calls, expected_click + expected_click)
+        for cmd in calls:
+            if cmd[:2] == ('xdotool', 'mousemove'):
+                self.assertNotIn('--sync', cmd)
+
+    def test_drag_step_never_uses_mousemove_sync(self):
+        driver = self.load_driver()
+        rows = make_tree('linux', bar_width=1000)
+        plan = drop_plan(rows, 1)
+        wx, wy = 100, 20
+        calls = []
+
+        with tempfile.TemporaryDirectory() as tmp:
+            tree_path = Path(tmp) / 'layout-atspi.json'
+            tree_path.write_text(json.dumps(rows), encoding='utf-8')
+            with redirect_stdout(io.StringIO()), \
+                 patch.object(driver, 'window_box', return_value=('42', wx, wy, 1000, 640)), \
+                 patch.object(driver, 'command', side_effect=lambda *args: calls.append(args)), \
+                 patch.object(driver.time, 'sleep'):
+                driver.drag_step(123, str(tree_path), 1)
+
+        self.assertEqual(calls[0], ('xdotool', 'windowactivate', '--sync', '42'))
+        self.assertEqual(
+            calls[1],
+            ('xdotool', 'mousemove', str(wx + int(plan['from_x'])), str(wy + int(plan['from_y']))),
+        )
+        self.assertEqual(calls[2], ('xdotool', 'mousedown', '1'))
+        self.assertEqual(calls[-1], ('xdotool', 'mouseup', '1'))
+        moves = [cmd for cmd in calls if cmd[:2] == ('xdotool', 'mousemove')]
+        self.assertEqual(len(moves), 13)
+        self.assertEqual(
+            moves[-1],
+            ('xdotool', 'mousemove', str(wx + int(plan['to_x'])), str(wy + int(plan['to_y']))),
+        )
+        for cmd in moves:
+            self.assertNotIn('--sync', cmd)
 
 
 if __name__ == '__main__':

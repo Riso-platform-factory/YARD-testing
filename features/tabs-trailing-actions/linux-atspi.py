@@ -137,7 +137,7 @@ def click_node(pid, node):
     tx, ty = int(x + w / 2), int(y + h / 2)
     assert 0 <= tx < ww and 0 <= ty < wh, f'Pointer target outside window: {bounds} vs {ww}x{wh}'
     command('xdotool', 'windowactivate', '--sync', wid)
-    command('xdotool', 'mousemove', '--sync', str(wx + tx), str(wy + ty), 'click', '1')
+    command('xdotool', 'mousemove', str(wx + tx), str(wy + ty), 'click', '1')
 
 
 def send_key(pid, keysym):
@@ -224,14 +224,14 @@ def drag_step(pid, tree_json, step):
     sx1, sy1 = wx + int(plan['to_x']), wy + int(plan['to_y'])
     print(plan['detail'], flush=True)
     command('xdotool', 'windowactivate', '--sync', wid)
-    command('xdotool', 'mousemove', '--sync', str(sx0), str(sy0))
+    command('xdotool', 'mousemove', str(sx0), str(sy0))
     time.sleep(0.1)
     command('xdotool', 'mousedown', '1')
     try:
         for i in range(1, 13):
             cx = sx0 + (sx1 - sx0) * i // 12
             cy = sy0 + (sy1 - sy0) * i // 12
-            command('xdotool', 'mousemove', '--sync', str(cx), str(cy))
+            command('xdotool', 'mousemove', str(cx), str(cy))
             time.sleep(0.04)
         time.sleep(0.15)
     finally:
