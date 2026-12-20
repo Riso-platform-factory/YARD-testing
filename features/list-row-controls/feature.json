@@ -1,0 +1,32 @@
+{
+  "commit": "af7f9596a6fd44f90745717797130d362251d7b0",
+  "tour": "VIRTUAL_LIST_TOUR",
+  "lifecycle": "virtual_list_tour",
+  "lifecycle_targets": [
+    "yard_shell",
+    "yard_ui"
+  ],
+  "build_log": "list-row-controls",
+  "label": "list-row-controls",
+  "issues": {
+    "linux": 0,
+    "windows": 0
+  },
+  "cases": {
+    "linux": [
+      "rowctl-tree",
+      "rowctl-tab",
+      "rowctl-back",
+      "rowctl-act",
+      "rowctl-remove"
+    ],
+    "windows": [
+      "rowctl-tree",
+      "rowctl-tab",
+      "rowctl-back",
+      "rowctl-act",
+      "rowctl-remove"
+    ]
+  },
+  "check_trace_errors": true
+}

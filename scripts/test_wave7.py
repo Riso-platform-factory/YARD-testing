@@ -1075,7 +1075,7 @@ sample_find_second_window
 
     def test_tours_sidebar_manifest_scripts_and_s47_pin(self):
         repo = Path(__file__).parents[1]
-        pin = '68653245587d87707bab1c082e8e22771b7b9fac'
+        pin = 'af7f9596a6fd44f90745717797130d362251d7b0'
         plan = features.selected_features('tours-sidebar')
         self.assertEqual(len(plan), 1)
         manifest = plan[0]
@@ -1163,7 +1163,7 @@ sample_find_second_window
                 self.assertEqual(env_count, 1)
                 md = report.render_markdown(
                     'linux', 'ubuntu-24.04', 'sys', 'https://example.invalid', 'ref', 'sha',
-                    [dict(label='tours-sidebar', commit='68653245')],
+                    [dict(label='tours-sidebar', commit='af7f9596')],
                     [dict(case='tours-sidebar-fresh', status='PASS', detail='ok', evidence=[],
                           environment_error_count=env_count)],
                 )
@@ -1191,7 +1191,7 @@ sample_find_second_window
 
     def test_tabs_trailing_actions_manifest_scripts_and_pin(self):
         repo = Path(__file__).parents[1]
-        pin = '68653245587d87707bab1c082e8e22771b7b9fac'
+        pin = 'af7f9596a6fd44f90745717797130d362251d7b0'
         plan = features.selected_features('tabs-trailing-actions')
         self.assertEqual(len(plan), 1)
         manifest = plan[0]
@@ -1221,6 +1221,38 @@ sample_find_second_window
         self.assertIn('`tabs-trailing-actions`', readme)
         self.assertTrue((repo / 'features/tabs-trailing-actions/coverage.md').is_file())
         self.assertIn('tabs-trailing-actions', (repo / 'features.txt').read_text(encoding='utf-8').strip().split(','))
+
+    def test_list_row_controls_manifest_scripts_and_pin(self):
+        repo = Path(__file__).parents[1]
+        pin = 'af7f9596a6fd44f90745717797130d362251d7b0'
+        plan = features.selected_features('list-row-controls')
+        self.assertEqual(len(plan), 1)
+        manifest = plan[0]
+        self.assertEqual(manifest['commit'], pin)
+        self.assertEqual(manifest['tour'], 'VIRTUAL_LIST_TOUR')
+        self.assertEqual(manifest['issues'], {'linux': 0, 'windows': 0})
+        expected_cases = [
+            'rowctl-tree',
+            'rowctl-tab',
+            'rowctl-back',
+            'rowctl-act',
+            'rowctl-remove',
+        ]
+        self.assertEqual(manifest['cases']['linux'], expected_cases)
+        self.assertEqual(manifest['cases']['windows'], expected_cases)
+        self.assertEqual(features.issue_matrix(plan), [])
+
+        sh = (repo / 'features/list-row-controls/linux.sh').read_text(encoding='utf-8')
+        ps = (repo / 'features/list-row-controls/windows.ps1').read_text(encoding='utf-8-sig')
+        self.assertIn('rowctl_case() {', sh)
+        self.assertNotIn('rowctl_case() (', sh)
+        self.assertIn('rowctl_close_clean', sh)
+        self.assertIn('Close-RowCtlClean', ps)
+
+        readme = (repo / 'README.md').read_text(encoding='utf-8')
+        self.assertIn('`list-row-controls`', readme)
+        self.assertTrue((repo / 'features/list-row-controls/coverage.md').is_file())
+        self.assertIn('list-row-controls', (repo / 'features.txt').read_text(encoding='utf-8').strip().split(','))
 
 
 if __name__ == '__main__':
