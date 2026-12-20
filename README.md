@@ -64,8 +64,8 @@ YARD is developed and run by hand on macOS. On Linux and Windows, YARD's runner 
 | #39 `linux-flatpak`: desktop metadata and AppStream, an offline Flatpak build, and `.deb` and `.rpm` packages | `examples/linux_packaging_fixture` | [#105](../../issues/105) | — (Linux only) |
 | #52 `windows-forced-colors`: in a Windows contrast theme, YARD draws with the theme's own system colors and follows a switch live | `examples/windows_forced_colors_tour` | — (Windows only) | [#106](../../issues/106) |
 | S47 `tours-sidebar`: the dev tour list as a left side bar view (`Tours`), no root page tab, hint root, and live locale switching | `yard dev` (`CACHE_TOUR=1` for variable case) | — | — |
-| #82 `tabs-trailing-actions`: bar items at the end of a `yard.tabs` container's bar (`Bar::tabs`), popups, keyboard Tab order, narrow overflow, and tab drops on items and gaps | `layout_tour` (`LAYOUT_TOUR=tab-actions`) | — | — |
-| #83 `list-row-controls`: focusable controls inside `VirtualList` rows (`Button`, `IconButton`, `Checkbox`, `Switch`, `RadioGroup`), keyboard Tab/Escape/arrow/Shift+Tab flow, pointer/key activation without row activation, delayed row removal focus return, and real AT-SPI / UIA trees | `virtual_list_tour` (`VIRTUAL_LIST_TOUR=controls`) | — | — |
+| #82 `tabs-trailing-actions`: bar items at the end of a `yard.tabs` container's bar (`Bar::tabs`), popups, keyboard Tab order, narrow overflow, and tab drops on items and gaps | `layout_tour` (`LAYOUT_TOUR=tab-actions`) | [#107](../../issues/107) | [#108](../../issues/108) |
+| #83 `list-row-controls`: focusable controls inside `VirtualList` rows (`Button`, `IconButton`, `Checkbox`, `Switch`, `RadioGroup`), keyboard Tab/Escape/arrow/Shift+Tab flow, pointer/key activation without row activation, delayed row removal focus return, and real AT-SPI / UIA trees | `virtual_list_tour` (`VIRTUAL_LIST_TOUR=controls`) | [#109](../../issues/109) | [#110](../../issues/110) |
 
 ## How a feature gets here
 
