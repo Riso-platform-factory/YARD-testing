@@ -923,15 +923,29 @@ def scan_privacy(directory, case_slug):
 
 def extract_completion_trace(rows):
     """Extract and validate every text-completion group and step in lifecycle.jsonl."""
+    all_groups_by_id = {
+        r['id']: r
+        for r in rows
+        if r.get('kind') == 'group-start' and 'id' in r
+    }
     groups = []
     group_by_id = {}
     ends_by_id = {}
     for idx, r in enumerate(rows):
         kind = r.get('kind')
         if kind == 'group-start' and r.get('name') == 'text-completion':
-            assert r.get('parent') is None, (
-                f'text-completion group must be top-level (parent=None), saw {r}'
-            )
+            pid = r.get('parent')
+            seen = set()
+            while pid is not None and pid not in seen:
+                seen.add(pid)
+                ancestor = all_groups_by_id.get(pid)
+                if ancestor is None:
+                    break
+                assert ancestor.get('name') != 'text-completion', (
+                    f'text-completion group must not nest inside another text-completion '
+                    f'group (ancestor id={pid}), saw {r}'
+                )
+                pid = ancestor.get('parent')
             fields = r.get('fields') or {}
             assert set(fields.keys()) == {'trigger'}, (
                 f'text-completion group must carry only {{trigger}}, saw {fields}'

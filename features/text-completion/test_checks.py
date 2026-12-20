@@ -720,7 +720,8 @@ class CompleteTracePrivacyAndReportTests(unittest.TestCase):
         valid = [
             grp(1, 'text-area-tour-init', t=100),
             end_grp(1, t=200),
-            grp(2, 'text-completion', t=1000, trigger='@'),
+            grp(402, 'app-running', t=300),
+            grp(2, 'text-completion', t=1000, parent=402, trigger='@'),
             line(2, 'DEBUG', 'text-completion-items', t=1010, count=7),
             line(2, 'TRACE', 'text-completion query', t=1011, count=7),
             line(2, 'DEBUG', 'text-completion-items', t=2010, count=5),
@@ -728,25 +729,83 @@ class CompleteTracePrivacyAndReportTests(unittest.TestCase):
             line(2, 'DEBUG', 'text-completion-close', t=3000, reason='blur'),
             end_grp(2, t=3010),
         ]
+        # Child of app-running (live app behavior) and top-level parent=None both pass.
         self.run_trace('open', valid)
+        top_level = copy.deepcopy(valid)
+        top_level[3]['parent'] = None
+        self.run_trace('open', top_level)
 
-        # Nested text-completion group (parent != None) must fail.
-        nested = copy.deepcopy(valid)
-        nested[2]['parent'] = 1
-        with self.assertRaisesRegex(AssertionError, 'parent=None'):
-            self.run_trace('open', nested)
+        # Non-completion intermediate parent under app-running also passes.
+        wrapped = copy.deepcopy(valid)
+        wrapped.insert(3, grp(500, 'text-area-edit', t=990, parent=402, kind='type'))
+        wrapped[4]['parent'] = 500
+        wrapped.append(end_grp(500, t=3020))
+        self.run_trace('open', wrapped)
+
+        # Directly nested text-completion inside another text-completion must fail.
+        direct_nested = copy.deepcopy(valid) + [
+            grp(3, 'text-completion', t=1500, parent=2, trigger='@'),
+            line(3, 'DEBUG', 'text-completion-items', t=1510, count=1),
+            line(3, 'DEBUG', 'text-completion-close', t=1520, reason='blur'),
+            end_grp(3, t=1530),
+        ]
+        with self.assertRaisesRegex(AssertionError, 'must not nest inside another text-completion'):
+            self.run_trace('open', direct_nested)
+
+        # Indirectly nested text-completion (through an intermediate group) must fail.
+        indirect_nested = copy.deepcopy(valid) + [
+            grp(501, 'text-area-edit', t=1490, parent=2, kind='type'),
+            grp(3, 'text-completion', t=1500, parent=501, trigger='@'),
+            line(3, 'DEBUG', 'text-completion-items', t=1510, count=1),
+            line(3, 'DEBUG', 'text-completion-close', t=1520, reason='blur'),
+            end_grp(3, t=1530),
+            end_grp(501, t=1540),
+        ]
+        with self.assertRaisesRegex(AssertionError, 'must not nest inside another text-completion'):
+            self.run_trace('open', indirect_nested)
 
         # Forbidden query field on completion line must fail.
         leaked_key = copy.deepcopy(valid)
-        leaked_key[3]['fields']['query'] = 'a'
+        leaked_key[4]['fields']['query'] = 'a'
         with self.assertRaisesRegex(AssertionError, 'Forbidden privacy fields'):
             self.run_trace('open', leaked_key)
 
         # Wrong count sequence must fail.
         bad_counts = copy.deepcopy(valid)
-        bad_counts[5]['fields']['count'] = 6
+        bad_counts[6]['fields']['count'] = 6
         with self.assertRaisesRegex(AssertionError, r'\[7, 5\]'):
             self.run_trace('open', bad_counts)
+
+    def test_windows_yard2_known_close_issue_allowed_and_unclosed_rejected(self):
+        err_msg = 'handling active status change for window WindowId(1v1): window not found'
+        yard2_log = (
+            '2026-12-21T03:00:05+00:00 ERROR [crates/gpui/src/window.rs:2205] '
+            + err_msg + '\n'
+        )
+        base = [
+            grp(1, 'text-area-tour-init', t=100),
+            end_grp(1, t=200),
+            grp(402, 'app-running', t=300),
+            grp(2, 'text-completion', t=1000, parent=402, trigger='@'),
+            line(2, 'DEBUG', 'text-completion-items', t=1010, count=7),
+            line(2, 'TRACE', 'text-completion query', t=1011, count=7),
+            line(2, 'DEBUG', 'text-completion-close', t=2000, reason='escape'),
+            end_grp(2, t=2010),
+        ]
+        after_close = base + [
+            grp(3, 'window-close', t=4_500_000, parent=402, window=4294967297),
+            end_grp(3, t=4_505_000),
+            line(402, 'ERROR', err_msg, t=4_510_000, target='gpui::window'),
+            grp(4, 'app-shutdown', t=4_520_000),
+            end_grp(4, t=4_530_000),
+            dict(kind='run-end', t=4_535_000),
+        ]
+        # Known YARD#2 at close on Windows passes through shared diagnostic_check.
+        self.run_trace('dialog', after_close, os_name='windows', log_extra=yard2_log)
+
+        # Without window-close/app-shutdown in lifecycle or stderr, the same error must fail.
+        with self.assertRaisesRegex(AssertionError, 'unexpected yard.log'):
+            self.run_trace('dialog', base, os_name='windows', log_extra=yard2_log)
 
     def test_complete_keys_trace_requires_accept_undo_escape_and_no_reopen(self):
         valid = [

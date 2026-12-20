@@ -756,6 +756,39 @@ class GrowTracePrivacyAndReportTests(unittest.TestCase):
                         log_extra=f'2026-12-20T12:00:01+00:00 {level} [yard_ui::text_area] unexpected {level}\n',
                     )
 
+    def test_windows_yard2_known_close_issue_allowed_and_unclosed_rejected(self):
+        err_msg = 'handling active status change for window WindowId(1v1): window not found'
+        yard2_log = (
+            '2026-12-20T12:00:05+00:00 ERROR [crates/gpui/src/window.rs:2205] '
+            + err_msg + '\n'
+        )
+        base = [
+            grp(1, 'text-area-tour-init'),
+            grp(10, 'app-running'),
+            height_line(1, group=10),
+            height_line(2, group=10),
+            grp(2, 'text-area-edit', kind='type'),
+            height_line(2, group=10),
+            grp(3, 'text-area-tour-width', narrow=True),
+            height_line(4, group=10),
+            grp(4, 'text-area-tour-width', narrow=False),
+            height_line(2, group=10),
+        ]
+        after_close = base + [
+            dict(kind='group-start', t=4_500_000, id=20, parent=10, name='window-close', fields={'window': 4294967297}),
+            dict(kind='group-end', t=4_505_000, id=20, outcome='success'),
+            dict(kind='line', t=4_510_000, group=10, level='ERROR', target='gpui::window', message=err_msg, fields={}),
+            dict(kind='group-start', t=4_520_000, id=21, parent=None, name='app-shutdown', fields={}),
+            dict(kind='group-end', t=4_530_000, id=21, outcome='success'),
+            dict(kind='run-end', t=4_535_000),
+        ]
+        # Known YARD#2 at close on Windows passes through shared diagnostic_check.
+        self.run_trace('width', after_close, os_name='windows', log_extra=yard2_log)
+
+        # Without window-close/app-shutdown in lifecycle or stderr (e.g. truncated trace), must fail.
+        with self.assertRaisesRegex(AssertionError, 'unexpected yard.log'):
+            self.run_trace('width', base, os_name='windows', log_extra=yard2_log)
+
     def test_report_summarizes_evidence_and_fails_on_bad_trace(self):
         spec = importlib.util.spec_from_file_location(
             'text_area_grow_report', REPO / 'features/text-area-grow/report.py'
