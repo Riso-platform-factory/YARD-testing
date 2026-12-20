@@ -1,6 +1,6 @@
 # S47 `tours-sidebar` runner coverage
 
-YARD pin: `af7f9596a6fd44f90745717797130d362251d7b0`.
+YARD pin: `9e2ea6395747b06bbaa6d22d9123d139e71e30ee`.
 
 ## Cases (Linux and Windows)
 

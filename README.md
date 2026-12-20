@@ -66,6 +66,7 @@ YARD is developed and run by hand on macOS. On Linux and Windows, YARD's runner 
 | S47 `tours-sidebar`: the dev tour list as a left side bar view (`Tours`), no root page tab, hint root, and live locale switching | `yard dev` (`CACHE_TOUR=1` for variable case) | — | — |
 | #82 `tabs-trailing-actions`: bar items at the end of a `yard.tabs` container's bar (`Bar::tabs`), popups, keyboard Tab order, narrow overflow, and tab drops on items and gaps | `layout_tour` (`LAYOUT_TOUR=tab-actions`) | [#107](../../issues/107) | [#108](../../issues/108) |
 | #83 `list-row-controls`: focusable controls inside `VirtualList` rows (`Button`, `IconButton`, `Checkbox`, `Switch`, `RadioGroup`), keyboard Tab/Escape/arrow/Shift+Tab flow, pointer/key activation without row activation, delayed row removal focus return, and real AT-SPI / UIA trees | `virtual_list_tour` (`VIRTUAL_LIST_TOUR=controls`) | [#109](../../issues/109) | [#110](../../issues/110) |
+| #84 `text-area-grow`: auto-height `TextArea::auto_height(min, max)` growing with typed and wrapped text up to a limit, scrolling above the limit, clearing via Send and confirm key, reflowing across narrow/wide widths, and unlimited growth with `CardScroll` caret reveal and wheel scrolling | `text_area_tour` (`TEXT_AREA_TOUR=grow`) | — | — |
 
 ## How a feature gets here
 

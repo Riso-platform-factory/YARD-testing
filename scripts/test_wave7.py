@@ -1075,7 +1075,7 @@ sample_find_second_window
 
     def test_tours_sidebar_manifest_scripts_and_s47_pin(self):
         repo = Path(__file__).parents[1]
-        pin = 'af7f9596a6fd44f90745717797130d362251d7b0'
+        pin = '9e2ea6395747b06bbaa6d22d9123d139e71e30ee'
         plan = features.selected_features('tours-sidebar')
         self.assertEqual(len(plan), 1)
         manifest = plan[0]
@@ -1163,7 +1163,7 @@ sample_find_second_window
                 self.assertEqual(env_count, 1)
                 md = report.render_markdown(
                     'linux', 'ubuntu-24.04', 'sys', 'https://example.invalid', 'ref', 'sha',
-                    [dict(label='tours-sidebar', commit='af7f9596')],
+                    [dict(label='tours-sidebar', commit='9e2ea639')],
                     [dict(case='tours-sidebar-fresh', status='PASS', detail='ok', evidence=[],
                           environment_error_count=env_count)],
                 )
@@ -1191,7 +1191,7 @@ sample_find_second_window
 
     def test_tabs_trailing_actions_manifest_scripts_and_pin(self):
         repo = Path(__file__).parents[1]
-        pin = 'af7f9596a6fd44f90745717797130d362251d7b0'
+        pin = '9e2ea6395747b06bbaa6d22d9123d139e71e30ee'
         plan = features.selected_features('tabs-trailing-actions')
         self.assertEqual(len(plan), 1)
         manifest = plan[0]
@@ -1224,7 +1224,7 @@ sample_find_second_window
 
     def test_list_row_controls_manifest_scripts_and_pin(self):
         repo = Path(__file__).parents[1]
-        pin = 'af7f9596a6fd44f90745717797130d362251d7b0'
+        pin = '9e2ea6395747b06bbaa6d22d9123d139e71e30ee'
         plan = features.selected_features('list-row-controls')
         self.assertEqual(len(plan), 1)
         manifest = plan[0]
@@ -1253,6 +1253,39 @@ sample_find_second_window
         self.assertIn('`list-row-controls`', readme)
         self.assertTrue((repo / 'features/list-row-controls/coverage.md').is_file())
         self.assertIn('list-row-controls', (repo / 'features.txt').read_text(encoding='utf-8').strip().split(','))
+
+    def test_text_area_grow_manifest_scripts_and_pin(self):
+        repo = Path(__file__).parents[1]
+        pin = '9e2ea6395747b06bbaa6d22d9123d139e71e30ee'
+        plan = features.selected_features('text-area-grow')
+        self.assertEqual(len(plan), 1)
+        manifest = plan[0]
+        self.assertEqual(manifest['commit'], pin)
+        self.assertEqual(manifest['tour'], 'TEXT_AREA_TOUR')
+        self.assertEqual(manifest['issues'], {'linux': 0, 'windows': 0})
+        self.assertEqual(manifest['lifecycle_trace_targets'], ['yard_ui::text_area'])
+        expected_cases = [
+            'grow-type',
+            'grow-limit',
+            'grow-send',
+            'grow-width',
+            'grow-notes',
+        ]
+        self.assertEqual(manifest['cases']['linux'], expected_cases)
+        self.assertEqual(manifest['cases']['windows'], expected_cases)
+        self.assertEqual(features.issue_matrix(plan), [])
+
+        sh = (repo / 'features/text-area-grow/linux.sh').read_text(encoding='utf-8')
+        ps = (repo / 'features/text-area-grow/windows.ps1').read_text(encoding='utf-8-sig')
+        self.assertIn('grow_case() {', sh)
+        self.assertNotIn('grow_case() (', sh)
+        self.assertIn('grow_close_clean', sh)
+        self.assertIn('Close-GrowClean', ps)
+
+        readme = (repo / 'README.md').read_text(encoding='utf-8')
+        self.assertIn('`text-area-grow`', readme)
+        self.assertTrue((repo / 'features/text-area-grow/coverage.md').is_file())
+        self.assertIn('text-area-grow', (repo / 'features.txt').read_text(encoding='utf-8').strip().split(','))
 
 
 if __name__ == '__main__':
