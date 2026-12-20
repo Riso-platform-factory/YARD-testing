@@ -1,0 +1,35 @@
+{
+  "commit": "68653245587d87707bab1c082e8e22771b7b9fac",
+  "tour": "LAYOUT_TOUR",
+  "lifecycle": "layout_tour",
+  "lifecycle_targets": [
+    "yard_shell",
+    "yard_ui",
+    "yard_layout"
+  ],
+  "build_log": "tabs-trailing-actions",
+  "label": "tabs-trailing-actions",
+  "issues": {
+    "linux": 0,
+    "windows": 0
+  },
+  "cases": {
+    "linux": [
+      "tab-actions-layout",
+      "tab-actions-count",
+      "tab-actions-popup",
+      "tab-actions-keys",
+      "tab-actions-narrow",
+      "tab-actions-drop"
+    ],
+    "windows": [
+      "tab-actions-layout",
+      "tab-actions-count",
+      "tab-actions-popup",
+      "tab-actions-keys",
+      "tab-actions-narrow",
+      "tab-actions-drop"
+    ]
+  },
+  "check_trace_errors": true
+}

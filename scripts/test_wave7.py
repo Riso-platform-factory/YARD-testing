@@ -1075,7 +1075,7 @@ sample_find_second_window
 
     def test_tours_sidebar_manifest_scripts_and_s47_pin(self):
         repo = Path(__file__).parents[1]
-        pin = '699be6f0bb08bc2ed0e3212e2bc86a68a5cdcb8a'
+        pin = '68653245587d87707bab1c082e8e22771b7b9fac'
         plan = features.selected_features('tours-sidebar')
         self.assertEqual(len(plan), 1)
         manifest = plan[0]
@@ -1163,7 +1163,7 @@ sample_find_second_window
                 self.assertEqual(env_count, 1)
                 md = report.render_markdown(
                     'linux', 'ubuntu-24.04', 'sys', 'https://example.invalid', 'ref', 'sha',
-                    [dict(label='tours-sidebar', commit='699be6f0')],
+                    [dict(label='tours-sidebar', commit='68653245')],
                     [dict(case='tours-sidebar-fresh', status='PASS', detail='ok', evidence=[],
                           environment_error_count=env_count)],
                 )
@@ -1188,6 +1188,39 @@ sample_find_second_window
                       (repo / 'features/window-bars/linux.sh').read_text(encoding='utf-8'))
         self.assertIn("--name Tours --role 'push button,toggle button'",
                       (repo / 'features/keyboard-navigation/linux.sh').read_text(encoding='utf-8'))
+
+    def test_tabs_trailing_actions_manifest_scripts_and_pin(self):
+        repo = Path(__file__).parents[1]
+        pin = '68653245587d87707bab1c082e8e22771b7b9fac'
+        plan = features.selected_features('tabs-trailing-actions')
+        self.assertEqual(len(plan), 1)
+        manifest = plan[0]
+        self.assertEqual(manifest['commit'], pin)
+        self.assertEqual(manifest['tour'], 'LAYOUT_TOUR')
+        self.assertEqual(manifest['issues'], {'linux': 0, 'windows': 0})
+        expected_cases = [
+            'tab-actions-layout',
+            'tab-actions-count',
+            'tab-actions-popup',
+            'tab-actions-keys',
+            'tab-actions-narrow',
+            'tab-actions-drop',
+        ]
+        self.assertEqual(manifest['cases']['linux'], expected_cases)
+        self.assertEqual(manifest['cases']['windows'], expected_cases)
+        self.assertEqual(features.issue_matrix(plan), [])
+
+        sh = (repo / 'features/tabs-trailing-actions/linux.sh').read_text(encoding='utf-8')
+        ps = (repo / 'features/tabs-trailing-actions/windows.ps1').read_text(encoding='utf-8-sig')
+        self.assertIn('tab_actions_case() {', sh)
+        self.assertNotIn('tab_actions_case() (', sh)
+        self.assertIn('tab_actions_close_clean', sh)
+        self.assertIn('Close-TabActionsClean', ps)
+
+        readme = (repo / 'README.md').read_text(encoding='utf-8')
+        self.assertIn('`tabs-trailing-actions`', readme)
+        self.assertTrue((repo / 'features/tabs-trailing-actions/coverage.md').is_file())
+        self.assertIn('tabs-trailing-actions', (repo / 'features.txt').read_text(encoding='utf-8').strip().split(','))
 
 
 if __name__ == '__main__':

@@ -64,6 +64,7 @@ YARD is developed and run by hand on macOS. On Linux and Windows, YARD's runner 
 | #39 `linux-flatpak`: desktop metadata and AppStream, an offline Flatpak build, and `.deb` and `.rpm` packages | `examples/linux_packaging_fixture` | [#105](../../issues/105) | — (Linux only) |
 | #52 `windows-forced-colors`: in a Windows contrast theme, YARD draws with the theme's own system colors and follows a switch live | `examples/windows_forced_colors_tour` | — (Windows only) | [#106](../../issues/106) |
 | S47 `tours-sidebar`: the dev tour list as a left side bar view (`Tours`), no root page tab, hint root, and live locale switching | `yard dev` (`CACHE_TOUR=1` for variable case) | — | — |
+| #82 `tabs-trailing-actions`: bar items at the end of a `yard.tabs` container's bar (`Bar::tabs`), popups, keyboard Tab order, narrow overflow, and tab drops on items and gaps | `layout_tour` (`LAYOUT_TOUR=tab-actions`) | — | — |
 
 ## How a feature gets here
 
