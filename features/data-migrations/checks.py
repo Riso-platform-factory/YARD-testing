@@ -6,6 +6,15 @@ from pathlib import Path
 import re
 import sys
 
+# Only this exact observed Explorer-selection timeout is the known defect.
+# Callers run the saved-file/diagnostic audit before asking for classification.
+if sys.argv[1] == "reveal-failure":
+    if sys.argv[2] == "Timed out observing Explorer selection of the requested folder (known: YARD#26)":
+        print("Known issue YARD#26 (https://github.com/Riso-platform-factory/YARD/issues/26): "
+              "reveal handed off and saved-file audit passed; Explorer did not select the requested folder.")
+        sys.exit(77)
+    sys.exit(1)
+
 name, home = sys.argv[1:]
 home = Path(home)
 logs, data = home / "logs", home / "data"

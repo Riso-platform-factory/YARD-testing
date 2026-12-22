@@ -37,13 +37,13 @@
     "linux": {
       "corrupt-file": [
         {
-          "target": "yard_data::dev::database",
+          "target": "yard_data::database",
           "message": "could not use database data.sqlite"
         }
       ],
       "unreadable-recovery": [
         {
-          "target": "yard_data::dev::database",
+          "target": "yard_data::database",
           "message": "could not use database data.sqlite"
         }
       ]
@@ -51,7 +51,7 @@
     "windows": {
       "corrupt-file": [
         {
-          "target": "yard_data::dev::database",
+          "target": "yard_data::database",
           "message": "could not use database data.sqlite"
         }
       ]

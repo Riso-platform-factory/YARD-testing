@@ -4,7 +4,10 @@ The manifests pin YARD to `eaea8858f23f86751303f54a3ab6ca3eeca516e2`.
 Both runners exercise add, update, restart persistence, refusing another
 extension's table, refusing newer migrations without changing the file,
 extension toggles, corrupt-file preservation and second-launch handoff.
-The screen checks use the current card's unique **Database actions** heading.
+The native AT-SPI/UIA checks use the card's **Database actions** label,
+status and note labels. Buttons are invoked through their native action
+interfaces in the intended process/window. Screenshots remain evidence;
+small muted labels and adjacent button captions are not identified by OCR.
 
 `corrupt-file` repeats Add note after the one-second transient retry interval.
 It requires unavailable results, unchanged database and sidecar hashes, one
@@ -22,7 +25,11 @@ the on-screen note and its persisted row. A trap restores permissions and
 closes the app even on failure. A runner that bypasses file permissions is
 blocked, never counted as a recovery pass.
 
-Each run checks both application logs for SQL, note text and home-folder paths;
+Each run checks all application logs for SQL and note text. Home-folder path
+checks apply to `yard_data` events, database groups (`data-open`, `data-migrate`,
+`data-request`) and their descendants, including the console equivalents.
+Shell groups such as `instance-check` and `settings-load` may expose paths;
+they are outside the database privacy rule.
 `data-open` must name only `data.sqlite`. Expected database failures match the
 exact target and basename-only message. Other ERRORs and unexpected WARNs
 fail, using the shared runner-environment policy. The earlier newer-version

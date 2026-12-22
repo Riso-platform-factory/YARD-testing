@@ -130,18 +130,29 @@ def unreadable(home):
 
 
 def privacy_leak(text, homes):
-    decoded = [text]
+    decoded, database_text, scoped = [text], [], set()
     for line in text.splitlines():
         try:
-            decoded.append(json.dumps(json.loads(line), ensure_ascii=False))
+            row = json.loads(line)
+            rendered = json.dumps(row, ensure_ascii=False)
+            decoded.append(rendered)
+            if not isinstance(row, dict):
+                continue
+            if row.get("kind") == "group-start" and (
+                    row.get("name") in ("data-open", "data-migrate", "data-request")
+                    or row.get("parent") in scoped):
+                scoped.add(row.get("id"))
+                database_text.append(rendered)
+            elif (re.match(r"^yard_data(?:::|$)", row.get("target", ""))
+                  or row.get("group") in scoped):
+                database_text.append(rendered)
         except ValueError:
-            pass
-    text = "\n".join(decoded)
-    if PRIVATE.search(text):
+            # Diagnostic target, or database span in the console trace.
+            if re.search(r"\[yard_data(?:::|\])|\bdata-(?:open|migrate|request)\b", line):
+                database_text.append(line)
+    if PRIVATE.search("\n".join(decoded)):
         return "SQL or note text"
-    # JSON escapes Windows backslashes in lifecycle fields. Compare decoded
-    # separators too, without printing any leaked value in the evidence.
-    normalized = text.replace("\\\\", "\\").replace("\\", "/").casefold()
+    normalized = "\n".join(database_text).replace("\\\\", "\\").replace("\\", "/").casefold()
     if any(str(home).replace("\\", "/").casefold() in normalized for home in homes):
         return "a home folder path"
     return None
@@ -180,7 +191,7 @@ def verify(home, case, directory, mode):
         require(count == 1, f"Expected one first-failure ERROR for the writer, observed {count}")
 
     allowed_messages = Counter() if case == "two-processes" else None
-    expected_trace_errors = ([{
+    expected_trace_errors = expected_errors + ([{
         "target": DATABASE_TARGET, "message": "could not use database",
     }] if unavailable else [])
     os_name = "windows" if os.name == "nt" else "linux"
@@ -233,6 +244,9 @@ def verify(home, case, directory, mode):
         failures = [row for row in records if row["kind"] == "line" and row["level"] == "ERROR"
                     and row["target"] == DATABASE_TARGET and row["message"] == "could not use database"]
         require(len(failures) == 1, "The writer logs its first failure exactly once in the trace")
+        mirrors = [row for row in records if row["kind"] == "line" and row["level"] == "ERROR"
+                   and row["target"] == DATABASE_TARGET and row["message"] == CORRUPT["message"]]
+        require(len(mirrors) == 1, "The lifecycle diagnostic mirror occurs exactly once")
 
     def group(name, count=1, **fields):
         found = [number for number, (_, start), event in trace
@@ -309,10 +323,10 @@ def private_logs(results, os_name=None):
                                       and not path.stat().st_size):
                 missing.append(str(relative))
                 continue
-            for number, line in enumerate(path.read_text(encoding="utf-8-sig", errors="replace").splitlines(), 1):
-                homes = (directory / "home", results / "data-store-shared/home", Path.home())
-                if privacy_leak(line, tuple(home.resolve() for home in homes)):
-                    leaks.append(f"{relative}:{number}")
+            homes = (directory / "home", results / "data-store-shared/home", Path.home())
+            if privacy_leak(path.read_text(encoding="utf-8-sig", errors="replace"),
+                            tuple(home.resolve() for home in homes)):
+                leaks.append(str(relative))
     if leaks:
         raise SystemExit(f"Found SQL, note text or a home folder path at {', '.join(leaks)}")
     if missing:

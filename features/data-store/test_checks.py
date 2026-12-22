@@ -8,6 +8,7 @@ import json
 import os
 from pathlib import Path
 import sqlite3
+import subprocess
 import tempfile
 import unittest
 from unittest.mock import patch
@@ -19,6 +20,45 @@ spec.loader.exec_module(c)
 
 
 class Checks(unittest.TestCase):
+    def test_shell_paths_are_allowed_but_database_paths_are_not(self):
+        home = "isolated-home"
+        shell = [dict(kind="group-start", id=1, name="instance-check", fields={"socket": home + "/data/instance/instance.sock"}),
+                 dict(kind="group-start", id=2, name="settings-load", fields={"path": home + "/config/settings.json"})]
+        text = "\n".join(json.dumps(row) for row in shell)
+        self.assertIsNone(c.privacy_leak(text, (home,)))
+        for name in ("data-open", "data-migrate", "data-request"):
+            scoped = dict(kind="group-start", id=3, name=name, fields={"file": home + "/data/data.sqlite"})
+            self.assertEqual(c.privacy_leak(text + "\n" + json.dumps(scoped), (home,)), "a home folder path")
+            scoped["fields"] = {}
+            child = dict(kind="group-start", id=4, parent=3, name="child", fields={})
+            event = dict(kind="line", group=4, target="other", fields={"file": home + "/data/data.sqlite"})
+            self.assertEqual(c.privacy_leak("\n".join(json.dumps(r) for r in (scoped, child, event)), (home,)), "a home folder path")
+        for line in ('[yard_data::database] could not use database ' + home + '/data/data.sqlite',
+                     '0.1s [data-open file=' + home + '/data/data.sqlite] opened'):
+            self.assertEqual(c.privacy_leak(line, (home,)), "a home folder path")
+        shell[0]["fields"]["secret"] = "SELECT private"
+        self.assertEqual(c.privacy_leak(json.dumps(shell[0]), (home,)), "SQL or note text")
+
+    def test_native_linux_labels_and_buttons_do_not_require_ocr(self):
+        script = '''source "$1"
+app_pid=11; other_pid=22; yard_window=200; case_dir=fixture
+xdotool() { if [[ $1 == getwindowpid ]]; then echo 22; fi; }
+timeout() { shift; "$@"; }
+import() { :; }
+a11y() { printf '%s %s %s %s\\n' "$@"; [[ $2 != missing ]]; }
+data_capture initial 'Database actions' ok '!Note 1 (not done)' || exit 1
+data_click add 'Add note' || exit 2
+if data_capture missing missing; then exit 3; fi
+'''
+        result = subprocess.run(["bash", "-c", script, "test", str(c.HERE / "linux.sh")], capture_output=True, text=True)
+        self.assertEqual(result.returncode, 0, result.stderr)
+        self.assertIn("name Database actions --pid 22", result.stdout)
+        self.assertIn("invoke Add note --pid 22", result.stdout)
+        windows = (c.HERE / "windows.ps1").read_text()
+        self.assertNotIn("Invoke-DataCheck screen", windows)
+        self.assertIn("Find-YardButton $window $Label", windows)
+        self.assertIn("$invoke.Invoke()", windows)
+
     def setUp(self):
         self.temporary = tempfile.TemporaryDirectory()
         self.addCleanup(self.temporary.cleanup)
@@ -44,6 +84,7 @@ class Checks(unittest.TestCase):
 
         running = group("app-running")
         group("data-open", {"file": "data.sqlite"})
+        event(running, "could not use database data.sqlite", "ERROR")
         event(running, "could not use database", "ERROR")
         event(group("data-tour-load"), "request finished", fields={"ok": False}, target="data_tour")
         if case == "corrupt-file":
@@ -80,6 +121,7 @@ class Checks(unittest.TestCase):
             c.verify(self.home, self.case, self.directory, "single")
 
     def test_basename_failure_is_accepted_in_both_manifests(self):
+        self.assertEqual(c.DATABASE_TARGET, "yard_data::database")
         for system in ("linux", "windows"):
             rules = c.FEATURE["expected_errors"][system]["corrupt-file"]
             self.assertEqual(rules, [dict(target=c.DATABASE_TARGET,
@@ -161,15 +203,15 @@ class Checks(unittest.TestCase):
                 with self.subTest(log=log, leak_kind="home" if leak == str(self.home) else "content"):
                     self.evidence()
                     path = self.directory / log if log == "stderr.log" else self.logs / log
-                    path.write_text(path.read_text() + leak, encoding="utf-8")
+                    path.write_text(path.read_text() + "\n[yard_data::database] " + leak, encoding="utf-8")
                     with redirect_stdout(io.StringIO()), self.assertRaises(SystemExit):
                         c.verify_privacy(self.home, self.directory)
 
     def test_windows_path_escaping_and_slashes_do_not_hide_a_leak(self):
         # Portable fixture paths, not a runner account or machine folder.
         home = "isolated-home\\hồ sơ"
-        for text in (home, json.dumps({"file": home + "\\data\\data.sqlite"}),
-                     home.replace("\\", "/"), home.upper()):
+        for value in (home, home.replace("\\", "/"), home.upper()):
+            text = json.dumps({"kind": "line", "target": c.DATABASE_TARGET, "file": value})
             with redirect_stdout(io.StringIO()), self.assertRaises(SystemExit):
                 c.verify_private_text(text, (home,))
         with redirect_stdout(io.StringIO()):
@@ -247,7 +289,7 @@ class Checks(unittest.TestCase):
                 self.assertEqual(c.private_logs(root.parent, "windows"), 0)
             log = self.logs / "yard.log"
             shared = root.parent / "data-store-shared/home"
-            log.write_text(log.read_text() + str(shared.resolve()), encoding="utf-8")
+            log.write_text(log.read_text() + "\n[yard_data::database] " + str(shared.resolve()), encoding="utf-8")
             with self.assertRaises(SystemExit):
                 c.private_logs(root.parent, "windows")
 

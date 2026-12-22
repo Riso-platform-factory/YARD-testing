@@ -18,9 +18,15 @@ function Read-DataScreen([string]$Image, [string[]]$Expected, $Handle = $script:
     do {
         try {
             Capture $Image $window
-            $output = Invoke-DataCheck screen $tesseract (Join-Path $caseDir "$Image.png") @Expected
-            Driver-Log "$Image.png recorded $($Expected -join ', ')"
-            $output
+            foreach ($label in $Expected) {
+                $absent = $label.StartsWith('!')
+                $text = if ($absent) { $label.Substring(1) } else { $label }
+                $found = Find-YardButton $window $text -AnyControlType
+                if (($absent -and $found) -or (-not $absent -and -not $found)) {
+                    throw "UIA label expectation not met: $label"
+                }
+            }
+            Driver-Log "$Image.png: UIA verified $($Expected -join ', ')"
             return
         } catch {
             $lastError = $_
@@ -31,16 +37,18 @@ function Read-DataScreen([string]$Image, [string[]]$Expected, $Handle = $script:
 }
 
 function Click-DataButton([string]$Image, [string]$Label, $Handle = $script:yardHandle) {
-    $point = Read-DataScreen $Image @($Label) $Handle
-    if ($point -notmatch '^(\d+) (\d+)$') { throw "No unique screen location for $Label" }
-    $x = [int]$Matches[1]
-    $y = [int]$Matches[2]
-    $window = [System.Windows.Automation.AutomationElement]::FromHandle($Handle)
-    $area = $window.Current.BoundingRectangle
-    $pixels = [Drawing.Rectangle]::FromLTRB([int]$area.Left, [int]$area.Top, [int]$area.Right, [int]$area.Bottom)
-    $origin = ([Drawing.Rectangle]::Intersect([System.Windows.Forms.SystemInformation]::VirtualScreen, $pixels)).Location
-    [DesktopInput]::ClickWithSendInput(($origin.X + $x), ($origin.Y + $y))
-    Driver-Log "Clicked $Label at ($x, $y) relative to HWND $Handle"
+    Focus-Window $Handle
+    $button = Wait-Observation "enabled data button $Label" {
+        $window = [System.Windows.Automation.AutomationElement]::FromHandle($Handle)
+        $found = Find-YardButton $window $Label
+        if ($found -and $found.Current.IsEnabled) { $found }
+    }
+    $invoke = Get-Pattern $button ([System.Windows.Automation.InvokePattern]::Pattern)
+    if (-not $invoke) { throw "Data button has no InvokePattern: $Label" }
+    $invoke.Invoke()
+    Capture $Image ([System.Windows.Automation.AutomationElement]::FromHandle($Handle))
+    Driver-Log "UIA invoked data button $Label"
+
 }
 
 function Stop-DataYard($Process, $Handle) {

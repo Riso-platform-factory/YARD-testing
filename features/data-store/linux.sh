@@ -5,28 +5,34 @@ data_check() {
 }
 
 data_capture() {
-    local name=$1
+    local name=$1 label pid=$app_pid
     shift
-    local image="$case_dir/$name.png"
-    timeout 8s import -window "$yard_window" -resize 200% "$image" &&
-        data_check screen tesseract "$image" "$@"
+    if [[ -n $other_pid ]] && [[ $(xdotool getwindowpid "$yard_window") == "$other_pid" ]]; then pid=$other_pid; fi
+    for label in "$@"; do
+        if [[ $label == '!'* ]]; then
+            a11y absent "${label:1}" --pid "$pid" || return
+        else
+            a11y name "$label" --pid "$pid" || return
+        fi
+    done
+    timeout 8s import -window "$yard_window" -resize 200% "$case_dir/$name.png"
 }
 
 data_screen() {
     local name=$1
     shift
     timeout 5s xdotool windowactivate --sync "$yard_window"
-    wait_until 10 data_capture "$name" "$@" >/dev/null
-    printf '%s.png: observed %s\n' "$name" "$*"
+    data_capture "$name" "$@"
+    printf '%s.png: native tree verified %s\n' "$name" "$*"
 }
 
 data_click() {
-    local name=$1 label=$2 point x y
+    local name=$1 label=$2 pid=$app_pid
+    if [[ -n $other_pid ]] && [[ $(xdotool getwindowpid "$yard_window") == "$other_pid" ]]; then pid=$other_pid; fi
     timeout 5s xdotool windowactivate --sync "$yard_window"
-    point=$(wait_until 10 data_capture "$name" "$label")
-    read -r x y <<< "$point"
-    timeout 5s xdotool mousemove --window "$yard_window" "$x" "$y" click 1
-    printf 'Clicked %s at (%s, %s) in window %s\n' "$label" "$x" "$y" "$yard_window"
+    a11y invoke "$label" --pid "$pid" || return
+    timeout 8s import -window "$yard_window" -resize 200% "$case_dir/$name.png"
+    printf 'AT-SPI invoked %s in window %s\n' "$label" "$yard_window"
 }
 
 data_exited() {

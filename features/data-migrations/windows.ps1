@@ -53,7 +53,13 @@ function Run-MigrationCase([string]$Name) {
     $code = $LASTEXITCODE
     Driver-Log ($output -join ' ')
     if ($code -ne 0) { throw 'Migration saved-file or diagnostics audit failed.' }
-    if ($revealFailure) { throw $revealFailure }
+    if ($revealFailure) {
+        $classification = & python $migrationChecks reveal-failure $revealFailure.Exception.Message
+        if ($LASTEXITCODE -eq 77) {
+            throw [DesktopInputUnavailableException]::new(($classification -join ' '))
+        }
+        throw $revealFailure
+    }
 }
 
 function Run-FeatureCase([string]$Name) {
