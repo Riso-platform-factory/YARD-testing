@@ -23,6 +23,17 @@ def fixture(system, query):
 
 
 class PaletteSearch(unittest.TestCase):
+    def test_linux_retries_transitional_tree_and_menu_gap_follows_editor_checks(self):
+        native = (ROOT / 'palette-linux.py').read_text()
+        self.assertIn('except AssertionError:', native)
+        self.assertIn('if time.monotonic() >= deadline:', native)
+        self.assertIn('time.sleep(0.15)', native)
+        script = (ROOT / 'linux.sh').read_text()
+        editor = script[script.index('        i18n-editor)'):script.index('        i18n-toast)', script.index('        i18n-editor)'))]
+        for required in ('settings-en phrase eng Settings Language Locale', "a11y name File", "a11y name View", 'i18n_close_clean'):
+            self.assertLess(editor.index(required), editor.index('return 77'))
+        self.assertIn('GPUI exposes no native application menu on Linux', editor)
+
     def test_all_queries_require_first_native_selected_result_on_both_adapters(self):
         self.assertEqual(checks.PALETTE_QUERIES, {
             'accents': 'dong cua so', 'reordered': 'SO CUA DONG',

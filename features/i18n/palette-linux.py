@@ -3,13 +3,14 @@ import json
 from pathlib import Path
 import subprocess
 import sys
+import time
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[2] / 'scripts'))
 from atspi_text import read_atspi_text
 from checks import palette_search
 import gi
 gi.require_version('Atspi', '2.0')
-from gi.repository import Atspi
+from gi.repository import Atspi, GLib
 
 
 def observe(pid):
@@ -42,9 +43,19 @@ def observe(pid):
 if __name__ == '__main__':
     Atspi.init()
     pid, query, output = int(sys.argv[1]), sys.argv[2], Path(sys.argv[3])
-    rows = observe(pid)
-    output.with_suffix('.json').write_text(json.dumps(rows, ensure_ascii=False), encoding='utf-8')
-    dialog = palette_search('linux', rows, query)
+    deadline = time.monotonic() + 8
+    while True:
+        rows = observe(pid)
+        output.with_suffix('.json').write_text(json.dumps(rows, ensure_ascii=False), encoding='utf-8')
+        try:
+            dialog = palette_search('linux', rows, query)
+            break
+        except AssertionError:
+            # The input and results are published on the next frame. Keep
+            # the last tree, but emit a failure only if it never settles.
+            if time.monotonic() >= deadline:
+                raise
+            time.sleep(0.15)
     x, y, width, height = dialog['bounds']
     assert x >= 0 and y >= 0 and width > 0 and height > 0, 'Invalid palette crop bounds.'
     subprocess.run(['import', '-window', 'root', '-crop', f'{width}x{height}+{x}+{y}',

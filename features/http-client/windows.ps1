@@ -16,7 +16,21 @@ function Read-HttpScreen([string]$Image, [string]$Expected) {
     do {
         try {
             Capture $Image $script:yardWindow
-            return (Invoke-HttpCheck screen $tesseract (Join-Path $caseDir "$Image.png") $Expected)
+            if ($Expected -eq 'fetch') {
+                return (Invoke-HttpCheck screen $tesseract (Join-Path $caseDir "$Image.png") $Expected)
+            }
+            $values = @(
+                foreach ($node in (Find-Elements $script:yardWindow $descendants @{ControlType=[System.Windows.Automation.ControlType]::StatusBar})) {
+                    if ($node.Current.Name) { $node.Current.Name }
+                    else {
+                        $text = Get-Pattern $node ([System.Windows.Automation.TextPattern]::Pattern)
+                        if ($text) { $text.DocumentRange.GetText(-1) }
+                    }
+                }
+            )
+            $native = Join-Path $caseDir "$Image-native.json"
+            ConvertTo-Json -InputObject @($values) | Set-Content -LiteralPath $native -Encoding UTF8
+            return (Invoke-HttpCheck screen $tesseract (Join-Path $caseDir "$Image.png") $Expected $native)
         } catch {
             $lastError = $_
             Start-Sleep -Milliseconds 200

@@ -86,15 +86,8 @@ def network(*expected):
         print(f"{path}: {lines or 'no requests'}")
 
 
-def screen(engine, image, result):
-    if result == "fetch":
-        return fetch_button(engine, image)
-    output = subprocess.check_output(
-        [engine, image, "stdout", "--psm", "11"], encoding="utf-8", timeout=10,
-    )
-    Path(image).with_suffix(".txt").write_text(output, encoding="utf-8")
-    # OCR may read the middle dots as periods or omit them.
-    separators = r"[\s·.©•-]*"
+def status_matches(output, result):
+    separators = r"[\s·.:©•‘’\x27-]*"
     byte_count = str(len(BODY)) if result == "local" else r"[1-9]\d*"
     expected = {
         "public": rf"200\s+OK{separators}{byte_count}\s+bytes{separators}\d+\s*ms",
@@ -102,8 +95,65 @@ def screen(engine, image, result):
         "invalid": rf"invalid network\s*\.\s*proxy URL{separators}\d+\s*ms",
         "redirect": rf"{REFUSAL}{separators}\d+\s*ms",
     }[result]
-    if not any(re.fullmatch(expected, " ".join(line.split()), re.IGNORECASE)
-               for line in output.splitlines()):
+    return bool(re.fullmatch(expected, ' '.join(output.split()), re.IGNORECASE))
+
+
+def status_crop(image):
+    # Fetch's paired TSV is from the same window at the same 2x scale.
+    sys.path.insert(0, str(Path(__file__).resolve().parents[2] / 'scripts'))
+    from results import crop_png_reader, write_crop_png
+    path = Path(image)
+    tsv = path.with_name(path.stem + '-button-screen.tsv')
+    rows = list(csv.DictReader(io.StringIO(tsv.read_text()), delimiter='\t', quoting=csv.QUOTE_NONE))
+    lines = defaultdict(list)
+    for row in rows:
+        if row['level'] == '5' and row['text'].strip():
+            lines[tuple(row[k] for k in ('page_num', 'block_num', 'par_num', 'line_num'))].append(row)
+    buttons = [line[0] for line in lines.values()
+               if len(line) == 1 and line[0]['text'].strip().casefold() == 'fetch']
+    if len(buttons) != 1:
+        raise SystemExit('Expected one Fetch anchor for status crop.')
+    anchor = buttons[0]
+    width, height, channels, pixels = crop_png_reader()(path)
+    left = max(0, int(anchor['left']) - 16)
+    top = int(anchor['top']) + int(anchor['height']) + 6
+    bottom = min(height, top + 100)
+    right = min(width - 40, left + 2200)
+    if top >= bottom or left >= right:
+        raise SystemExit('Invalid HTTP status crop bounds.')
+    scaled = []
+    for y in range(top, bottom):
+        row = bytearray()
+        for x in range(left, right):
+            pixel = pixels[y][x * channels:(x + 1) * channels]
+            rgb = bytes(pixel[:3]) if channels >= 3 else bytes([pixel[0]]) * 3
+            shade = 0 if sum(rgb) < 480 else 255
+            row.extend(bytes([shade]) * 9)
+        scaled.extend([bytes(row)] * 3)
+    output = path.with_name(path.stem + '-status.png')
+    write_crop_png(output, (right - left) * 3, (bottom - top) * 3, scaled)
+    return output
+
+
+def screen(engine, image, result, native=None):
+    if result == "fetch":
+        return fetch_button(engine, image)
+    if native:
+        values = json.loads(Path(native).read_text(encoding='utf-8-sig'))
+        if values:
+            if not any(status_matches(value, result) for value in values):
+                raise SystemExit(f'Native HTTP status did not match {result}: {values!r}')
+            print(f'{image}: observed {result} native status')
+            return
+    crop = status_crop(image)
+    output = subprocess.check_output(
+        [engine, str(crop), "stdout", "--psm", "6"], encoding="utf-8", timeout=10,
+    )
+    Path(image).with_suffix(".txt").write_text(output, encoding="utf-8")
+    # A zero-duration failure can OCR as Oms. Correct only that final
+    # elapsed-time glyph; never alter a status code, byte count or message.
+    output = re.sub(r'(?<!\w)[Oo](?=\s*ms\s*$)', '0', output)
+    if not status_matches(output, result):
         raise SystemExit(f"{image}: expected {result} card, OCR observed {output.strip()!r}")
     print(f"{image}: observed {result} card")
 

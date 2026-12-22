@@ -6,8 +6,14 @@ http_check() {
 
 http_screen() {
     local image=$1 result=$2
-    timeout 8s import -window "$yard_window" -resize 200% "$case_dir/$image.png" &&
+    timeout 8s import -window "$yard_window" -resize 200% "$case_dir/$image.png" || return
+    if [[ $result == fetch ]]; then
         http_check screen tesseract "$case_dir/$image.png" "$result"
+    else
+        timeout 8s "$python" "$feature_root/http-client/native-status.py" \
+            "$app_pid" "$case_dir/$image-native.json" || return
+        http_check screen tesseract "$case_dir/$image.png" "$result" "$case_dir/$image-native.json"
+    fi
 }
 
 http_fetch() {

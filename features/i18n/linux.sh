@@ -127,7 +127,7 @@ i18n_case() {
                 query=$(i18n_check palette-query "$phase")
                 i18n_key ctrl+a
                 timeout 5s xdotool type --clearmodifiers --delay 25 "$query"
-                wait_until 8 "$python" "$feature_root/i18n/palette-linux.py" \
+                timeout 16s "$python" "$feature_root/i18n/palette-linux.py" \
                     "$app_pid" "$query" "$case_dir/palette-$phase"
             done
             i18n_key ctrl+a
