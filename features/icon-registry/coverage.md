@@ -10,7 +10,7 @@ A person still checks icon accessibility speech, page layout at different sizes,
 S44 product icon selection opens Appearance instead of the removed Theme sidebar section on both systems.
 
 
-S45 runner update, YARD `ec06c85a8478315a0bbb3570c109a238b9b16165`:
+S45 runner update, YARD `6824d32d2fab70206190837a1cae3bcb03bd4fc9`:
 
 - S45 permits inert resource registration without opening a tab; init trace must still be absent.
 

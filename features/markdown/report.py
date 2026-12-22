@@ -1,0 +1,25 @@
+"""Recheck saved Markdown evidence before publishing results."""
+import importlib.util
+from pathlib import Path
+def rows(report, feature, os_name):
+ spec=importlib.util.spec_from_file_location('markdown_checks',Path(__file__).with_name('checks.py'))
+ checks=importlib.util.module_from_spec(spec);spec.loader.exec_module(checks)
+ result=[report.read_case(name,os_name) for name in feature['cases'][os_name]]
+ for row in result:
+  folder=report.ROOT/row['case'];case=row['case'].removeprefix('markdown-')
+  if row['status']=='PASS':
+   try:
+    import json
+    checks.tree_check(json.loads((folder/'tree.json').read_text(encoding='utf-8-sig')),case)
+    checks.trace_check(folder,case)
+    if case in ('select-copy','copy-code','large'):
+     checks.clipboard_check((folder/'clipboard.txt').read_text(encoding='utf-8-sig'),case)
+    assert (folder/'render.png').is_file(), 'Screenshot missing'
+    if case in ('select-copy','copy-code','large'):
+     assert (folder/'escape.png').is_file(), 'Escape screenshot missing'
+   except (AssertionError,OSError,ValueError) as error:
+    row['status']='FAIL';row['detail']+=' '+str(error)
+  if (folder/'clipboard.txt').is_file():
+   row['evidence'].append((folder/'clipboard.txt').relative_to(report.ROOT).as_posix())
+  row['evidence'].extend(x.relative_to(report.ROOT).as_posix() for x in sorted(folder.glob('*.json')))
+ return result

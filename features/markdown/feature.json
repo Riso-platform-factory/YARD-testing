@@ -1,0 +1,31 @@
+{
+  "commit": "6824d32d2fab70206190837a1cae3bcb03bd4fc9",
+  "tour": "MARKDOWN_TOUR",
+  "lifecycle": "markdown_tour",
+  "build_log": "markdown",
+  "label": "markdown",
+  "issues": {
+    "linux": 0,
+    "windows": 0
+  },
+  "cases": {
+    "linux": [
+      "markdown-render",
+      "markdown-select-copy",
+      "markdown-copy-code",
+      "markdown-stream",
+      "markdown-large"
+    ],
+    "windows": [
+      "markdown-render",
+      "markdown-select-copy",
+      "markdown-copy-code",
+      "markdown-stream",
+      "markdown-large"
+    ]
+  },
+  "lifecycle_targets": [
+    "yard_ui",
+    "yard_shell"
+  ]
+}

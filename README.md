@@ -68,6 +68,7 @@ YARD is developed and run by hand on macOS. On Linux and Windows, YARD's runner 
 | #83 `list-row-controls`: focusable controls inside `VirtualList` rows (`Button`, `IconButton`, `Checkbox`, `Switch`, `RadioGroup`), keyboard Tab/Escape/arrow/Shift+Tab flow, pointer/key activation without row activation, delayed row removal focus return, and real AT-SPI / UIA trees | `virtual_list_tour` (`VIRTUAL_LIST_TOUR=controls`) | [#109](../../issues/109) | [#110](../../issues/110) |
 | #84 `text-area-grow`: a `TextArea` whose height follows its text (`auto_height(min, max)`), soft-wrapped rows, the six-row limit with inner scrolling, Send and confirm resets, narrow/wide reflow, an unlimited area that scrolls the card, and real AT-SPI / UIA bounds | `text_area_tour` (`TEXT_AREA_TOUR=grow`) | [#111](../../issues/111) | [#112](../../issues/112) |
 | #85 `text-completion`: triggered suggestions in `TextInput` and `TextArea` (`CompletionProvider`), filtering, `Down`/`Up`/`Enter`/`Tab`/`Escape` in `TextCompletion`, one-step undo, pending async lookups, dialog overlay z-order, real AT-SPI / UIA `ListBox`/`ListBoxOption` active-descendant trees, and private `text-completion` lifecycle traces | `text_area_tour` (`TEXT_AREA_TOUR=complete`) | [#113](../../issues/113) | [#114](../../issues/114) |
+| #86 `markdown`: blocks, native document tree, plain-text/code copy, background stream and 100 KB report | `markdown_tour` (MARKDOWN_TOUR=1/stream/large) | | |
 
 ## How a feature gets here
 
