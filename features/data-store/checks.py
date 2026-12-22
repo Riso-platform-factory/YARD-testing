@@ -17,7 +17,7 @@ from tempfile import TemporaryDirectory
 
 HERE = Path(__file__).resolve().parent
 sys.path.insert(0, str(HERE.parents[1] / "scripts"))
-from results import diagnostic_check, matches_diagnostic, trace_lines
+from results import diagnostic_check, matches_diagnostic, trace_lines, crop_png_reader, write_crop_png
 
 FEATURE = json.loads((HERE / "feature.json").read_text(encoding="utf-8"))
 CASES = {system: [case for case in cases if case != "no-sql-in-logs"]
@@ -27,13 +27,35 @@ DB_FILES = (DB, DB.with_suffix(".sqlite-wal"), DB.with_suffix(".sqlite-shm"))
 CORRUPT = FEATURE["expected_errors"]["linux"]["corrupt-file"][0]
 DATABASE_TARGET = CORRUPT["target"]
 DIAGNOSTIC = re.compile(r"^\S+\s+(WARN|ERROR)\s+\[([^]]+)\]\s+(.*)$", re.M)
-PRIVATE = re.compile(r"\b(?:INSERT|SELECT|CREATE\s+TABLE|(?i:Note)\s+\d+)\b")
+PRIVATE = re.compile(r"\b(?:INSERT|SELECT|CREATE[ \t]+TABLE|(?i:Note)[ \t]+\d+)\b")
 
 
 def require(condition, detail):
     if not condition:
         raise SystemExit(detail)
     print(detail)
+
+
+def read_note_line(engine, path, line, index):
+    """Read original pixels again; never equate different OCR digit strings."""
+    width, height, channels, pixels = crop_png_reader()(path)
+    left = max(0, min(int(row["left"]) for row in line) - 6)
+    top = max(0, min(int(row["top"]) for row in line) - 6)
+    right = min(width, max(int(row["left"]) + int(row["width"]) for row in line) + 6)
+    bottom = min(height, max(int(row["top"]) + int(row["height"]) for row in line) + 6)
+    scale = 3
+    scaled = []
+    for y in range(top, bottom):
+        expanded = bytearray()
+        for x in range(left, right):
+            pixel = pixels[y][x * channels:(x + 1) * channels]
+            rgb = bytes(pixel[:3]) if channels >= 3 else bytes([pixel[0]]) * 3
+            expanded.extend(rgb * scale)
+        scaled.extend([bytes(expanded)] * scale)
+    crop = path.with_name(f"{path.stem}-note-{index}.png")
+    write_crop_png(crop, (right - left) * scale, (bottom - top) * scale, scaled)
+    return subprocess.check_output([engine, str(crop), "stdout", "--psm", "7"],
+                                   encoding="utf-8", stderr=subprocess.DEVNULL, timeout=10)
 
 
 def screen(engine, path, *expected):
@@ -50,8 +72,13 @@ def screen(engine, path, *expected):
         return re.findall(r"\w+", label.casefold())
 
     matches = defaultdict(list)
-    for line in rows.values():
-        matches[tuple(words(" ".join(row["text"] for row in line)))].append(line)
+    for index, line in enumerate(rows.values()):
+        tokens = words(" ".join(row["text"] for row in line))
+        if len(tokens) >= 2 and tokens[0] == "note" and tokens[1].isdigit():
+            tokens = words(read_note_line(engine, path, line, index))
+            if len(tokens) < 2 or tokens[0] != "note" or not tokens[1].isdigit():
+                raise SystemExit("Could not read the drawn note line unambiguously")
+        matches[tuple(tokens)].append(line)
     points = []
     for label in expected:
         found = matches[tuple(words(label.removeprefix("!")))]
@@ -136,6 +163,17 @@ def privacy_leak(text, homes):
             row = json.loads(line)
             rendered = json.dumps(row, ensure_ascii=False)
             decoded.append(rendered)
+            # Test actual JSON string values too: serialized tabs/newlines
+            # are escape sequences, not the whitespace the logger received.
+            pending = [row]
+            while pending:
+                value = pending.pop()
+                if isinstance(value, str):
+                    decoded.append(value)
+                elif isinstance(value, dict):
+                    pending.extend(value.values())
+                elif isinstance(value, list):
+                    pending.extend(value)
             if not isinstance(row, dict):
                 continue
             if row.get("kind") == "group-start" and (

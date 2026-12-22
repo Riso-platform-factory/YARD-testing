@@ -8,6 +8,7 @@ import json
 import os
 from pathlib import Path
 import sqlite3
+import shutil
 import subprocess
 import tempfile
 import unittest
@@ -20,6 +21,50 @@ spec.loader.exec_module(c)
 
 
 class Checks(unittest.TestCase):
+    def test_privacy_patterns_never_join_physical_lines(self):
+        for text in ("requesting an update to the oldest unfinished note\n  10.444s request finished",
+                     "CREATE\nTABLE", "CREATE\r\nTABLE", "note\r\n 12"):
+            self.assertIsNone(c.privacy_leak(text, ()))
+            self.assertIsNone(c.privacy_leak(json.dumps({"message": text}), ()))
+        for text in ("Note 1", "note 12", "INSERT private", "CREATE TABLE private", "CREATE\tTABLE"):
+            self.assertEqual(c.privacy_leak(text, ()), "SQL or note text")
+            self.assertEqual(c.privacy_leak(json.dumps({"message": text}), ()), "SQL or note text")
+        self.assertEqual(c.privacy_leak('{"message":"Note\\u00201"}', ()), "SQL or note text")
+
+    def test_observed_double_one_requires_pixel_reread_and_exact_number(self):
+        fixture = c.HERE / "fixtures"
+        image = self.directory / "state.png"
+        shutil.copyfile(fixture / "note-1.png", image)
+        tsv = (fixture / "note-1-misread.tsv").read_text()
+        for number, passes in ((1, True), (2, False), (3, False), (11, False)):
+            with patch.object(c.subprocess, "check_output", side_effect=[tsv, "Note 1 (not done)\n"]) as read:
+                with redirect_stdout(io.StringIO()):
+                    if passes:
+                        c.screen("ocr", image, f"Note {number} (not done)")
+                    else:
+                        with self.assertRaises(SystemExit):
+                            c.screen("ocr", image, f"Note {number} (not done)")
+                self.assertIn("7", read.call_args.args[0])
+                self.assertTrue((self.directory / "state-note-0.png").is_file())
+        # A real second read of Note 11 cannot satisfy Note 1 either.
+        with patch.object(c.subprocess, "check_output", side_effect=[tsv, "Note 11 (not done)"]), redirect_stdout(io.StringIO()):
+            with self.assertRaises(SystemExit):
+                c.screen("ocr", image, "Note 1 (not done)")
+
+    @unittest.skipUnless(shutil.which("tesseract"), "Tesseract is not on PATH")
+    def test_real_single_line_ocr_of_observed_note_pixels(self):
+        fixture = c.HERE / "fixtures"
+        image = self.directory / "state.png"
+        shutil.copyfile(fixture / "note-1.png", image)
+        tsv = (fixture / "note-1-misread.tsv").read_text()
+        run = c.subprocess.check_output
+        def read(args, **kwargs):
+            return tsv if "11" in args else run(args, **kwargs)
+        with patch.object(c.subprocess, "check_output", side_effect=read), redirect_stdout(io.StringIO()):
+            c.screen(shutil.which("tesseract"), image, "Note 1 (not done)")
+            with self.assertRaises(SystemExit):
+                c.screen(shutil.which("tesseract"), image, "Note 2 (not done)")
+
     def test_note_evidence_requires_drawing_and_native_presence_avoids_known_issue(self):
         with redirect_stdout(io.StringIO()):
             self.assertEqual(c.note_result(False, True), c.KNOWN_NOTES)
@@ -44,6 +89,7 @@ class Checks(unittest.TestCase):
         self.assertFalse(c.prerequisite_ok(self.directory))
         (self.directory / "notes-verified.json").write_text(json.dumps({"issue": 210, "complete": True}))
         self.assertTrue(c.prerequisite_ok(self.directory))
+        self.assertEqual(c.main("prerequisite", str(self.directory)), 0)
         for status, detail in (("FAIL", c.KNOWN_NOTES), ("BLOCKED", "runner unavailable"),
                                ("BLOCKED", c.KNOWN_NOTES + "\nOther failure"),
                                ("BLOCKED", "Known issue YARD#26\n" + c.KNOWN_NOTES)):

@@ -19,6 +19,12 @@ failure still fail. A fixed native note passes without a known-issue notice.
 Action screenshots are copied from the verified drawn-state screenshot,
 never captured immediately after invocation. Same-home prerequisites accept
 PASS, or only a YARD#210 BLOCKED result with its completed-audit record.
+Each detected note line is cropped from the original screenshot, enlarged
+three times and read again with Tesseract's single-line mode. Only that exact
+second reading is compared; `1`, `2`, `3` and `11` are never treated as equal.
+The path-free fixtures retain the observed Windows `Note 11` OCR rows and
+the corresponding pixels showing `Note 1` (coordinates shifted to the crop).
+Both runners use this same check, including for notes expected to be absent.
 
 `corrupt-file` repeats Add note after the one-second transient retry interval.
 It requires unavailable results, unchanged database and sidecar hashes, one
@@ -41,6 +47,8 @@ checks apply to `yard_data` events, database groups (`data-open`, `data-migrate`
 `data-request`) and their descendants, including the console equivalents.
 Shell groups such as `instance-check` and `settings-load` may expose paths;
 they are outside the database privacy rule.
+SQL/note sentinels match horizontal whitespace only, in raw text and decoded
+JSON string values; a line ending in `note` cannot join the next timestamp.
 `data-open` must name only `data.sqlite`. Expected database failures match the
 exact target and basename-only message. Other ERRORs and unexpected WARNs
 fail, using the shared runner-environment policy. The earlier newer-version
