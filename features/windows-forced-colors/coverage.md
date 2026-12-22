@@ -41,7 +41,7 @@ The CI runners are `ubuntu-24.04` (Xorg dummy + xfwm4) and `windows-2025` (Windo
 S44 selected-row color sampling targets the Appearance page option instead of the removed Theme section; Down/Up still exercises its focus ring.
 
 
-S45 runner update, YARD `eaea8858f23f86751303f54a3ab6ca3eeca516e2`:
+S45 runner update, YARD `3731b8bafdbd2870cccbf155ef93ecc811ecfb6b`:
 
 - Fixed palettes are applied by selecting their Cases tab, not at init.
 - Fixed palette fixtures require explicit case selection.

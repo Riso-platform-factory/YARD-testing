@@ -7,7 +7,7 @@ import time
 import gi
 gi.require_version('Atspi','2.0')
 from gi.repository import Atspi, GLib
-from checks import tree_check, clipboard_check, ROLES, document, button_target, focus_target, read_clipboard, KnownMarkdownText
+from checks import tree_check, clipboard_check, ROLES, document, button_target, focus_target, read_clipboard
 sys.path.insert(0,str(Path(__file__).resolve().parents[2]/'scripts'))
 from atspi_text import read_atspi_text
 def command(*args, timeout=10):
@@ -122,16 +122,7 @@ def main():
  wait(lambda:document(snap()))
  if case in ('stream','large'):
   click(wait(lambda:button_target(snap(),'Stream a reply' if case=='stream' else 'Load 100 KB')))
- known=[]
- def ready():
-  rows=snap()
-  known.clear()
-  try:
-   return tree_check(rows,case,'linux')
-  except KnownMarkdownText as error:
-   known.append(str(error))
-   return document(rows)
- wait(ready)
+ wait(lambda:tree_check(snap(),case,'linux'))
  command('import','-window',wid,str(out/'render.png'))
  if case in ('select-copy','large','copy-code'):
   click(focus_target(snap()))
@@ -148,8 +139,5 @@ def main():
    clipboard_check(text,case);(out/'clipboard.txt').write_text(text);return text
   wait(copied)
   key('Escape');command('import','-window',wid,str(out/'escape.png'))
- if known:
-  print(known[0]+' All remaining case actions and clipboard assertions completed; screenshot saved.')
-  return 77
  return 0
 if __name__=='__main__': raise SystemExit(main())

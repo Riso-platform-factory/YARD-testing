@@ -11,7 +11,7 @@ YARD is developed and run by hand on macOS. On Linux and Windows, YARD's runner 
 | #10 `file-dialogs`: open and save dialogs (`ext.choose_paths`, `ext.choose_new_path`) | `file_dialog_tour` | [#1](../../issues/1) | [#2](../../issues/2) |
 | #11 `os-notifications`: notification centre (`ext.show_notification`, `dismiss_notification`, `on_notification_response`) | `notification_tour` | [#1](../../issues/1) | [#2](../../issues/2) |
 | #14 `extension-toggle`: turning a compiled-in extension off in `settings.json`, keeping the user's layout around it | `toggle_tour` | [#3](../../issues/3) | [#4](../../issues/4) |
-| #24 `data-store`: an SQLite database per application, each extension on its own tables (`ext.migrate_data`, `read_data`, `write_data`) | `data_tour` | [#5](../../issues/5); known [YARD#210](https://github.com/Riso-platform-factory/YARD/issues/210) | [#6](../../issues/6); known [YARD#210](https://github.com/Riso-platform-factory/YARD/issues/210) |
+| #24 `data-store`: an SQLite database per application, each extension on its own tables (`ext.migrate_data`, `read_data`, `write_data`) | `data_tour` | [#5](../../issues/5) | [#6](../../issues/6) |
 | #25 `close-guard`: asking before a window closes or the application quits (`ext.on_close_request`, `set_window_edited`) | `close_tour` | [#7](../../issues/7) | [#8](../../issues/8) |
 | #26 `http-client`: one shared HTTP client with the system's certificates and the proxy settings (`ext.http_client`) | `http_tour` | [#9](../../issues/9) | [#10](../../issues/10) |
 | #27 `external-open`: opening a link, revealing a file, and opening a file, checked first (`ext.open_url`, `reveal_path`, `open_path`) | `external_open_tour` | [#11](../../issues/11) | [#12](../../issues/12) |
@@ -68,7 +68,7 @@ YARD is developed and run by hand on macOS. On Linux and Windows, YARD's runner 
 | #83 `list-row-controls`: focusable controls inside `VirtualList` rows (`Button`, `IconButton`, `Checkbox`, `Switch`, `RadioGroup`), keyboard Tab/Escape/arrow/Shift+Tab flow, pointer/key activation without row activation, delayed row removal focus return, and real AT-SPI / UIA trees | `virtual_list_tour` (`VIRTUAL_LIST_TOUR=controls`) | [#109](../../issues/109) | [#110](../../issues/110) |
 | #84 `text-area-grow`: a `TextArea` whose height follows its text (`auto_height(min, max)`), soft-wrapped rows, the six-row limit with inner scrolling, Send and confirm resets, narrow/wide reflow, an unlimited area that scrolls the card, and real AT-SPI / UIA bounds | `text_area_tour` (`TEXT_AREA_TOUR=grow`) | [#111](../../issues/111) | [#112](../../issues/112) |
 | #85 `text-completion`: triggered suggestions in `TextInput` and `TextArea` (`CompletionProvider`), filtering, `Down`/`Up`/`Enter`/`Tab`/`Escape` in `TextCompletion`, one-step undo, pending async lookups, dialog overlay z-order, real AT-SPI / UIA `ListBox`/`ListBoxOption` active-descendant trees, and private `text-completion` lifecycle traces | `text_area_tour` (`TEXT_AREA_TOUR=complete`) | [#113](../../issues/113) | [#114](../../issues/114) |
-| #86 `markdown`: a read-only Markdown view (headings, lists, quotes, code blocks, tables), the native document tree, plain-text and code copy, a reply streamed with background parses, and a 100 KB report | `markdown_tour` (`MARKDOWN_TOUR=1`, `stream`, `large`) | [#115](../../issues/115); known [YARD#209](https://github.com/Riso-platform-factory/YARD/issues/209) | [#116](../../issues/116) |
+| #86 `markdown`: a read-only Markdown view (headings, lists, quotes, code blocks, tables), the native document tree, plain-text and code copy, a reply streamed with background parses, and a 100 KB report | `markdown_tour` (`MARKDOWN_TOUR=1`, `stream`, `large`) | [#115](../../issues/115) | [#116](../../issues/116) |
 
 ## How a feature gets here
 
@@ -117,44 +117,44 @@ Wave 7's newest selection is in `features.txt`. Its new cases are explicitly nam
 
 ## How to run a feature's cases
 
-All executable feature manifests are pinned to YARD `eaea8858f23f86751303f54a3ab6ca3eeca516e2`. This includes the data-store foreign-key migrations, SQL-token comparison and connection reopening fixes (#126 and #169). Runner evidence must be collected again at this pin.
+All executable feature manifests are pinned to YARD `3731b8bafdbd2870cccbf155ef93ecc811ecfb6b`. This includes native Linux Markdown/rich-text text and accessible data-tour notes. Runner evidence must be collected again at this pin.
 
 | Feature | Commit | Variable |
 |---|---|---|
-| `file-dialogs` | `eaea8858` | `FILE_DIALOG_TOUR` |
-| `os-notifications` | `eaea8858` | `NOTIFICATION_TOUR` |
-| `extension-toggle` | `eaea8858` | `TOGGLE_TOUR` (`on`; the cases are settings, not values) |
-| `data-store` | `eaea8858` | `DATA_TOUR` (`on`, `old`, `peek`) |
-| `close-guard` | `eaea8858` | `CLOSE_TOUR` (`on`, `cancel`) |
-| `http-client` | `eaea8858` | `HTTP_TOUR` (a URL) |
-| `external-open` | `eaea8858` | `EXTERNAL_OPEN_TOUR` (`1`) |
-| `extension-test-kit` | `eaea8858` | none: runs `cargo test -p yard_test -p command_palette` |
-| `secrets` | `eaea8858` | `SECRETS_TOUR` (`1`) |
-| `tray` | `eaea8858` | `TRAY_TOUR` (`1`) |
-| `settings-ui` | `eaea8858` | `SETTINGS_EDITOR_TOUR` (`1`) |
-| `i18n` | `eaea8858` | `I18N_TOUR` (`1`) |
-| `file-associations` | `eaea8858` | `FILE_OPEN_TOUR` (`on`), with file paths after `dev` |
-| `app-lifecycle` | `eaea8858` | `LIFECYCLE_TOUR` (`keep-alive`, `quit`) |
-| `data-migrations` | `eaea8858` | `MIGRATE_TOUR` (`newer`, `corrupt`, `old`, `clean`) |
-| `cache-dir` | `eaea8858` | `CACHE_TOUR` (`1`) |
-| `keyboard-navigation` | `eaea8858` | `KEYBOARD_NAV_TOUR` (`controls`, `modal`, `composites`) |
-| `a11y-preferences` | `eaea8858` | `A11Y_PREFS_TOUR` (`on`) |
-| `keyboard-layouts` | `eaea8858` | `KEYBOARD_LAYOUT_TOUR` (`1`) |
-| `theme-color-registry` | `eaea8858` | `COLORS_TOUR` (`on`) |
-| `vscode-themes` | `eaea8858` | `THEMES_TOUR` (`on`) |
-| `icon-registry` | `eaea8858` | `ICONS_TOUR` (`on`) |
-| `window-bars` | `eaea8858` | `WINDOW_BARS_TOUR` (`plain`, `joined`) |
-| `text-area` | `eaea8858` | `TEXT_AREA_TOUR` (`1`) |
-| `form-controls` | `eaea8858` | `FORM_CONTROLS_TOUR` (`1`) |
-| `context-menu` | `eaea8858` | `CONTEXT_MENU_TOUR` (`1`) |
-| `app-menu-bar` | `eaea8858` | `APP_MENU_BAR_TOUR` (`1`) |
-| `ui-design-rules` | `eaea8858` | `CONTEXT_MENU_TOUR`, `FORM_CONTROLS_TOUR`, `APP_MENU_BAR_TOUR`, `TEXT_AREA_TOUR` (`1`) |
+| `file-dialogs` | `3731b8ba` | `FILE_DIALOG_TOUR` |
+| `os-notifications` | `3731b8ba` | `NOTIFICATION_TOUR` |
+| `extension-toggle` | `3731b8ba` | `TOGGLE_TOUR` (`on`; the cases are settings, not values) |
+| `data-store` | `3731b8ba` | `DATA_TOUR` (`on`, `old`, `peek`) |
+| `close-guard` | `3731b8ba` | `CLOSE_TOUR` (`on`, `cancel`) |
+| `http-client` | `3731b8ba` | `HTTP_TOUR` (a URL) |
+| `external-open` | `3731b8ba` | `EXTERNAL_OPEN_TOUR` (`1`) |
+| `extension-test-kit` | `3731b8ba` | none: runs `cargo test -p yard_test -p command_palette` |
+| `secrets` | `3731b8ba` | `SECRETS_TOUR` (`1`) |
+| `tray` | `3731b8ba` | `TRAY_TOUR` (`1`) |
+| `settings-ui` | `3731b8ba` | `SETTINGS_EDITOR_TOUR` (`1`) |
+| `i18n` | `3731b8ba` | `I18N_TOUR` (`1`) |
+| `file-associations` | `3731b8ba` | `FILE_OPEN_TOUR` (`on`), with file paths after `dev` |
+| `app-lifecycle` | `3731b8ba` | `LIFECYCLE_TOUR` (`keep-alive`, `quit`) |
+| `data-migrations` | `3731b8ba` | `MIGRATE_TOUR` (`newer`, `corrupt`, `old`, `clean`) |
+| `cache-dir` | `3731b8ba` | `CACHE_TOUR` (`1`) |
+| `keyboard-navigation` | `3731b8ba` | `KEYBOARD_NAV_TOUR` (`controls`, `modal`, `composites`) |
+| `a11y-preferences` | `3731b8ba` | `A11Y_PREFS_TOUR` (`on`) |
+| `keyboard-layouts` | `3731b8ba` | `KEYBOARD_LAYOUT_TOUR` (`1`) |
+| `theme-color-registry` | `3731b8ba` | `COLORS_TOUR` (`on`) |
+| `vscode-themes` | `3731b8ba` | `THEMES_TOUR` (`on`) |
+| `icon-registry` | `3731b8ba` | `ICONS_TOUR` (`on`) |
+| `window-bars` | `3731b8ba` | `WINDOW_BARS_TOUR` (`plain`, `joined`) |
+| `text-area` | `3731b8ba` | `TEXT_AREA_TOUR` (`1`) |
+| `form-controls` | `3731b8ba` | `FORM_CONTROLS_TOUR` (`1`) |
+| `context-menu` | `3731b8ba` | `CONTEXT_MENU_TOUR` (`1`) |
+| `app-menu-bar` | `3731b8ba` | `APP_MENU_BAR_TOUR` (`1`) |
+| `ui-design-rules` | `3731b8ba` | `CONTEXT_MENU_TOUR`, `FORM_CONTROLS_TOUR`, `APP_MENU_BAR_TOUR`, `TEXT_AREA_TOUR` (`1`) |
 
 Linux (bash):
 
 ```sh
 git clone https://github.com/Riso-platform-factory/YARD.git && cd YARD
-git checkout eaea8858f23f86751303f54a3ab6ca3eeca516e2
+git checkout 3731b8bafdbd2870cccbf155ef93ecc811ecfb6b
 NOTIFICATION_TOUR=simple cargo run dev
 ```
 
@@ -162,7 +162,7 @@ Windows (PowerShell):
 
 ```powershell
 git clone https://github.com/Riso-platform-factory/YARD.git; cd YARD
-git checkout eaea8858f23f86751303f54a3ab6ca3eeca516e2
+git checkout 3731b8bafdbd2870cccbf155ef93ecc811ecfb6b
 $env:NOTIFICATION_TOUR = "simple"; cargo run dev
 ```
 

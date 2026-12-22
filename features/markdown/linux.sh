@@ -11,7 +11,7 @@ markdown_case() {
     unset "$tour_variable"
     local driver_status=0
     timeout 90s "$python" "$feature_root/markdown/linux-atspi.py" "$app_pid" "$case_dir" "$slug" || driver_status=$?
-    if (( driver_status != 0 && driver_status != 77 )); then
+    if (( driver_status != 0 )); then
         return "$driver_status"
     fi
     timeout 5s xdotool windowactivate --sync "$yard_window"

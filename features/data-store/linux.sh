@@ -24,8 +24,8 @@ data_capture() {
         for label in "${note_labels[@]}"; do
             if [[ $label == '!'* ]]; then
                 a11y absent "${label:1}" --pid "$pid" || return
-            elif ! a11y name "$label" --pid "$pid" --timeout 0.4 >/dev/null 2>&1; then
-                data_check record-note "$case_dir" missing drawn || return
+            else
+                a11y name "$label" --pid "$pid" || return
             fi
         done
     fi
@@ -119,7 +119,6 @@ data_two_processes() {
 data_case() {
     local home=${case_home:-$case_dir/home} tour=on mode=single before after comparison=hashes
     local -a notes=('Note 1 (done)' 'Note 2 (not done)')
-    rm -f "$case_dir/native-notes-missing" "$case_dir/notes-verified.json"
     data_after_image=''
     data_check prepare "$home" "$case_name"
     if [[ $case_name == old-newer ]]; then comparison=logical; fi
@@ -214,7 +213,6 @@ data_case() {
             ;;
     esac
     data_check verify "$home" "$case_name" "$case_dir" "$mode" || return
-    data_check known-notes "$case_dir"
 }
 
 data_privacy_case() {

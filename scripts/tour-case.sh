@@ -33,6 +33,7 @@ tour_case() {
         esac
         index=$((index + 1))
     done < <(tour_spec steps)
+    if declare -F tour_native_check >/dev/null; then tour_native_check; fi
     shot final
     tour_spec privacy --home "$case_dir/home"
 }

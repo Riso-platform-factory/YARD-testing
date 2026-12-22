@@ -1,6 +1,6 @@
 # Markdown runner coverage
 
-YARD pin: eaea8858f23f86751303f54a3ab6ca3eeca516e2 (#86).
+YARD pin: 3731b8bafdbd2870cccbf155ef93ecc811ecfb6b (#86).
 
 Both Linux AT-SPI and Windows UIA run markdown-render, markdown-select-copy,
 markdown-copy-code, markdown-stream and markdown-large with fresh English homes.
@@ -31,18 +31,9 @@ available properties without requiring unsupported navigation patterns.
 These drivers have unit and repository checks; native desktop execution must
 run on the Linux and Windows runners. No claim of a local native pass is made.
 
-## Linux AT-SPI text: known YARD#209
+## Native text
 
-For stream and large, a complete document whose heading/paragraph/code blocks
-all lack Name, Text and the native text interface is BLOCKED by YARD#209.
-Stream still requires the final byte/parse status, table and Copy code button.
-Large still requires headings and tables, then copies and validates the full
-report. Screenshots, window cleanup, log privacy and unexpected-error checks
-run before a known result is returned. Any other missing evidence fails.
-Windows text checks remain required. Once Linux exposes text, its original
-text assertions run and the case passes without a known-issue line.
-
-The render, select-copy and copy-code snapshots from run 50990560744 contain
-the aggregate document text required by their existing tree check. Their
-strict sample/code clipboard checks remain unchanged; they do not substitute
-fixture text for native evidence.
+Linux and Windows both require native Markdown text; missing block text fails.
+Stream still requires its final byte/parse status, table and Copy code button.
+Large requires headings, tables and report text, then validates the copied report.
+All screenshot, clipboard, cleanup, privacy and diagnostic checks remain required.

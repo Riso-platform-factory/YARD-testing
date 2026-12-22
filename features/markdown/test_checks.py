@@ -117,16 +117,14 @@ class Checks(unittest.TestCase):
   node['text']='The reply is complete. Accessibility' if case=='stream' else 'Report section 0'
   node['has_text_iface']=True
   return rows
- def test_linux_missing_block_text_is_known_not_pass_or_fail(self):
+ def test_linux_missing_block_text_fails(self):
   for case in ('stream','large'):
    with self.subTest(case=case):
     rows=self.known_fixture(case)
-    with self.assertRaises(c.KnownMarkdownText) as issue:
+    with self.assertRaises(AssertionError):
      c.tree_check(rows,case,'linux')
-    self.assertNotIsInstance(issue.exception,AssertionError)
-    self.assertIn('Known issue YARD#209 (https://github.com/Riso-platform-factory/YARD/issues/209)',str(issue.exception))
     c.tree_check(self.add_fixture_text(rows,case),case,'linux')
- def test_known_text_never_hides_other_missing_evidence(self):
+ def test_missing_text_and_other_missing_evidence_fail(self):
   for case in ('stream','large'):
    rows=self.known_fixture(case)
    for role in ('document frame','table','heading') if case=='large' else ('document frame','table','push button','status bar'):
@@ -152,7 +150,7 @@ class Checks(unittest.TestCase):
    # Text restoration, not an OS exception, makes the Windows check pass.
    next(n for n in rows if n['role']=='ControlType.Document')['text']='The reply is complete. Accessibility' if case=='stream' else 'Report section 0'
    c.tree_check(rows,case,'windows')
- def test_report_marks_known_only_after_remaining_checks(self):
+ def test_report_requires_native_text(self):
   spec=importlib.util.spec_from_file_location('markdown_report',Path(__file__).with_name('report.py'))
   report_module=importlib.util.module_from_spec(spec);spec.loader.exec_module(report_module)
   with tempfile.TemporaryDirectory() as d:
@@ -167,8 +165,7 @@ class Checks(unittest.TestCase):
    feature={'cases':{'linux':['markdown-stream']}}
    report=SimpleNamespace(ROOT=Path(d),read_case=lambda *args:dict(case='markdown-stream',status='PASS',detail='',evidence=[]))
    result=report_module.rows(report,feature,'linux')[0]
-   self.assertEqual(result['status'],'BLOCKED')
-   self.assertIn('YARD#209',result['detail'])
+   self.assertEqual(result['status'],'FAIL')
    (folder/'tree.json').write_text(json.dumps(self.add_fixture_text(native,'stream')))
    result=report_module.rows(report,feature,'linux')[0]
    self.assertEqual(result['status'],'PASS')
@@ -176,23 +173,22 @@ class Checks(unittest.TestCase):
    (folder/'tree.json').write_text(json.dumps(native))
    (logs/'yard.log').write_text('2026-12-22T00:00:00+00:00 WARN [yard_ui] new problem\n')
    self.assertEqual(report_module.rows(report,feature,'linux')[0]['status'],'FAIL')
- def test_linux_known_exit_keeps_cleanup_and_trace_checks(self):
+ def test_linux_strict_exit_keeps_cleanup_and_trace_checks(self):
   script=Path(__file__).with_name('linux.sh').read_text()
-  self.assertIn('driver_status != 0 && driver_status != 77',script)
+  self.assertIn('driver_status != 0',script)
   self.assertLess(script.index('ctrl+shift+w'),script.index('return "$driver_status"',script.index('trace "$case_dir"')))
   driver=Path(__file__).with_name('linux-atspi.py').read_text()
-  self.assertIn('return 77',driver)
-  self.assertGreater(driver.index('if known:'),driver.index('wait(copied)'))
+  self.assertNotIn('return 77',driver)
 
 
- def test_cli_known_result_is_exit_77_not_success(self):
+ def test_cli_missing_text_fails(self):
   env=dict(os.environ,PYTHONDONTWRITEBYTECODE='1')
   script=Path(__file__).with_name('checks.py')
   for case in ('stream','large'):
    fixture=Path(__file__).with_name('fixtures')/(case+'-missing-text.json')
    result=subprocess.run([sys.executable,str(script),'tree',str(fixture),case],env=env,text=True,capture_output=True)
-   self.assertEqual(result.returncode,77,result.stderr)
-   self.assertIn('Known issue YARD#209',result.stdout)
+   self.assertEqual(result.returncode,1,result.stderr)
+   self.assertNotIn('Known issue',result.stdout)
    with tempfile.TemporaryDirectory() as d:
     path=Path(d)/'tree.json'
     path.write_text(json.dumps(self.add_fixture_text(self.known_fixture(case),case)))

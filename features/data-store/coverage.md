@@ -1,6 +1,6 @@
 # Data store runner coverage
 
-The manifests pin YARD to `eaea8858f23f86751303f54a3ab6ca3eeca516e2`.
+The manifests pin YARD to `3731b8bafdbd2870cccbf155ef93ecc811ecfb6b`.
 Both runners exercise add, update, restart persistence, refusing another
 extension's table, refusing newer migrations without changing the file,
 extension toggles, corrupt-file preservation and second-launch handoff.
@@ -10,15 +10,9 @@ interfaces in the intended process/window. Screenshots remain evidence;
 small muted labels and adjacent button captions are not identified by OCR.
 
 Note lines are checked by OCR after request completion, polling until the
-expected drawn state appears; their native names are also required. While
-[YARD#210](https://github.com/Riso-platform-factory/YARD/issues/210) leaves
-those names missing, the driver records that gap and continues all remaining
-checks, including the existing database audit and clean shutdown. Only then
-does it report the case as known BLOCKED. Missing drawn notes or any other
-failure still fail. A fixed native note passes without a known-issue notice.
-Action screenshots are copied from the verified drawn-state screenshot,
-never captured immediately after invocation. Same-home prerequisites accept
-PASS, or only a YARD#210 BLOCKED result with its completed-audit record.
+expected drawn state appears; native note names are mandatory on both systems.
+Missing native notes fail even when their drawing and database rows are correct.
+Action screenshots follow verified drawn state; same-home prerequisites must PASS.
 Each detected note line is cropped from the original screenshot, enlarged
 three times and read again with Tesseract's single-line mode. Only that exact
 second reading is compared; `1`, `2`, `3` and `11` are never treated as equal.

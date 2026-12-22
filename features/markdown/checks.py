@@ -43,17 +43,6 @@ def diagnostic_check(directory, os_name=None):
  detail,failed,_,restarts,_=shared_check(directory.name,os_name or ('windows' if os.name=='nt' else 'linux'),None,(),check_trace_errors=True,home=directory/'home',check_warnings=True)
  assert not failed and not restarts,detail
 
-class KnownMarkdownText(Exception):
- """A fully checked Linux tree exhibits the specific AT-SPI text defect."""
-def require_text(nodes, present, message, verified, os_name):
- if present:
-  return
- linux = os_name != 'windows' and nodes[0]['role'] in ROLES['document'][:-1]
- blocks=[n for n in nodes if n.get('parent')==nodes[0]['id'] and n['role'] in ('heading','paragraph','static','code')]
- if linux and not nodes[0].get('text') and blocks and all(not n.get('name') and not n.get('text') and n.get('has_text_iface') is False for n in blocks):
-  raise KnownMarkdownText('Known issue YARD#209 (https://github.com/Riso-platform-factory/YARD/issues/209): Linux Markdown blocks expose no AT-SPI text; verified '+verified+'.')
- raise AssertionError(message)
-
 def tree_check(rows,case,os_name=None):
  nodes=document(rows)
  text=' '.join(str(n.get(k) or '') for n in nodes for k in ('name','text'))
@@ -63,12 +52,12 @@ def tree_check(rows,case,os_name=None):
   assert match and int(match[1])==STREAM_BYTES and int(match[2])>=4, 'Final stream status missing'
   assert any(n['role'] in ROLES['table'] for n in nodes), 'Stream table missing'
   assert any(n['name']=='Copy code' and n['role'] in ROLES['button'] for n in nodes), 'Stream code missing'
-  require_text(nodes,'The reply is complete.' in text and 'Accessibility' in text,'Stream unfinished','the document, final stream status (670 bytes and at least four parses), table and Copy code button',os_name)
+  assert 'The reply is complete.' in text and 'Accessibility' in text, 'Stream unfinished'
  elif case=='large':
   if nodes[0]['role']!='ControlType.Document':
    assert any(n['role'] in ROLES['heading'] for n in nodes), 'Report headings missing'
    assert any(n['role'] in ROLES['table'] for n in nodes), 'Report table missing'
-  require_text(nodes,'Report section 0' in text,'Report missing','the document, headings and tables',os_name)
+  assert 'Report section 0' in text, 'Report missing'
  else:
   for role in ('heading','list','item','table','row','cell','link'):
    assert any(n['role'] in ROLES[role] for n in nodes), 'Missing role: '+role
@@ -115,11 +104,7 @@ def trace_check(directory,case,os_name=None):
 if __name__=='__main__':
  op,path,case=sys.argv[1:4]
  if op=='tree':
-  try:
-   tree_check(json.loads(Path(path).read_text(encoding='utf-8-sig')),case)
-  except KnownMarkdownText as error:
-   print(str(error))
-   raise SystemExit(77)
+  tree_check(json.loads(Path(path).read_text(encoding='utf-8-sig')),case)
  elif op=='clipboard': clipboard_check(Path(path).read_text(encoding='utf-8-sig'),case)
  elif op=='trace': trace_check(path,case,sys.argv[4] if len(sys.argv)>4 else None)
  else: raise SystemExit('Unknown check')

@@ -17,16 +17,11 @@ function Read-DataScreen([string]$Image, [string[]]$Expected, $Handle = $script:
     $timer = [Diagnostics.Stopwatch]::StartNew()
     do {
         try {
-            $missingNote = $false
             $noteLabels = @($Expected | Where-Object { $_ -match '^!?Note [0-9]' })
             foreach ($label in $Expected) {
                 $absent = $label.StartsWith('!')
                 $text = if ($absent) { $label.Substring(1) } else { $label }
                 $found = Find-YardButton $window $text -AnyControlType
-                if (-not $absent -and $text -match '^Note [0-9]' -and -not $found) {
-                    $missingNote = $true
-                    continue
-                }
                 if (($absent -and $found) -or (-not $absent -and -not $found)) {
                     throw "UIA label expectation not met: $label"
                 }
@@ -35,7 +30,6 @@ function Read-DataScreen([string]$Image, [string[]]$Expected, $Handle = $script:
             if ($noteLabels.Count) {
                 Invoke-DataCheck screen $tesseract (Join-Path $caseDir "$Image.png") @noteLabels | Out-Null
             }
-            if ($missingNote) { Invoke-DataCheck record-note $caseDir missing drawn | Out-Null }
             if ($script:dataAfterImage) {
                 Copy-Item (Join-Path $caseDir "$Image.png") (Join-Path $caseDir "$($script:dataAfterImage).png")
                 $script:dataAfterImage = $null
@@ -120,7 +114,6 @@ function Invoke-DataCase {
         return
     }
     $script:dataAfterImage = $null
-    Remove-Item (Join-Path $caseDir native-notes-missing), (Join-Path $caseDir notes-verified.json) -ErrorAction SilentlyContinue
     $mode = 'single'
     $tour = switch ($Name) {
         old-newer { 'old' }
@@ -184,7 +177,6 @@ function Invoke-DataCase {
         if ($before -cne $after) { throw "Database comparison ($comparison) changed." }
     }
     Invoke-DataCheck verify $caseHome $Name $caseDir $mode | ForEach-Object { Driver-Log $_ }
-    Invoke-DataCheck known-notes $caseDir | ForEach-Object { Driver-Log $_ }
 }
 
 function Run-FeatureCase([string]$Name) {

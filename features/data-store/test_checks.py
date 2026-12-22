@@ -113,36 +113,22 @@ class Checks(unittest.TestCase):
             with self.assertRaises(SystemExit):
                 c.screen(shutil.which("tesseract"), image, "Note 2 (not done)")
 
-    def test_note_evidence_requires_drawing_and_native_presence_avoids_known_issue(self):
+    def test_native_notes_required_even_when_drawn(self):
         with redirect_stdout(io.StringIO()):
-            self.assertEqual(c.note_result(False, True), c.KNOWN_NOTES)
-            self.assertIsNone(c.note_result(True, True))
-            for native in (False, True):
+            c.note_result(True, True)
+            for native, drawn in ((False, True), (True, False), (False, False)):
                 with self.assertRaises(SystemExit):
-                    c.note_result(native, False)
-        with redirect_stdout(io.StringIO()) as output:
-            self.assertEqual(c.known_notes_result(self.directory), 0)
-        self.assertNotIn("Known issue", output.getvalue())
-        self.assertFalse((self.directory / "notes-verified.json").exists())
-        with redirect_stdout(io.StringIO()):
-            c.main("record-note", str(self.directory), "missing", "drawn")
-            self.assertEqual(c.known_notes_result(self.directory), 77)
-        self.assertTrue((self.directory / "notes-verified.json").is_file())
+                    c.note_result(native, drawn)
 
-    def test_prerequisites_accept_only_pass_or_completed_known_210(self):
+    def test_prerequisites_require_pass(self):
         result = self.directory / "result.txt"
         result.write_text("PASS\nAll checks passed")
         self.assertTrue(c.prerequisite_ok(self.directory))
-        result.write_text("BLOCKED\n" + c.KNOWN_NOTES)
-        self.assertFalse(c.prerequisite_ok(self.directory))
-        (self.directory / "notes-verified.json").write_text(json.dumps({"issue": 210, "complete": True}))
-        self.assertTrue(c.prerequisite_ok(self.directory))
-        self.assertEqual(c.main("prerequisite", str(self.directory)), 0)
-        for status, detail in (("FAIL", c.KNOWN_NOTES), ("BLOCKED", "runner unavailable"),
-                               ("BLOCKED", c.KNOWN_NOTES + "\nOther failure"),
-                               ("BLOCKED", "Known issue YARD#26\n" + c.KNOWN_NOTES)):
-            result.write_text(status + "\n" + detail)
+        for status in ("BLOCKED", "FAIL"):
+            result.write_text(status + "\nKnown issue YARD#210")
+            (self.directory / "notes-verified.json").write_text(json.dumps({"issue": 210, "complete": True}))
             self.assertFalse(c.prerequisite_ok(self.directory))
+            self.assertEqual(c.main("prerequisite", str(self.directory)), 1)
 
     def test_action_screenshot_follows_completion_and_validated_state(self):
         linux = (c.HERE / "linux.sh").read_text()

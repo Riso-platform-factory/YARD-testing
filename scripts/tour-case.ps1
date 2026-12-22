@@ -67,6 +67,7 @@ function Run-FeatureCase([string]$Name) {
             }
             $index++
         }
+        if (Get-Command Test-TourNativeEvidence -CommandType Function -ErrorAction SilentlyContinue) { Test-TourNativeEvidence }
         Capture final
         $manifest = Join-Path $PSScriptRoot "../features/$($feature.slug)/feature.json"
         & python (Join-Path $PSScriptRoot tour-case.py) $manifest $Name privacy --home (Join-Path $caseDir home)
