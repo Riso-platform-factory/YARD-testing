@@ -122,6 +122,15 @@ i18n_case() {
             i18n_key ctrl+shift+p
             a11y name 'Lệnh' --pid "$app_pid" --placeholder 'Chạy lệnh…'
             shot palette
+            local phase query
+            for phase in accents reordered action underscore; do
+                query=$(i18n_check palette-query "$phase")
+                i18n_key ctrl+a
+                timeout 5s xdotool type --clearmodifiers --delay 25 "$query"
+                wait_until 8 "$python" "$feature_root/i18n/palette-linux.py" \
+                    "$app_pid" "$query" "$case_dir/palette-$phase"
+            done
+            i18n_key ctrl+a
             timeout 5s xdotool type --clearmodifiers zzzyardnomatchzzz
             wait_until 8 i18n_capture no-matches line vie 'Không có kết quả'
             i18n_key Escape

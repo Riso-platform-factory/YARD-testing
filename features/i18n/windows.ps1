@@ -52,6 +52,52 @@ function Get-I18nPaletteRegion {
     Get-WindowRelativeRegion $command ([int][Math]::Ceiling(12 * $scale)) ([int][Math]::Ceiling(96 * $scale))
 }
 
+function Read-I18nPaletteTree($Element, $Parent, $Rows) {
+    $current = $Element.Current
+    $id = $Rows.Count
+    $role = $current.ControlType.ProgrammaticName -replace '^ControlType\.', ''
+    $row = [ordered]@{ id=$id; parent=$Parent; role=$role; name=$current.Name; selected=$false }
+    if ($role -eq 'ListItem') {
+        $selection = Get-Pattern $Element ([System.Windows.Automation.SelectionItemPattern]::Pattern)
+        if ($selection) { $row.selected = $selection.Current.IsSelected }
+    }
+    if ($role -eq 'Edit' -and $current.Name -ceq 'Lệnh') {
+        $value = Get-Pattern $Element ([System.Windows.Automation.ValuePattern]::Pattern)
+        $text = Get-Pattern $Element ([System.Windows.Automation.TextPattern]::Pattern)
+        $row['text'] = if ($value) { $value.Current.Value } elseif ($text) { $text.DocumentRange.GetText(-1) } else { '' }
+    }
+    $Rows.Add($row)
+    $walker = [System.Windows.Automation.TreeWalker]::RawViewWalker
+    for ($child = $walker.GetFirstChild($Element); $child; $child = $walker.GetNextSibling($child)) {
+        Read-I18nPaletteTree $child $id $Rows
+    }
+}
+
+function Test-I18nPaletteSearch([string]$Phase, [string]$Query) {
+    $ErrorActionPreference = 'Continue' # A transitional tree may fail the polling check.
+    Send-I18nKey '^a'
+    Send-I18nKey $Query
+    $null = Wait-Observation "native palette search $Phase" {
+        try {
+            $script:yardWindow = [System.Windows.Automation.AutomationElement]::FromHandle($script:yardHandle)
+            $rows = [System.Collections.Generic.List[object]]::new()
+            Read-I18nPaletteTree $script:yardWindow $null $rows
+            $file = Join-Path $caseDir "palette-$Phase.json"
+            ConvertTo-Json -InputObject @($rows.ToArray()) -Depth 5 | Set-Content -LiteralPath $file -Encoding UTF8
+            $output = & python -X utf8 $i18nChecks palette-search windows $file $Query 2>&1
+            if ($LASTEXITCODE -eq 0) { Driver-Log ($output -join ' '); return $true }
+        } catch [System.Windows.Automation.ElementNotAvailableException] {
+            # Retry a provider replaced by the next frame.
+        }
+        return $false
+    } 8
+    $dialog = Find-YardButton $script:yardWindow 'Bảng lệnh' -AnyControlType
+    if (-not $dialog) { throw 'Native palette dialog disappeared before its crop.' }
+    $region = Get-WindowRelativeRegion $dialog 0
+    if ($region.IsEmpty) { throw 'Native palette dialog has no crop bounds.' }
+    Capture "palette-$Phase" $script:yardWindow $region
+}
+
 function Read-I18nCard([string]$Image, [string]$Operation, [string[]]$Expected, [scriptblock]$RegionScript = $null) {
     $timer = [Diagnostics.Stopwatch]::StartNew()
     do {
@@ -195,6 +241,12 @@ function Run-I18nCase([string]$Name) {
             }
             Capture palette $script:yardWindow
             Driver-Log 'UI Automation HelpText verified the Vietnamese palette placeholder.'
+            foreach ($phase in @('accents', 'reordered', 'action', 'underscore')) {
+                $query = & python -X utf8 $i18nChecks palette-query $phase
+                if ($LASTEXITCODE -ne 0) { throw 'Could not read palette query fixture.' }
+                Test-I18nPaletteSearch $phase ($query -join '')
+            }
+            Send-I18nKey '^a'
             Send-I18nKey 'zzzyardnomatchzzz'
             Read-I18nCard no-matches phrase @('vie', 'Không có kết quả') -RegionScript { Get-I18nPaletteRegion }
             Send-I18nKey '{ESC}'

@@ -144,6 +144,14 @@ jobs:
             org.freedesktop.Sdk//26.08 \
             org.freedesktop.Sdk.Extension.rust-stable//26.08 \
             org.flatpak.Builder
+      - name: Build pinned YARD for HTTP proxy tests
+        if: contains(format(',{0},', needs.select.outputs.features), ',http-client,')
+        working-directory: yard
+        run: cargo build --locked --package yard --features dev
+      - name: Test Linux desktop proxy without a desktop session
+        if: contains(format(',{0},', needs.select.outputs.features), ',http-client,')
+        working-directory: yard
+        run: bash "$GITHUB_WORKSPACE/features/http-client/linux-proxy-tests.sh"
       - name: Run tours
         run: bash scripts/linux.sh
       - name: Write result summary

@@ -8,6 +8,50 @@ import sys
 import unicodedata
 
 
+PALETTE_QUERIES = {
+    'accents': 'dong cua so',
+    'reordered': 'SO CUA DONG',
+    'action': 'yard::CloseWindow',
+    'underscore': 'close_window',
+}
+PALETTE_LABEL = 'yard: đóng cửa sổ'
+
+
+def palette_search(system, rows, query):
+    """Check native result order and selection, never OCR or sort the names."""
+    roles = {
+        'linux': (('dialog',), ('entry', 'text'), ('list', 'list box'), ('list item',)),
+        'windows': (('Window',), ('Edit',), ('List',), ('ListItem',)),
+    }[system]
+    dialog_roles, edit_roles, list_roles, option_roles = roles
+    by_id = {row['id']: row for row in rows}
+
+    def below(row, parent):
+        seen = set()
+        index = row.get('parent')
+        while index is not None and index not in seen:
+            if index == parent['id']:
+                return True
+            seen.add(index)
+            index = by_id[index].get('parent')
+        return False
+
+    dialogs = [r for r in rows if r['name'] == 'Bảng lệnh' and r['role'] in dialog_roles]
+    assert len(dialogs) == 1, 'Expected one native Vietnamese palette dialog.'
+    dialog = dialogs[0]
+    edits = [r for r in rows if below(r, dialog) and r['role'] in edit_roles and r['name'] == 'Lệnh']
+    assert len(edits) == 1 and edits[0].get('text') == query, 'Native query has not reached the expected text.'
+    lists = [r for r in rows if below(r, dialog) and r['role'] in list_roles]
+    assert len(lists) == 1, 'Expected one native palette listbox.'
+    options = [r for r in rows if below(r, dialog) and r['role'] in option_roles]
+    assert options and all(r['parent'] == lists[0]['id'] for r in options), 'Command rows missing or outside listbox.'
+    assert options[0]['name'] == PALETTE_LABEL, 'Close Window must rank first.'
+    assert [r['name'] for r in options].count(PALETTE_LABEL) == 1, 'Command appears more than once.'
+    assert [r for r in options if r.get('selected') is True] == [options[0]], 'First command must be the selected result.'
+    print(f'Native palette: {query!r} ranks {PALETTE_LABEL!r} first.')
+    return dialog
+
+
 def normalize(text):
     return " ".join(unicodedata.normalize("NFC", text).casefold().replace("…", "...").split())
 
@@ -91,7 +135,12 @@ def profile(operation, home, locale):
 
 def main():
     operation, *args = sys.argv[1:]
-    if operation in {"screen", "line", "phrase"}:
+    if operation == 'palette-query':
+        print(PALETTE_QUERIES[args[0]])
+    elif operation == 'palette-search':
+        system, filename, query = args
+        palette_search(system, json.loads(Path(filename).read_text(encoding='utf-8-sig')), query)
+    elif operation in {"screen", "line", "phrase"}:
         alt_image = None
         if operation == "phrase" and len(args) >= 5 and args[3] == "--alt":
             alt_image = args[4]
