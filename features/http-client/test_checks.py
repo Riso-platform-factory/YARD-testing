@@ -85,13 +85,14 @@ class DesktopProxyJob(unittest.TestCase):
     def test_workflow_after_build_before_desktop_only_when_http_selected(self):
         workflow = (ROOT / '.github/workflows/runner-tests.yml').read_text()
         linux, windows = workflow.split('\n  windows:', 1)
-        build = linux.index('- name: Build pinned YARD for HTTP proxy tests')
+        build = linux.index('- name: Build pinned YARD for startup checks')
         tests = linux.index('- name: Test Linux desktop proxy without a desktop session')
         tours = linux.index('- name: Run tours')
         self.assertLess(build, tests)
         self.assertLess(tests, tours)
         self.assertIn('cargo build --locked --package yard --features dev', linux[build:tests])
-        for block in (linux[build:tests], linux[tests:tours]):
+        self.assertNotIn('if:', linux[build:tests])
+        for block in (linux[tests:tours],):
             self.assertIn("if: contains(format(',{0},', needs.select.outputs.features), ',http-client,')", block)
             self.assertIn('working-directory: yard', block)
             self.assertNotIn('continue-on-error', block)

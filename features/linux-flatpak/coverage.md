@@ -48,7 +48,7 @@ When `linux-flatpak` is selected in `.github/workflows/runner-tests.yml`:
 The registration regression test expects `02b0d9430cff9acab245314a063e5435951af9a9`, matching every feature's current pin.
 
 
-S45 runner update, YARD `598c4633433f7e43d6287a330191e018bea1295a`:
+S45 runner update, YARD `7f046b64c0fa87541f752d67968f7463cc29fa4c`:
 
 - All feature issue destinations are explicitly zero for this task.
 - Update hardcoded manifest pin assertions to S45.

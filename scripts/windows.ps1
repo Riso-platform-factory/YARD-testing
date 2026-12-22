@@ -1706,6 +1706,12 @@ function Invoke-Feature($Feature) {
     Complete-Feature
 }
 
+Push-Location $source
+try {
+    & python (Join-Path $PSScriptRoot startup-tests.py) desktop
+    if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+} finally { Pop-Location }
+
 $script:builtCommit = ''
 foreach ($feature in $plan) { Invoke-Feature $feature }
 exit 0

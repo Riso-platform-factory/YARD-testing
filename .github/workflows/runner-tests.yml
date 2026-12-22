@@ -144,10 +144,12 @@ jobs:
             org.freedesktop.Sdk//26.08 \
             org.freedesktop.Sdk.Extension.rust-stable//26.08 \
             org.flatpak.Builder
-      - name: Build pinned YARD for HTTP proxy tests
-        if: contains(format(',{0},', needs.select.outputs.features), ',http-client,')
+      - name: Build pinned YARD for startup checks
         working-directory: yard
         run: cargo build --locked --package yard --features dev
+      - name: Test startup and profile safety
+        working-directory: yard
+        run: python3 ../scripts/startup-tests.py core
       - name: Test Linux desktop proxy without a desktop session
         if: contains(format(',{0},', needs.select.outputs.features), ',http-client,')
         working-directory: yard
@@ -219,6 +221,16 @@ jobs:
             ~/.cargo/git
             target
           key: tours-${{ runner.os }}-2025-${{ hashFiles('yard/Cargo.lock') }}-${{ needs.select.outputs.commits_key }}-${{ steps.rust.outputs.fingerprint }}
+      - name: Build pinned YARD for startup checks
+        working-directory: yard
+        run: |
+          cargo build --locked --package yard --features dev
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+      - name: Test startup and profile safety
+        working-directory: yard
+        run: |
+          python ../scripts/startup-tests.py core
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
       - name: Run tours
         run: ./scripts/windows.ps1
       - name: Write result summary

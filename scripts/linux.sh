@@ -419,6 +419,10 @@ if ! wait_until 15 portal_ready; then
 fi
 
 
+# Run ignored profile-lock prompt cases only after X11, the WM and the
+# session bus are ready, before any feature can change the pinned checkout.
+(cd "$source_dir" && "$python" "$scripts/startup-tests.py" desktop)
+
 built_commit=''
 while read -r -a feature; do
     run_feature "${feature[@]}"
