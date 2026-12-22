@@ -1114,7 +1114,7 @@ sample_find_second_window
 
     def test_tours_sidebar_manifest_scripts_and_s47_pin(self):
         repo = Path(__file__).parents[1]
-        pin = '3731b8bafdbd2870cccbf155ef93ecc811ecfb6b'
+        pin = 'c8a88574fa2a0307d36d3410379ead182876ea97'
         plan = features.selected_features('tours-sidebar')
         self.assertEqual(len(plan), 1)
         manifest = plan[0]
@@ -1202,7 +1202,7 @@ sample_find_second_window
                 self.assertEqual(env_count, 1)
                 md = report.render_markdown(
                     'linux', 'ubuntu-24.04', 'sys', 'https://example.invalid', 'ref', 'sha',
-                    [dict(label='tours-sidebar', commit='3731b8ba')],
+                    [dict(label='tours-sidebar', commit='c8a88574')],
                     [dict(case='tours-sidebar-fresh', status='PASS', detail='ok', evidence=[],
                           environment_error_count=env_count)],
                 )
@@ -1230,7 +1230,7 @@ sample_find_second_window
 
     def test_tabs_trailing_actions_manifest_scripts_and_pin(self):
         repo = Path(__file__).parents[1]
-        pin = '3731b8bafdbd2870cccbf155ef93ecc811ecfb6b'
+        pin = 'c8a88574fa2a0307d36d3410379ead182876ea97'
         plan = features.selected_features('tabs-trailing-actions')
         self.assertEqual(len(plan), 1)
         manifest = plan[0]
@@ -1263,7 +1263,7 @@ sample_find_second_window
 
     def test_list_row_controls_manifest_scripts_and_pin(self):
         repo = Path(__file__).parents[1]
-        pin = '3731b8bafdbd2870cccbf155ef93ecc811ecfb6b'
+        pin = 'c8a88574fa2a0307d36d3410379ead182876ea97'
         plan = features.selected_features('list-row-controls')
         self.assertEqual(len(plan), 1)
         manifest = plan[0]
@@ -1295,7 +1295,7 @@ sample_find_second_window
 
     def test_text_area_grow_manifest_scripts_and_pin(self):
         repo = Path(__file__).parents[1]
-        pin = '3731b8bafdbd2870cccbf155ef93ecc811ecfb6b'
+        pin = 'c8a88574fa2a0307d36d3410379ead182876ea97'
         plan = features.selected_features('text-area-grow')
         self.assertEqual(len(plan), 1)
         manifest = plan[0]
@@ -1328,7 +1328,7 @@ sample_find_second_window
 
     def test_text_completion_manifest_scripts_and_pin(self):
         repo = Path(__file__).parents[1]
-        pin = '3731b8bafdbd2870cccbf155ef93ecc811ecfb6b'
+        pin = 'c8a88574fa2a0307d36d3410379ead182876ea97'
         plan = features.selected_features('text-completion')
         self.assertEqual(len(plan), 1)
         manifest = plan[0]
@@ -1362,7 +1362,7 @@ sample_find_second_window
     def test_markdown_manifest_scripts_and_pin(self):
         repo = Path(__file__).parents[1]
         manifest = features.selected_features('markdown')[0]
-        self.assertEqual(manifest['commit'], '3731b8bafdbd2870cccbf155ef93ecc811ecfb6b')
+        self.assertEqual(manifest['commit'], 'c8a88574fa2a0307d36d3410379ead182876ea97')
         self.assertEqual(manifest['tour'], 'MARKDOWN_TOUR')
         self.assertEqual(manifest['issues'], {'linux': 0, 'windows': 0})
         cases = ['markdown-render', 'markdown-select-copy', 'markdown-copy-code', 'markdown-stream', 'markdown-large']

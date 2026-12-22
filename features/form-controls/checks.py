@@ -228,12 +228,29 @@ def load_trace(home):
     return rows
 
 
+def increment_action_index(names):
+    return next((i for i, name in enumerate(names) if (name or "").casefold() in ("increment", "increase")), None)
+
+
 def check_trace(args):
     mode, home = args[0], args[1]
     rows = load_trace(home)
     groups = [r for r in rows if r.get("kind") == "group-start"]
     events = [r for r in rows if r.get("kind") == "line"]
     group_by_id = {g["id"]: g for g in groups}
+
+    if mode == "typed-step":
+        start, expected = int(args[2]), int(args[3])
+        if not (Path(home) / "logs/lifecycle.jsonl").is_file() or start < 0 or start > len(rows):
+            raise SystemExit("Typed-step trace or starting boundary missing")
+        segment = rows[start:]
+        scoped = [r for r in segment if r.get("kind") == "group-start"]
+        changes = [r for r in scoped if r.get("name") == "form-control-change"
+                   and r.get("fields", {}).get("control") == "number_field"]
+        if len(changes) != expected or any(r.get("name") == "number-field-commit" for r in scoped):
+            raise SystemExit("Typed step must emit exactly the expected Changed count and no commit group")
+        print("Typed-step Changed count and absence of commit group verified")
+        return
 
     if mode == "inactive":
         if any(g.get("name") == "form-controls-tour-init" for g in groups):

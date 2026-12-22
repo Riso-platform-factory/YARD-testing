@@ -425,6 +425,30 @@ fc_case() {
             fi
             ;;
 
+        fc-number-typed-stepping)
+            fc_start 1
+            trace form-controls-tour-init
+            fc_atspi click --name 'Font size' >/dev/null
+            fc_atspi wait-value --name 'Font size' --expected 14 >/dev/null
+            # Typed text, action, expected value, Changed count. No Enter.
+            while read -r typed action expected changes; do
+                local before_step
+                before_step=$(wc -l < "$case_dir/home/logs/lifecycle.jsonl")
+                if [[ $typed != keep ]]; then
+                    fc_key ctrl+a
+                    fc_type "$typed"
+                fi
+                if [[ $action == native ]]; then
+                    fc_atspi step --name 'Font size' >/dev/null
+                else
+                    fc_key Up
+                fi
+                fc_atspi wait-value --name 'Font size' --expected "$expected" >/dev/null
+                fc_atspi crop --name 'Font size' --out "$case_dir/typed-step-$expected-$typed.png" --scale 200 --pad 4 >/dev/null
+                fc_check ocr tesseract "$case_dir/typed-step-$expected-$typed.png" --present "(?<![0-9])$expected(?![0-9])"
+                fc_check trace typed-step "$case_dir/home" "$before_step" "$changes"
+            done < <(printf '%s\n' '13 key 14 0' '20.4 native 21 1' '70 key 71 1' '99 key 72 1' 'keep key 72 0' '20 native 21 1')
+            ;;
         fc-sliders)
             fc_start 1
             trace form-controls-tour-init

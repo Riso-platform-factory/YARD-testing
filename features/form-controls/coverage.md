@@ -1,0 +1,31 @@
+# NumberField typed stepping
+
+Pin: `c8a88574fa2a0307d36d3410379ead182876ea97`.
+
+`fc-number-typed-stepping` runs on Linux and Windows with fresh tour state.
+It types without Enter and verifies these transitions in Font size (6–72):
+
+| Typed text | Step | Expected value/text | Changed count |
+|---|---|---|---|
+| 13 over committed 14 | Up | 14 | 0 |
+| 20.4 | Native increment | 21 | 1 |
+| 70 | Up | 71 | 1 |
+| 99 | Up | 72 | 1 |
+| Keep 72 | Up | 72 | 0 |
+| 20 over committed 72 | Native increment | 21 | 1 |
+
+Linux tries the SpinButton Increment action, falling back to its native
+Increment button action if the adapter exposes only Value on the spin button.
+Windows invokes the enabled Increment button's InvokePattern; UIA RangeValue
+SetValue would bypass stepping and is deliberately not used. The last step
+also checks that typing below the maximum re-enables the step button.
+Numeric values are checked through AT-SPI Value/UIA RangeValue. Shown text is
+checked with a field crop and OCR on Linux and UIA ValuePattern on Windows;
+screenshots are retained on both. Each step's trace slice requires the exact
+Changed count and no number-field-commit group. Focus loss during final window
+closure is outside those slices. Existing number, text, toggle and slider
+cases remain intact.
+
+The tour has no button calling NumberField::commit. Its Volume committed
+status belongs to Slider, so this runner does not claim button-driven commit
+coverage. A tour fixture is needed for that API.

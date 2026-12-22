@@ -5,6 +5,7 @@ import json
 import subprocess
 import sys
 import time
+from checks import increment_action_index
 
 try:
     import gi
@@ -217,7 +218,7 @@ def main():
     parser = argparse.ArgumentParser()
     parser.add_argument(
         "op",
-        choices=("find", "absent", "click", "click-right", "focus", "wait-focus", "wait-value", "crop", "crop-below"),
+        choices=("find", "absent", "click", "click-right", "focus", "wait-focus", "wait-value", "crop", "crop-below", "step"),
     )
     parser.add_argument("--pid", type=int, required=True)
     parser.add_argument("--name")
@@ -235,7 +236,28 @@ def main():
     parser.add_argument("--timeout", type=float, default=6.0)
     args = parser.parse_args()
 
-    if args.op == "find":
+    if args.op == "step":
+        info, node = find_node(args.pid, args.name, args.role, args.near_y, args.timeout)
+        action = node.get_action_iface()
+        if action is not None:
+            try:
+                names = [action.get_action_name(i) for i in range(action.get_n_actions())]
+            except GLib.Error:
+                names = []
+            index = increment_action_index(names)
+            if index is not None:
+                if not action.do_action(index):
+                    raise SystemExit("AT-SPI Increment was refused")
+                print("Invoked AT-SPI Increment")
+                return
+        # The pinned Unix adapter may expose only Value.SetCurrentValue on
+        # the spin button. Use its native + action, not a computed SetValue.
+        _, button = find_node(args.pid, "Increment", "push button", info["bounds"]["y"], args.timeout)
+        action = button.get_action_iface()
+        if action is None or not action.do_action(0):
+            raise SystemExit("AT-SPI Increment button action unavailable or refused")
+        print("Invoked AT-SPI Increment button action")
+    elif args.op == "find":
         info, _ = find_node(args.pid, args.name, args.role, args.near_y, args.timeout)
         print(json.dumps(info))
     elif args.op == "absent":

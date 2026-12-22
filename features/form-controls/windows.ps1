@@ -659,6 +659,40 @@ function Run-FcCase([string]$Name) {
             Invoke-FcCheck trace no-leaks $homePath 'qzNotNum' '7,89'
         }
 
+        fc-number-typed-stepping {
+            Start-Yard $feature.tour 1
+            Trace form-controls-tour-init
+            Click-FcNode (Wait-FcNode 'Font size')
+            [void](Wait-FcRangeValue 'Font size' 14)
+            foreach ($step in @(
+                @('13','key',14,0), @('20.4','native',21,1), @('70','key',71,1),
+                @('99','key',72,1), @('keep','key',72,0), @('20','native',21,1))) {
+                $before = @(Get-Content (Join-Path $homePath logs/lifecycle.jsonl)).Count
+                if ($step[0] -ne 'keep') {
+                    Send-FcKey A @('Ctrl')
+                    Type-FcText $step[0]
+                }
+                if ($step[1] -eq 'native') {
+                    # UIA has RangeValue.SetValue, not Increment. Invoke the
+                    # native + button; never calculate and SetValue in the runner.
+                    $field = Wait-FcNode 'Font size'
+                    $button = Wait-FcNode 'Increment' 'ControlType.Button' $field.Current.BoundingRectangle.Y
+                    if (-not $button.Current.IsEnabled) { throw 'Increment disabled by stale committed value' }
+                    $invoke = Get-Pattern $button ([System.Windows.Automation.InvokePattern]::Pattern)
+                    if (-not $invoke) { throw 'Increment button lacks InvokePattern' }
+                    $invoke.Invoke()
+                } else {
+                    Send-FcKey Up
+                }
+                [void](Wait-FcRangeValue 'Font size' $step[2])
+                $null = Wait-Observation 'typed stepping shown text equals new value' {
+                    if ((Get-FcStringValue (Wait-FcNode 'Font size')) -ceq [string]$step[2]) { $true }
+                } 6
+                Capture-FcCrop "typed-step-$($step[2])-$($step[0])" (Wait-FcNode 'Font size') 2 4 0
+                Invoke-FcCheck trace typed-step $homePath $before $step[3]
+            }
+        }
+
         fc-sliders {
             Start-Yard $feature.tour 1
             Trace form-controls-tour-init
