@@ -128,10 +128,11 @@ function Invoke-DataCase {
         default { 'on' }
     }
     Invoke-DataCheck prepare $caseHome $Name | Out-Null
+    $comparison = if ($Name -eq 'old-newer') { 'logical' } else { 'hashes' }
     $checkHashes = $Name -in 'old-newer', 'corrupt-file'
     if ($checkHashes) {
-        $before = (Invoke-DataCheck hashes $caseHome) -join "`n"
-        Driver-Log "Before start SHA-256`n$before"
+        $before = (Invoke-DataCheck $comparison $caseHome) -join "`n"
+        Driver-Log "Before start $comparison SHA-256`n$before"
     }
     Start-Yard $feature.tour $tour
 
@@ -178,9 +179,9 @@ function Invoke-DataCase {
     }
     Stop-DataYard $script:app $script:yardHandle
     if ($checkHashes) {
-        $after = (Invoke-DataCheck hashes $caseHome) -join "`n"
-        Driver-Log "After quit SHA-256`n$after"
-        if ($before -cne $after) { throw 'Database or sidecar changed.' }
+        $after = (Invoke-DataCheck $comparison $caseHome) -join "`n"
+        Driver-Log "After quit $comparison SHA-256`n$after"
+        if ($before -cne $after) { throw "Database comparison ($comparison) changed." }
     }
     Invoke-DataCheck verify $caseHome $Name $caseDir $mode | ForEach-Object { Driver-Log $_ }
     Invoke-DataCheck known-notes $caseDir | ForEach-Object { Driver-Log $_ }

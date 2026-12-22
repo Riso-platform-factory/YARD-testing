@@ -29,7 +29,7 @@ def read_png(path):
             if color_type == 3:
                 if bit_depth not in (1, 2, 4, 8):
                     raise SystemExit(f"{path}: unsupported indexed PNG bit_depth={bit_depth}")
-            elif bit_depth != 8:
+            elif bit_depth not in (8, 16) and not (color_type == 0 and bit_depth in (1, 2, 4)):
                 raise SystemExit(f"{path}: unsupported PNG bit_depth={bit_depth}")
         elif kind == b"PLTE":
             plte = [chunk[i:i + 3] for i in range(0, len(chunk), 3)]
@@ -83,6 +83,15 @@ def read_png(path):
                 ci = (row[x // ppb] >> (8 - bit_depth * (1 + (x % ppb)))) & mask
                 rgb[x * 3:x * 3 + 3] = plte[ci]
             rows.append(rgb)
+        elif bit_depth == 16:
+            # PNG samples are big-endian. Normalize to eight-bit samples for
+            # OCR, retaining every channel after reversing the byte filters.
+            rows.append(row[::2])
+        elif bit_depth < 8:
+            mask = (1 << bit_depth) - 1
+            ppb = 8 // bit_depth
+            rows.append(bytearray(((row[x // ppb] >> (8 - bit_depth * (1 + x % ppb))) & mask)
+                                  * 255 // mask for x in range(width)))
         else:
             rows.append(row)
     out_channels = 3 if color_type == 3 else samples_per_pixel

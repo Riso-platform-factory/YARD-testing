@@ -2,6 +2,20 @@
 # shellcheck disable=SC2154,SC2329
 migration_exited() { ! kill -0 "$app_pid" 2>/dev/null; }
 
+migration_focus_for_quit() {
+    local chooser
+    chooser=$(xdotool search --onlyvisible --name '^Open With' | head -n 1) || chooser=''
+    if [[ -n $chooser ]]; then
+        shot reveal-open-with
+        printf 'Dismissing the runner Open With chooser before quitting YARD.\n'
+        timeout 5s xdotool windowactivate --sync "$chooser" || return
+        timeout 5s xdotool key --window "$chooser" --clearmodifiers Escape || return
+        return 1
+    fi
+    timeout 5s xdotool windowactivate --sync "$yard_window" || return
+    [[ $(xdotool getactivewindow) == "$yard_window" ]]
+}
+
 migration_case() {
     local mode=${case_name#migration-} warning='Some saved files are from a newer version or could not be read. They were left untouched.'
     local action='Show folder' file
@@ -38,8 +52,10 @@ migration_case() {
         a11y absent "$warning" --pid "$app_pid"
         shot no-warning
     fi
-    timeout 5s xdotool windowactivate --sync "$yard_window"
-    timeout 5s xdotool key --clearmodifiers ctrl+q
+    wait_until 15 migration_focus_for_quit
+    printf 'Sending Ctrl+Q explicitly to the verified YARD window.\n'
+    timeout 5s xdotool key --window "$yard_window" --clearmodifiers ctrl+q
+    trace app-quit --timeout 15
     wait_until 15 migration_exited
     wait "$app_pid"
     app_pid=''

@@ -25,6 +25,14 @@ second reading is compared; `1`, `2`, `3` and `11` are never treated as equal.
 The path-free fixtures retain the observed Windows `Note 11` OCR rows and
 the corresponding pixels showing `Note 1` (coordinates shifted to the crop).
 Both runners use this same check, including for notes expected to be absent.
+The shared PNG decoder normalizes 16-bit samples after reversing PNG filters,
+alongside the 8-bit RGBA Windows capture and indexed/grayscale variants.
+
+`old-newer` compares a canonical logical snapshot: schema definitions, every
+table's rows (including the migration ledger), and `user_version`. All reads
+open only a disposable copy of the database and its WAL/SHM. Committed WAL
+pages folded into the main file do not change this comparison; row, ledger,
+schema or version edits do. `corrupt-file` keeps its byte-for-byte hash check.
 
 `corrupt-file` repeats Add note after the one-second transient retry interval.
 It requires unavailable results, unchanged database and sidecar hashes, one

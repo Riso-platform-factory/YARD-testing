@@ -11,6 +11,8 @@ import sqlite3
 import shutil
 import subprocess
 import tempfile
+import struct
+import zlib
 import unittest
 from unittest.mock import patch
 
@@ -21,6 +23,52 @@ spec.loader.exec_module(c)
 
 
 class Checks(unittest.TestCase):
+    def test_16_bit_note_reread_and_capture_channel_formats(self):
+        fixture = c.HERE / "fixtures"
+        reader = c.crop_png_reader()
+        self.assertEqual(reader(fixture / "note-1-16.png"), reader(fixture / "note-1.png"))
+        image = self.directory / "state.png"
+        shutil.copyfile(fixture / "note-1-16.png", image)
+        tsv = (fixture / "note-1-misread.tsv").read_text()
+        with patch.object(c.subprocess, "check_output", side_effect=[tsv, "Note 1 (not done)"]), redirect_stdout(io.StringIO()):
+            c.screen("ocr", image, "Note 1 (not done)")
+        def chunk(kind, data):
+            return struct.pack(">I", len(data)) + kind + data + struct.pack(">I", zlib.crc32(kind + data))
+        for depth, kind, channels in ((8, 6, 4), (16, 6, 4), (16, 2, 3), (16, 0, 1), (16, 4, 2)):
+            values = bytes(range(20, 20 + channels))
+            raw = values if depth == 8 else b"".join(bytes((v, v)) for v in values)
+            image.write_bytes(b"\x89PNG\r\n\x1a\n" + chunk(b"IHDR", struct.pack(">IIBBBBB", 1, 1, depth, kind, 0, 0, 0))
+                              + chunk(b"IDAT", zlib.compress(b"\0" + raw)) + chunk(b"IEND", b""))
+            self.assertEqual(reader(image), (1, 1, channels, [bytearray(values)]))
+
+    def test_logical_snapshot_ignores_checkpoint_but_detects_content_changes(self):
+        dbfile = self.home / c.DB
+        dbfile.parent.mkdir(parents=True)
+        db = sqlite3.connect(dbfile)
+        self.addCleanup(db.close)
+        db.execute("PRAGMA journal_mode=WAL")
+        db.execute("PRAGMA wal_autocheckpoint=0")
+        db.execute('CREATE TABLE "yard.migrations" (extension TEXT, step INTEGER, sql TEXT)')
+        db.execute('INSERT INTO "yard.migrations" VALUES (?,?,?)', ("fixture", 1, "CREATE TABLE fixture"))
+        db.execute('CREATE TABLE "quoted.table" (id INTEGER PRIMARY KEY, value BLOB)')
+        db.execute('INSERT INTO "quoted.table" VALUES (1, ?)', (b"example",))
+        db.commit()
+        before = c.logical_snapshot(self.home)
+        original_bytes = dbfile.read_bytes()
+        db.execute("PRAGMA wal_checkpoint(TRUNCATE)")
+        self.assertNotEqual(original_bytes, dbfile.read_bytes())
+        self.assertEqual(before, c.logical_snapshot(self.home))
+        db.execute('UPDATE "quoted.table" SET value = X\'AB\''); db.commit()
+        self.assertNotEqual(before, c.logical_snapshot(self.home))
+        db.execute('UPDATE "quoted.table" SET value=?', (b"example",)); db.commit()
+        for statement, undo in (("PRAGMA user_version=4", "PRAGMA user_version=0"),
+                                ('UPDATE "yard.migrations" SET step=2', 'UPDATE "yard.migrations" SET step=1'),
+                                ('CREATE INDEX "fixture-index" ON "quoted.table" (value)', 'DROP INDEX "fixture-index"')):
+            db.execute(statement); db.commit()
+            self.assertNotEqual(before, c.logical_snapshot(self.home))
+            db.execute(undo); db.commit()
+            self.assertEqual(before, c.logical_snapshot(self.home))
+
     def test_privacy_patterns_never_join_physical_lines(self):
         for text in ("requesting an update to the oldest unfinished note\n  10.444s request finished",
                      "CREATE\nTABLE", "CREATE\r\nTABLE", "note\r\n 12"):

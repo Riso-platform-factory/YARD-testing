@@ -117,15 +117,16 @@ data_two_processes() {
 }
 
 data_case() {
-    local home=${case_home:-$case_dir/home} tour=on mode=single before after
+    local home=${case_home:-$case_dir/home} tour=on mode=single before after comparison=hashes
     local -a notes=('Note 1 (done)' 'Note 2 (not done)')
     rm -f "$case_dir/native-notes-missing" "$case_dir/notes-verified.json"
     data_after_image=''
     data_check prepare "$home" "$case_name"
+    if [[ $case_name == old-newer ]]; then comparison=logical; fi
     case "$case_name" in
         old-newer|corrupt-file|unreadable-recovery)
-            before=$(data_check hashes "$home")
-            printf 'Before start SHA-256\n%s\n' "$before"
+            before=$(data_check "$comparison" "$home")
+            printf 'Before start %s SHA-256\n%s\n' "$comparison" "$before"
             ;;
     esac
     if [[ $case_name == unreadable-recovery ]]; then
@@ -184,7 +185,7 @@ data_case() {
             data_screen unreadable 'Database actions' unavailable '!Note 1 (not done)'
             trace data-tour-load --message 'request finished' --event-field ok=False
             chmod 600 "$home/data/data.sqlite"
-            after=$(data_check hashes "$home")
+            after=$(data_check "$comparison" "$home")
             if [[ $before != "$after" ]]; then
                 printf 'The unavailable request changed the database or its sidecars.\n' >&2
                 return 1
@@ -204,10 +205,10 @@ data_case() {
     app_pid=''
     case "$case_name" in
         old-newer|corrupt-file)
-            after=$(data_check hashes "$home")
-            printf 'After quit SHA-256\n%s\n' "$after"
+            after=$(data_check "$comparison" "$home")
+            printf 'After quit %s SHA-256\n%s\n' "$comparison" "$after"
             if [[ $before != "$after" ]]; then
-                printf 'Database or sidecar changed.\n' >&2
+                printf 'Database comparison (%s) changed.\n' "$comparison" >&2
                 return 1
             fi
             ;;

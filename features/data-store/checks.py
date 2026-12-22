@@ -120,6 +120,34 @@ def hashes(home):
         print(relative, hashlib.sha256(file.read_bytes()).hexdigest() if file.is_file() else "absent")
 
 
+def logical_snapshot(home):
+    # Observe only a closed-run snapshot, including committed WAL pages.
+    # SQLite is free to create/checkpoint sidecars in this disposable copy.
+    with TemporaryDirectory() as temporary:
+        snapshot = Path(temporary)
+        for relative in DB_FILES:
+            if (home / relative).is_file():
+                shutil.copy2(home / relative, snapshot / relative.name)
+        with closing(sqlite3.connect((snapshot / DB.name).as_uri() + "?mode=ro", uri=True)) as connection:
+            schema = connection.execute("SELECT type, name, tbl_name, sql FROM sqlite_schema ORDER BY type, name").fetchall()
+            tables = {}
+            for kind, name, _, _ in schema:
+                if kind != "table":
+                    continue
+                quoted = '"' + name.replace('"', '""') + '"'
+                rows = connection.execute("SELECT * FROM " + quoted).fetchall()
+                def value(item):
+                    if isinstance(item, bytes):
+                        return ["blob", item.hex()]
+                    if isinstance(item, float):
+                        return ["float", item.hex()]
+                    return [type(item).__name__, item]
+                tables[name] = sorted(json.dumps([value(item) for item in row], ensure_ascii=False)
+                                      for row in rows)
+            return {"schema": schema, "tables": tables,
+                    "user_version": connection.execute("PRAGMA user_version").fetchone()[0]}
+
+
 def archive(home, destination):
     logs = home / "logs"
     if logs.is_dir():
@@ -404,7 +432,10 @@ def known_notes_result(directory):
 
 
 def main(command, *args):
-    if command == "request-count":
+    if command == "logical":
+        encoded = json.dumps(logical_snapshot(Path(args[0])), sort_keys=True, ensure_ascii=False).encode("utf-8")
+        print(hashlib.sha256(encoded).hexdigest())
+    elif command == "request-count":
         action = args[1]
         path = Path(args[0]) / "logs/lifecycle.jsonl"
         print(sum(bool(line and group["name"] == "data-tour-" + action and line["message"] == "request finished")
