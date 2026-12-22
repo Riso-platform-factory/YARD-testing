@@ -1,0 +1,256 @@
+"""Regressions for connection failures, recovery evidence and log privacy."""
+
+from contextlib import closing, redirect_stdout
+import copy
+import importlib.util
+import io
+import json
+import os
+from pathlib import Path
+import sqlite3
+import tempfile
+import unittest
+from unittest.mock import patch
+
+os.environ.setdefault("RESULTS", "results")
+spec = importlib.util.spec_from_file_location("data_checks", Path(__file__).with_name("checks.py"))
+c = importlib.util.module_from_spec(spec)
+spec.loader.exec_module(c)
+
+
+class Checks(unittest.TestCase):
+    def setUp(self):
+        self.temporary = tempfile.TemporaryDirectory()
+        self.addCleanup(self.temporary.cleanup)
+        self.directory = Path(self.temporary.name) / "case"
+        self.home = self.directory / "home"
+        self.logs = self.home / "logs"
+        self.logs.mkdir(parents=True)
+
+    def evidence(self, case="corrupt-file"):
+        self.case = case
+        self.rows = []
+        self.next_id = 0
+
+        def group(name, fields=None, stamp=0):
+            self.next_id += 1
+            self.rows.append(dict(kind="group-start", id=self.next_id, name=name,
+                                  fields=fields or {}, t=stamp))
+            return self.next_id
+
+        def event(parent, message, level="DEBUG", fields=None, target=c.DATABASE_TARGET):
+            self.rows.append(dict(kind="line", group=parent, level=level, target=target,
+                                  message=message, fields=fields or {}, t=2_000_000))
+
+        running = group("app-running")
+        group("data-open", {"file": "data.sqlite"})
+        event(running, "could not use database", "ERROR")
+        event(group("data-tour-load"), "request finished", fields={"ok": False}, target="data_tour")
+        if case == "corrupt-file":
+            for _ in range(2):
+                event(group("data-tour-add"), "request finished", fields={"ok": False}, target="data_tour")
+            for _ in range(3):
+                event(running, "request refused because the database is unavailable", "INFO")
+        else:
+            opened = group("data-open", {"file": "data.sqlite"}, 1_100_000)
+            event(opened, "opened database", fields={"journal_mode": "wal"})
+            group("data-migrate", {"extension": "data_tour", "from": 0, "to": 2})
+            event(group("data-tour-add"), "request finished", fields={"ok": True}, target="data_tour")
+            (self.home / c.DB).parent.mkdir(parents=True, exist_ok=True)
+            with closing(sqlite3.connect(self.home / c.DB)) as db:
+                db.execute('CREATE TABLE "data_tour.notes" (id INTEGER, text TEXT, done INTEGER)')
+                db.execute('INSERT INTO "data_tour.notes" VALUES (1, ?, 0)', ("Note 1",))
+                db.commit()
+        group("app-quit")
+        self.rows.append(dict(kind="run-end", t=3_000_000))
+        prefix = "2026-12-22T00:00:00+00:00 "
+        self.diagnostic = (prefix + "INFO [yard_log::diagnostic_log] yard starting\n" + prefix
+                           + "ERROR [" + c.DATABASE_TARGET + "] could not use database data.sqlite\n")
+        self.write()
+
+    def write(self):
+        (self.logs / "yard.log").write_text(self.diagnostic, encoding="utf-8")
+        (self.logs / "lifecycle.jsonl").write_text(
+            "".join(json.dumps(row) + "\n" for row in self.rows), encoding="utf-8")
+        (self.directory / "stderr.log").write_text("0.1s run-end\n", encoding="utf-8")
+
+    def verify(self):
+        self.write()
+        with redirect_stdout(io.StringIO()):
+            c.verify(self.home, self.case, self.directory, "single")
+
+    def test_basename_failure_is_accepted_in_both_manifests(self):
+        for system in ("linux", "windows"):
+            rules = c.FEATURE["expected_errors"][system]["corrupt-file"]
+            self.assertEqual(rules, [dict(target=c.DATABASE_TARGET,
+                                         message="could not use database data.sqlite")])
+            for bad in ("could not use database folder/data.sqlite", "could not use database other.sqlite",
+                        "could not open folder/data.sqlite: file is not a database"):
+                self.assertFalse(c.matches_diagnostic(rules[0], c.DATABASE_TARGET, bad))
+            self.assertFalse(c.matches_diagnostic(rules[0], "other::database", rules[0]["message"]))
+        self.evidence()
+        self.verify()
+
+    def test_first_failure_is_once_per_exercised_writer_in_each_log(self):
+        for stream in ("diagnostic", "lifecycle"):
+            for count in (0, 2):
+                with self.subTest(stream=stream, count=count):
+                    self.evidence()
+                    if stream == "diagnostic":
+                        lines = self.diagnostic.splitlines(keepends=True)
+                        self.diagnostic = lines[0] + lines[1] * count
+                    else:
+                        error = next(row for row in self.rows if row.get("level") == "ERROR")
+                        self.rows.remove(error)
+                        self.rows[2:2] = [copy.deepcopy(error) for _ in range(count)]
+                    with self.assertRaises(SystemExit):
+                        self.verify()
+
+    def test_corruption_is_not_retried_or_silently_untraced(self):
+        for mutation in ("retry", "missing-add", "successful-add", "missing-refusal"):
+            with self.subTest(mutation=mutation):
+                self.evidence()
+                if mutation == "retry":
+                    self.rows.insert(-1, dict(kind="group-start", id=80, name="data-open",
+                                              fields={"file": "data.sqlite"}, t=1_100_000))
+                elif mutation in ("missing-add", "successful-add"):
+                    add = next(row for row in self.rows if row.get("target") == "data_tour"
+                               and row.get("group") == 4)
+                    if mutation == "missing-add":
+                        self.rows.remove(add)
+                    else:
+                        add["fields"]["ok"] = True
+                else:
+                    self.rows.remove(next(row for row in self.rows
+                                          if row.get("level") == "INFO"))
+                with self.assertRaises(SystemExit):
+                    self.verify()
+
+    def test_unknown_errors_and_warnings_still_fail(self):
+        for level in ("WARN", "ERROR"):
+            for stream in ("diagnostic", "lifecycle"):
+                with self.subTest(level=level, stream=stream):
+                    self.evidence()
+                    if stream == "diagnostic":
+                        self.diagnostic += f"2026-12-22T00:00:01+00:00 {level} [yard_data] unexpected\n"
+                    else:
+                        self.rows.insert(-1, dict(kind="line", group=1, level=level,
+                                                  target="yard_data", message="unexpected", fields={}))
+                    with self.assertRaises(SystemExit):
+                        self.verify()
+
+    def test_known_runner_warning_remains_accepted(self):
+        self.evidence()
+        message = ("Could not hand the clipboard contents over to the clipboard manager. "
+                   "The request timed out.")
+        self.diagnostic += ("2026-12-22T00:00:01+00:00 WARN "
+                            "[gpui_linux::linux::x11::clipboard] " + message + "\n")
+        self.rows.insert(-1, dict(kind="line", group=1, level="WARN", fields={},
+                                  target="gpui_linux::linux::x11::clipboard", message=message))
+        self.verify()
+
+    def test_data_open_never_exposes_a_folder(self):
+        self.evidence()
+        self.rows[1]["fields"]["file"] = "folder/data.sqlite"
+        with self.assertRaises(SystemExit):
+            self.verify()
+
+    def test_home_paths_and_sql_are_private_in_both_logs_and_stderr(self):
+        for log in ("yard.log", "lifecycle.jsonl", "stderr.log"):
+            for leak in (str(self.home), "SELECT secret", "Note 123"):
+                with self.subTest(log=log, leak_kind="home" if leak == str(self.home) else "content"):
+                    self.evidence()
+                    path = self.directory / log if log == "stderr.log" else self.logs / log
+                    path.write_text(path.read_text() + leak, encoding="utf-8")
+                    with redirect_stdout(io.StringIO()), self.assertRaises(SystemExit):
+                        c.verify_privacy(self.home, self.directory)
+
+    def test_windows_path_escaping_and_slashes_do_not_hide_a_leak(self):
+        # Portable fixture paths, not a runner account or machine folder.
+        home = "isolated-home\\hồ sơ"
+        for text in (home, json.dumps({"file": home + "\\data\\data.sqlite"}),
+                     home.replace("\\", "/"), home.upper()):
+            with redirect_stdout(io.StringIO()), self.assertRaises(SystemExit):
+                c.verify_private_text(text, (home,))
+        with redirect_stdout(io.StringIO()):
+            c.verify_private_text("could not use database data.sqlite", (home,))
+
+    def test_recovery_requires_successful_open_migrations_add_and_rows(self):
+        self.evidence("unreadable-recovery")
+        self.verify()
+        original = copy.deepcopy(self.rows)
+        for name in ("data-open", "data-migrate", "data-tour-add"):
+            with self.subTest(missing=name):
+                self.rows = copy.deepcopy(original)
+                group = next(row for row in reversed(self.rows) if row.get("name") == name)
+                self.rows = [row for row in self.rows if row is not group and row.get("group") != group["id"]]
+                with self.assertRaises(SystemExit):
+                    self.verify()
+        self.rows = original
+        with closing(sqlite3.connect(self.home / c.DB)) as db:
+            db.execute('DELETE FROM "data_tour.notes"')
+            db.commit()
+        with self.assertRaises(SystemExit):
+            self.verify()
+
+    def test_recovery_requires_one_second_between_open_attempts(self):
+        self.evidence("unreadable-recovery")
+        opened = [row for row in self.rows if row.get("name") == "data-open"]
+        opened[1]["t"] = 999_999
+        with self.assertRaises(SystemExit):
+            self.verify()
+
+    def test_permission_fixture_is_valid_and_has_no_tour_tables(self):
+        c.prepare(self.home, "unreadable-recovery")
+        with closing(sqlite3.connect(self.home / c.DB)) as db:
+            self.assertEqual(db.execute("PRAGMA integrity_check").fetchone(), ("ok",))
+            self.assertEqual(db.execute("SELECT name FROM sqlite_schema").fetchall(), [])
+        # A readable fixture cannot count as unavailable/recovered.
+        with self.assertRaises(SystemExit) as error, redirect_stdout(io.StringIO()), patch("sys.stderr", io.StringIO()):
+            c.unreadable(self.home)
+        self.assertEqual(error.exception.code, 77)
+        with patch.object(Path, "open", side_effect=PermissionError), redirect_stdout(io.StringIO()):
+            c.unreadable(self.home)
+        if os.name == "posix" and os.geteuid() != 0:
+            fixture = self.home / c.DB
+            try:
+                fixture.chmod(0)
+                with redirect_stdout(io.StringIO()):
+                    c.unreadable(self.home)
+            finally:
+                fixture.chmod(0o600)
+
+    def test_platform_case_lists_and_permission_cleanup(self):
+        self.assertIn("unreadable-recovery", c.CASES["linux"])
+        self.assertNotIn("unreadable-recovery", c.CASES["windows"])
+        for system in ("linux", "windows"):
+            self.assertEqual(c.FEATURE["cases"][system][-1], "no-sql-in-logs")
+            self.assertEqual(c.FEATURE["issues"][system], 0)
+        linux = (c.HERE / "linux.sh").read_text()
+        windows = (c.HERE / "windows.ps1").read_text()
+        self.assertIn("trap 'cleanup_case; chmod u+rw", linux)
+        self.assertIn('data_check unreadable "$home"', linux)
+        self.assertIn('data_quit "$app_pid" "$yard_window"', linux)
+        self.assertIn("Stop-DataYard $script:app", windows)
+        for script in (linux, windows):
+            self.assertIn("--minimum 2", script)
+            self.assertNotIn("--count", script)
+            self.assertIn("'Database actions'", script)
+            self.assertNotIn("'Data tour'", script)
+
+    def test_final_privacy_scan_uses_selected_platform_and_archived_home(self):
+        root = self.directory
+        self.evidence()
+        # The aggregated Windows case must not require Linux-only evidence.
+        with patch.object(c, "CASES", {"windows": ["case"], "linux": ["unreadable-recovery"]}):
+            with redirect_stdout(io.StringIO()):
+                self.assertEqual(c.private_logs(root.parent, "windows"), 0)
+            log = self.logs / "yard.log"
+            shared = root.parent / "data-store-shared/home"
+            log.write_text(log.read_text() + str(shared.resolve()), encoding="utf-8")
+            with self.assertRaises(SystemExit):
+                c.private_logs(root.parent, "windows")
+
+
+if __name__ == "__main__":
+    unittest.main()

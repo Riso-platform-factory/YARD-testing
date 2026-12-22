@@ -1,5 +1,5 @@
 {
-  "commit": "6824d32d2fab70206190837a1cae3bcb03bd4fc9",
+  "commit": "eaea8858f23f86751303f54a3ab6ca3eeca516e2",
   "tour": "DATA_TOUR",
   "lifecycle": "data_tour",
   "build_log": "data-store",
@@ -18,6 +18,7 @@
       "toggle-on",
       "corrupt-file",
       "two-processes",
+      "unreadable-recovery",
       "no-sql-in-logs"
     ],
     "windows": [
@@ -37,7 +38,13 @@
       "corrupt-file": [
         {
           "target": "yard_data::dev::database",
-          "message_regex": "could not open .+[\\\\/]data[\\\\/]data\\.sqlite: file is not a database"
+          "message": "could not use database data.sqlite"
+        }
+      ],
+      "unreadable-recovery": [
+        {
+          "target": "yard_data::dev::database",
+          "message": "could not use database data.sqlite"
         }
       ]
     },
@@ -45,7 +52,7 @@
       "corrupt-file": [
         {
           "target": "yard_data::dev::database",
-          "message_regex": "could not open .+[\\\\/]data[\\\\/]data\\.sqlite: file is not a database"
+          "message": "could not use database data.sqlite"
         }
       ]
     }

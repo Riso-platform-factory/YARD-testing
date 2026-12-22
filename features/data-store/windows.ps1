@@ -52,7 +52,7 @@ function Stop-DataYard($Process, $Handle) {
 }
 
 function Invoke-DataTwoProcesses {
-    Read-DataScreen first-ready @('Data tour', 'ok', '!Note 1 (not done)') | Out-Null
+    Read-DataScreen first-ready @('Database actions', 'ok', '!Note 1 (not done)') | Out-Null
     $options = @{
         ArgumentList = 'dev'; WorkingDirectory = $source; PassThru = $true
         RedirectStandardOutput = (Join-Path $caseDir second-stdout.log)
@@ -70,20 +70,20 @@ function Invoke-DataTwoProcesses {
         $script:other.WaitForExit()
         if ($script:other.ExitCode -ne 0) { throw "Second YARD exited with $($script:other.ExitCode)." }
         Trace instance-request --message received --event-field urls=0
-        Read-DataScreen first-after-handoff @('Data tour', 'ok') | Out-Null
+        Read-DataScreen first-after-handoff @('Database actions', 'ok') | Out-Null
         Click-DataButton first-add 'Add note'
-        Read-DataScreen first-note @('Data tour', 'ok', 'Note 1 (not done)') | Out-Null
+        Read-DataScreen first-note @('Database actions', 'ok', 'Note 1 (not done)') | Out-Null
         Driver-Log 'Second launch handed over to the first and exited successfully.'
         return 'forwarded'
     }
 
-    Read-DataScreen second-ready @('Data tour', 'ok') $second | Out-Null
+    Read-DataScreen second-ready @('Database actions', 'ok') $second | Out-Null
     Click-DataButton first-add 'Add note'
-    Read-DataScreen first-note @('Data tour', 'ok', 'Note 1 (not done)', '!Note 2 (not done)') | Out-Null
+    Read-DataScreen first-note @('Database actions', 'ok', 'Note 1 (not done)', '!Note 2 (not done)') | Out-Null
     Click-DataButton second-add 'Add note' $second
-    Read-DataScreen second-notes @('Data tour', 'ok', 'Note 1 (not done)', 'Note 2 (not done)') $second | Out-Null
+    Read-DataScreen second-notes @('Database actions', 'ok', 'Note 1 (not done)', 'Note 2 (not done)') $second | Out-Null
     Click-DataButton first-add-again 'Add note'
-    Read-DataScreen first-notes @('Data tour', 'ok', 'Note 1 (not done)', 'Note 2 (not done)', 'Note 3 (not done)') | Out-Null
+    Read-DataScreen first-notes @('Database actions', 'ok', 'Note 1 (not done)', 'Note 2 (not done)', 'Note 3 (not done)') | Out-Null
     Stop-DataYard $script:other $second
     Driver-Log 'Both windows observed notes written by the other process.'
     return 'concurrent'
@@ -110,34 +110,37 @@ function Invoke-DataCase {
 
     switch ($Name) {
         notes-add {
-            Read-DataScreen initial @('Data tour', 'ok', '!Note 1 (not done)', '!Note 1 (done)') | Out-Null
+            Read-DataScreen initial @('Database actions', 'ok', '!Note 1 (not done)', '!Note 1 (done)') | Out-Null
             Click-DataButton add-first 'Add note'
-            Read-DataScreen first-note @('Data tour', 'ok', 'Note 1 (not done)') | Out-Null
+            Read-DataScreen first-note @('Database actions', 'ok', 'Note 1 (not done)') | Out-Null
             Click-DataButton add-second 'Add note'
-            Read-DataScreen two-notes @('Data tour', 'ok', 'Note 1 (not done)', 'Note 2 (not done)') | Out-Null
+            Read-DataScreen two-notes @('Database actions', 'ok', 'Note 1 (not done)', 'Note 2 (not done)') | Out-Null
             Click-DataButton mark-done 'Mark done'
-            Read-DataScreen done (@('Data tour', 'ok', '!Note 1 (not done)', '!Note 3 (not done)') + $dataNotes) | Out-Null
+            Read-DataScreen done (@('Database actions', 'ok', '!Note 1 (not done)', '!Note 3 (not done)') + $dataNotes) | Out-Null
         }
         { $_ -in 'notes-restart', 'toggle-on' } {
-            Read-DataScreen restored (@('Data tour', 'ok') + $dataNotes) | Out-Null
+            Read-DataScreen restored (@('Database actions', 'ok') + $dataNotes) | Out-Null
         }
         peek-refused {
-            Read-DataScreen before-peek (@('Data tour', 'ok') + $dataNotes) | Out-Null
+            Read-DataScreen before-peek (@('Database actions', 'ok') + $dataNotes) | Out-Null
             Click-DataButton peek-target Peek
-            Read-DataScreen refused (@('Data tour', 'refused') + $dataNotes) | Out-Null
+            Read-DataScreen refused (@('Database actions', 'refused') + $dataNotes) | Out-Null
         }
         old-newer {
-            Read-DataScreen newer @('Data tour', 'data is from a newer version') | Out-Null
+            Read-DataScreen newer @('Database actions', 'data is from a newer version') | Out-Null
         }
         toggle-off {
             Trace extension-init --field extension=data_tour --message 'turned off' --level INFO
-            Read-DataScreen off @('!Data tour', '!Add note', '!Mark done') | Out-Null
+            Read-DataScreen off @('!Database actions', '!Add note', '!Mark done') | Out-Null
         }
         corrupt-file {
-            Read-DataScreen unavailable @('Data tour', 'unavailable') | Out-Null
+            Read-DataScreen unavailable @('Database actions', 'unavailable') | Out-Null
             Click-DataButton unavailable-add 'Add note'
             Trace data-tour-add --message 'request finished' --event-field ok=False
-            Read-DataScreen still-unavailable @('Data tour', 'unavailable') | Out-Null
+            Start-Sleep -Milliseconds 1100
+            Click-DataButton unavailable-add-again 'Add note'
+            Trace data-tour-add --message 'request finished' --event-field ok=False --minimum 2
+            Read-DataScreen still-unavailable @('Database actions', 'unavailable') | Out-Null
             if ((Test-Path (Join-Path $caseHome data/data.sqlite-wal)) -or
                 (Test-Path (Join-Path $caseHome data/data.sqlite-shm))) {
                 throw 'Corrupt database gained a sidecar while YARD was open.'

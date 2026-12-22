@@ -20,10 +20,12 @@ sys.path.insert(0, str(HERE.parents[1] / "scripts"))
 from results import diagnostic_check, matches_diagnostic, trace_lines
 
 FEATURE = json.loads((HERE / "feature.json").read_text(encoding="utf-8"))
-CASES = FEATURE["cases"]["linux"][:-1]
+CASES = {system: [case for case in cases if case != "no-sql-in-logs"]
+         for system, cases in FEATURE["cases"].items()}
 DB = Path("data/data.sqlite")
 DB_FILES = (DB, DB.with_suffix(".sqlite-wal"), DB.with_suffix(".sqlite-shm"))
 CORRUPT = FEATURE["expected_errors"]["linux"]["corrupt-file"][0]
+DATABASE_TARGET = CORRUPT["target"]
 DIAGNOSTIC = re.compile(r"^\S+\s+(WARN|ERROR)\s+\[([^]]+)\]\s+(.*)$", re.M)
 PRIVATE = re.compile(r"\b(?:INSERT|SELECT|CREATE\s+TABLE|(?i:Note)\s+\d+)\b")
 
@@ -72,6 +74,12 @@ def prepare(home, case):
         (home / DB).parent.mkdir(parents=True, exist_ok=True)
         with (home / DB).open("xb") as file:
             file.write(os.urandom(4096))
+    elif case == "unreadable-recovery":
+        # Start with a real database, but no tour schema. A later Add must
+        # retry the pending migrations before its write and list read.
+        (home / DB).parent.mkdir(parents=True, exist_ok=True)
+        with closing(sqlite3.connect(home / DB)) as connection:
+            connection.execute("PRAGMA user_version = 0")
     elif case in ("toggle-off", "toggle-on"):
         path = home / "config/settings.json"
         path.parent.mkdir(parents=True, exist_ok=True)
@@ -110,6 +118,49 @@ def verify_rows(home, expected):
     require(rows == expected, f"Persisted rows {rows!r}, expected {expected!r}")
 
 
+def unreadable(home):
+    try:
+        with (home / DB).open("rb"):
+            pass
+    except PermissionError:
+        print("The runner cannot read the database fixture")
+        return
+    print("The runner bypasses the permission fixture; recovery was not exercised", file=sys.stderr)
+    raise SystemExit(77)
+
+
+def privacy_leak(text, homes):
+    decoded = [text]
+    for line in text.splitlines():
+        try:
+            decoded.append(json.dumps(json.loads(line), ensure_ascii=False))
+        except ValueError:
+            pass
+    text = "\n".join(decoded)
+    if PRIVATE.search(text):
+        return "SQL or note text"
+    # JSON escapes Windows backslashes in lifecycle fields. Compare decoded
+    # separators too, without printing any leaked value in the evidence.
+    normalized = text.replace("\\\\", "\\").replace("\\", "/").casefold()
+    if any(str(home).replace("\\", "/").casefold() in normalized for home in homes):
+        return "a home folder path"
+    return None
+
+
+def verify_private_text(text, homes):
+    leak = privacy_leak(text, homes)
+    require(leak is None, f"Application log privacy: {leak or 'no SQL, note text or home folder path'}")
+
+
+def verify_privacy(home, directory):
+    paths = [home / "logs" / name for name in ("yard.log", "yard.log.old", "lifecycle.jsonl")]
+    paths += [directory / name for name in ("stderr.log", "second-stderr.log", "stdout.log")]
+    for path in paths:
+        if path.is_file():
+            verify_private_text(path.read_text(encoding="utf-8-sig", errors="replace"),
+                                (home, home.resolve(), Path.home()))
+
+
 def verify(home, case, directory, mode):
     logs = home / "logs"
     path = logs / "lifecycle.jsonl"
@@ -118,22 +169,24 @@ def verify(home, case, directory, mode):
     for log in (logs / "yard.log.old", logs / "yard.log"):
         if log.is_file():
             diagnostics.extend(DIAGNOSTIC.findall(log.read_text(encoding="utf-8-sig")))
-    corrupt = case == "corrupt-file"
-    expected_errors = [CORRUPT] if corrupt else []
-    if corrupt:
+    verify_privacy(home, directory)
+    unavailable = case in ("corrupt-file", "unreadable-recovery")
+    expected_errors = [CORRUPT] if unavailable else []
+    if unavailable:
         count = sum(level == "ERROR" and matches_diagnostic(CORRUPT, target, message)
                     for level, target, message in diagnostics)
-        require(count == 1, f"yard.log expected one corrupt-file ERROR, observed {count}")
+        # All failed requests in these fixtures stay on the writer while its
+        # migrations are pending; no failed reader connection is opened.
+        require(count == 1, f"Expected one first-failure ERROR for the writer, observed {count}")
 
     allowed_messages = Counter() if case == "two-processes" else None
-    expected_trace_errors = expected_errors + ([{
-        "target": CORRUPT["target"], "message": "could not open database",
-        "fields": {"reason": "file is not a database"},
-    }] if corrupt else [])
+    expected_trace_errors = ([{
+        "target": DATABASE_TARGET, "message": "could not use database",
+    }] if unavailable else [])
     os_name = "windows" if os.name == "nt" else "linux"
     detail, failed, _, platform_restarts, _ = diagnostic_check(
         case, os_name, None, expected_errors, check_trace_errors=True,
-        home=home, check_warnings=case == "two-processes",
+        home=home, check_warnings=case not in ("old-newer", "peek-refused"),
         expected_trace_errors=expected_trace_errors, allowed_messages=allowed_messages,
     )
     if platform_restarts:
@@ -173,6 +226,13 @@ def verify(home, case, directory, mode):
     records = [json.loads(row) for row in path.read_text(encoding="utf-8").splitlines()]
     require(records and records[-1]["kind"] == "run-end", "Lifecycle trace ended with run-end")
     trace = list(trace_lines(path))
+    opens = [row for row in records if row["kind"] == "group-start" and row["name"] == "data-open"]
+    require(all(row["fields"].get("file") == "data.sqlite" for row in opens),
+            "data-open names data.sqlite only")
+    if unavailable:
+        failures = [row for row in records if row["kind"] == "line" and row["level"] == "ERROR"
+                    and row["target"] == DATABASE_TARGET and row["message"] == "could not use database"]
+        require(len(failures) == 1, "The writer logs its first failure exactly once in the trace")
 
     def group(name, count=1, **fields):
         found = [number for number, (_, start), event in trace
@@ -192,7 +252,7 @@ def verify(home, case, directory, mode):
         event("extension-init", "turned off", level="INFO", group_fields={"extension": "data_tour"})
         group("data-tour-load", 0)
     else:
-        event("data-tour-load", "request finished", ok=case not in ("old-newer", "corrupt-file"))
+        event("data-tour-load", "request finished", ok=case not in ("old-newer", "corrupt-file", "unreadable-recovery"))
     if case == "notes-add":
         group("data-open")
         event("data-open", "opened database", journal_mode="wal")
@@ -214,17 +274,30 @@ def verify(home, case, directory, mode):
         require(count == 1, f"Expected one yard.log WARN {warning!r}, found {count}")
     elif case == "corrupt-file":
         group("data-open")
-        event("data-open", "could not open database", level="ERROR", reason="file is not a database")
-        event("data-tour-add", "request finished", ok=False)
+        event("data-tour-add", "request finished", count=2, ok=False)
+        refused = [row for row in records if row["kind"] == "line" and row["level"] == "INFO"
+                   and row["target"] == DATABASE_TARGET
+                   and row["message"] == "request refused because the database is unavailable"]
+        require(len(refused) >= 3, "Unavailable requests are traced, including both repeated adds")
+        return
+    elif case == "unreadable-recovery":
+        group("data-open", 2)
+        require(opens[1]["t"] - opens[0]["t"] >= 1_000_000,
+                "The writer does not retry opening within one second")
+        event("data-open", "opened database", journal_mode="wal")
+        group("data-migrate", extension="data_tour")
+        event("data-tour-add", "request finished", ok=True)
+        verify_rows(home, [(1, "Note 1", 0)])
         return
 
     verify_rows(home, [(1, "Note 1", 1), (2, "Note 2", 0)])
 
 
-def private_logs(results):
+def private_logs(results, os_name=None):
     missing = []
     leaks = []
-    for case in CASES:
+    os_name = os_name or ("windows" if os.name == "nt" else "linux")
+    for case in CASES[os_name]:
         directory = results / case
         required = [directory / name for name in ("home/logs/yard.log", "home/logs/lifecycle.jsonl", "stderr.log")]
         if case == "two-processes":
@@ -237,14 +310,15 @@ def private_logs(results):
                 missing.append(str(relative))
                 continue
             for number, line in enumerate(path.read_text(encoding="utf-8-sig", errors="replace").splitlines(), 1):
-                if PRIVATE.search(line):
+                homes = (directory / "home", results / "data-store-shared/home", Path.home())
+                if privacy_leak(line, tuple(home.resolve() for home in homes)):
                     leaks.append(f"{relative}:{number}")
     if leaks:
-        raise SystemExit(f"Found SQL or note text at {', '.join(leaks)}")
+        raise SystemExit(f"Found SQL, note text or a home folder path at {', '.join(leaks)}")
     if missing:
         print(f"Missing or empty logs: {', '.join(missing)}", file=sys.stderr)
         return 77
-    print("Checked yard.log, lifecycle.jsonl and per-process stderr traces for all eight desktop cases")
+    print(f"Checked SQL, note and home-path privacy for all {len(CASES[os_name])} {os_name} desktop cases")
     return 0
 
 
@@ -259,6 +333,8 @@ def main(command, *args):
         archive(*map(Path, args))
     elif command == "verify":
         verify(Path(args[0]), args[1], Path(args[2]), args[3])
+    elif command == "unreadable":
+        unreadable(Path(args[0]))
     elif command == "private-logs":
         return private_logs(Path(args[0]))
     else:
