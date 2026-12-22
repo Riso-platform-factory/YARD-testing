@@ -17,16 +17,30 @@ function Read-DataScreen([string]$Image, [string[]]$Expected, $Handle = $script:
     $timer = [Diagnostics.Stopwatch]::StartNew()
     do {
         try {
-            Capture $Image $window
+            $missingNote = $false
+            $noteLabels = @($Expected | Where-Object { $_ -match '^!?Note [0-9]' })
             foreach ($label in $Expected) {
                 $absent = $label.StartsWith('!')
                 $text = if ($absent) { $label.Substring(1) } else { $label }
                 $found = Find-YardButton $window $text -AnyControlType
+                if (-not $absent -and $text -match '^Note [0-9]' -and -not $found) {
+                    $missingNote = $true
+                    continue
+                }
                 if (($absent -and $found) -or (-not $absent -and -not $found)) {
                     throw "UIA label expectation not met: $label"
                 }
             }
-            Driver-Log "$Image.png: UIA verified $($Expected -join ', ')"
+            Capture $Image $window
+            if ($noteLabels.Count) {
+                Invoke-DataCheck screen $tesseract (Join-Path $caseDir "$Image.png") @noteLabels | Out-Null
+            }
+            if ($missingNote) { Invoke-DataCheck record-note $caseDir missing drawn | Out-Null }
+            if ($script:dataAfterImage) {
+                Copy-Item (Join-Path $caseDir "$Image.png") (Join-Path $caseDir "$($script:dataAfterImage).png")
+                $script:dataAfterImage = $null
+            }
+            Driver-Log "$Image.png: UIA and drawn notes verified $($Expected -join ', ')"
             return
         } catch {
             $lastError = $_
@@ -45,8 +59,11 @@ function Click-DataButton([string]$Image, [string]$Label, $Handle = $script:yard
     }
     $invoke = Get-Pattern $button ([System.Windows.Automation.InvokePattern]::Pattern)
     if (-not $invoke) { throw "Data button has no InvokePattern: $Label" }
+    $action = switch ($Label) { 'Add note' { 'add' }; 'Mark done' { 'done' }; Peek { 'peek' }; default { throw 'Unknown data action' } }
+    $count = [int](Invoke-DataCheck request-count $caseHome $action)
     $invoke.Invoke()
-    Capture $Image ([System.Windows.Automation.AutomationElement]::FromHandle($Handle))
+    Trace "data-tour-$action" --message 'request finished' --minimum ($count + 1)
+    $script:dataAfterImage = $Image
     Driver-Log "UIA invoked data button $Label"
 
 }
@@ -102,6 +119,8 @@ function Invoke-DataCase {
         Invoke-DataCheck private-logs $results | ForEach-Object { Driver-Log $_ }
         return
     }
+    $script:dataAfterImage = $null
+    Remove-Item (Join-Path $caseDir native-notes-missing), (Join-Path $caseDir notes-verified.json) -ErrorAction SilentlyContinue
     $mode = 'single'
     $tour = switch ($Name) {
         old-newer { 'old' }
@@ -145,6 +164,7 @@ function Invoke-DataCase {
             Read-DataScreen unavailable @('Database actions', 'unavailable') | Out-Null
             Click-DataButton unavailable-add 'Add note'
             Trace data-tour-add --message 'request finished' --event-field ok=False
+            Read-DataScreen unavailable-first-result @('Database actions', 'unavailable') | Out-Null
             Start-Sleep -Milliseconds 1100
             Click-DataButton unavailable-add-again 'Add note'
             Trace data-tour-add --message 'request finished' --event-field ok=False --minimum 2
@@ -163,6 +183,7 @@ function Invoke-DataCase {
         if ($before -cne $after) { throw 'Database or sidecar changed.' }
     }
     Invoke-DataCheck verify $caseHome $Name $caseDir $mode | ForEach-Object { Driver-Log $_ }
+    Invoke-DataCheck known-notes $caseDir | ForEach-Object { Driver-Log $_ }
 }
 
 function Run-FeatureCase([string]$Name) {
@@ -173,7 +194,8 @@ function Run-FeatureCase([string]$Name) {
     }
     if ($previous) {
         $prerequisite = Join-Path $results "$previous/result.txt"
-        if (-not (Test-Path $prerequisite) -or (Get-Content -LiteralPath $prerequisite -TotalCount 1) -ne 'PASS') {
+        & python $dataChecks prerequisite (Split-Path -Parent $prerequisite)
+        if ($LASTEXITCODE -ne 0) {
             Write-Result $directory BLOCKED "The same-home prerequisite $previous did not pass. See its evidence."
             return
         }

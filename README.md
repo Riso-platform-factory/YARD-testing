@@ -11,7 +11,7 @@ YARD is developed and run by hand on macOS. On Linux and Windows, YARD's runner 
 | #10 `file-dialogs`: open and save dialogs (`ext.choose_paths`, `ext.choose_new_path`) | `file_dialog_tour` | [#1](../../issues/1) | [#2](../../issues/2) |
 | #11 `os-notifications`: notification centre (`ext.show_notification`, `dismiss_notification`, `on_notification_response`) | `notification_tour` | [#1](../../issues/1) | [#2](../../issues/2) |
 | #14 `extension-toggle`: turning a compiled-in extension off in `settings.json`, keeping the user's layout around it | `toggle_tour` | [#3](../../issues/3) | [#4](../../issues/4) |
-| #24 `data-store`: an SQLite database per application, each extension on its own tables (`ext.migrate_data`, `read_data`, `write_data`) | `data_tour` | [#5](../../issues/5) | [#6](../../issues/6) |
+| #24 `data-store`: an SQLite database per application, each extension on its own tables (`ext.migrate_data`, `read_data`, `write_data`) | `data_tour` | [#5](../../issues/5); known [YARD#210](https://github.com/Riso-platform-factory/YARD/issues/210) | [#6](../../issues/6); known [YARD#210](https://github.com/Riso-platform-factory/YARD/issues/210) |
 | #25 `close-guard`: asking before a window closes or the application quits (`ext.on_close_request`, `set_window_edited`) | `close_tour` | [#7](../../issues/7) | [#8](../../issues/8) |
 | #26 `http-client`: one shared HTTP client with the system's certificates and the proxy settings (`ext.http_client`) | `http_tour` | [#9](../../issues/9) | [#10](../../issues/10) |
 | #27 `external-open`: opening a link, revealing a file, and opening a file, checked first (`ext.open_url`, `reveal_path`, `open_path`) | `external_open_tour` | [#11](../../issues/11) | [#12](../../issues/12) |

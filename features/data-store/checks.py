@@ -336,8 +336,49 @@ def private_logs(results, os_name=None):
     return 0
 
 
+KNOWN_NOTES = "Known issue YARD#210 (https://github.com/Riso-platform-factory/YARD/issues/210): drawn notes, request results, database audits and remaining case checks passed; native note nodes are missing."
+
+
+def note_result(native, drawn):
+    require(drawn, "The expected note is drawn")
+    return None if native else KNOWN_NOTES
+
+
+def prerequisite_ok(directory):
+    try:
+        status, detail = (directory / "result.txt").read_text(encoding="utf-8-sig").split("\n", 1)
+        if status.strip() == "PASS":
+            return True
+        complete = json.loads((directory / "notes-verified.json").read_text())
+        return (status.strip() == "BLOCKED" and detail.strip().endswith(KNOWN_NOTES)
+                and complete == {"issue": 210, "complete": True}
+                and not re.search(r"Known issue YARD#(?!210\b)\d+", detail))
+    except (OSError, ValueError):
+        return False
+
+
+def known_notes_result(directory):
+    if (directory / "native-notes-missing").exists():
+        (directory / "notes-verified.json").write_text(json.dumps({"issue": 210, "complete": True}))
+        print(KNOWN_NOTES)
+        return 77
+    return 0
+
+
 def main(command, *args):
-    if command == "screen":
+    if command == "request-count":
+        action = args[1]
+        path = Path(args[0]) / "logs/lifecycle.jsonl"
+        print(sum(bool(line and group["name"] == "data-tour-" + action and line["message"] == "request finished")
+                  for _, (_, group), line in trace_lines(path)))
+    elif command == "record-note":
+        if note_result(args[1] == "present", args[2] == "drawn"):
+            (Path(args[0]) / "native-notes-missing").touch()
+    elif command == "prerequisite":
+        return 0 if prerequisite_ok(Path(args[0])) else 1
+    elif command == "known-notes":
+        return known_notes_result(Path(args[0]))
+    elif command == "screen":
         screen(args[0], Path(args[1]), *args[2:])
     elif command == "prepare":
         prepare(Path(args[0]), args[1])

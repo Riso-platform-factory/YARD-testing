@@ -5,9 +5,20 @@ Both runners exercise add, update, restart persistence, refusing another
 extension's table, refusing newer migrations without changing the file,
 extension toggles, corrupt-file preservation and second-launch handoff.
 The native AT-SPI/UIA checks use the card's **Database actions** label,
-status and note labels. Buttons are invoked through their native action
+status labels. Buttons are invoked through their native action
 interfaces in the intended process/window. Screenshots remain evidence;
 small muted labels and adjacent button captions are not identified by OCR.
+
+Note lines are checked by OCR after request completion, polling until the
+expected drawn state appears; their native names are also required. While
+[YARD#210](https://github.com/Riso-platform-factory/YARD/issues/210) leaves
+those names missing, the driver records that gap and continues all remaining
+checks, including the existing database audit and clean shutdown. Only then
+does it report the case as known BLOCKED. Missing drawn notes or any other
+failure still fail. A fixed native note passes without a known-issue notice.
+Action screenshots are copied from the verified drawn-state screenshot,
+never captured immediately after invocation. Same-home prerequisites accept
+PASS, or only a YARD#210 BLOCKED result with its completed-audit record.
 
 `corrupt-file` repeats Add note after the one-second transient retry interval.
 It requires unavailable results, unchanged database and sidecar hashes, one

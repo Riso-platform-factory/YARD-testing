@@ -20,6 +20,47 @@ spec.loader.exec_module(c)
 
 
 class Checks(unittest.TestCase):
+    def test_note_evidence_requires_drawing_and_native_presence_avoids_known_issue(self):
+        with redirect_stdout(io.StringIO()):
+            self.assertEqual(c.note_result(False, True), c.KNOWN_NOTES)
+            self.assertIsNone(c.note_result(True, True))
+            for native in (False, True):
+                with self.assertRaises(SystemExit):
+                    c.note_result(native, False)
+        with redirect_stdout(io.StringIO()) as output:
+            self.assertEqual(c.known_notes_result(self.directory), 0)
+        self.assertNotIn("Known issue", output.getvalue())
+        self.assertFalse((self.directory / "notes-verified.json").exists())
+        with redirect_stdout(io.StringIO()):
+            c.main("record-note", str(self.directory), "missing", "drawn")
+            self.assertEqual(c.known_notes_result(self.directory), 77)
+        self.assertTrue((self.directory / "notes-verified.json").is_file())
+
+    def test_prerequisites_accept_only_pass_or_completed_known_210(self):
+        result = self.directory / "result.txt"
+        result.write_text("PASS\nAll checks passed")
+        self.assertTrue(c.prerequisite_ok(self.directory))
+        result.write_text("BLOCKED\n" + c.KNOWN_NOTES)
+        self.assertFalse(c.prerequisite_ok(self.directory))
+        (self.directory / "notes-verified.json").write_text(json.dumps({"issue": 210, "complete": True}))
+        self.assertTrue(c.prerequisite_ok(self.directory))
+        for status, detail in (("FAIL", c.KNOWN_NOTES), ("BLOCKED", "runner unavailable"),
+                               ("BLOCKED", c.KNOWN_NOTES + "\nOther failure"),
+                               ("BLOCKED", "Known issue YARD#26\n" + c.KNOWN_NOTES)):
+            result.write_text(status + "\n" + detail)
+            self.assertFalse(c.prerequisite_ok(self.directory))
+
+    def test_action_screenshot_follows_completion_and_validated_state(self):
+        linux = (c.HERE / "linux.sh").read_text()
+        click = linux.split("data_click()", 1)[1].split("data_exited()", 1)[0]
+        self.assertLess(click.index('a11y invoke'), click.index('trace "data-tour-$action"'))
+        self.assertNotIn('import -window', click)
+        screen = linux.split("data_screen()", 1)[1].split("data_click()", 1)[0]
+        self.assertLess(screen.index("wait_until 12 data_capture"), screen.index('cp "$case_dir/$name.png"'))
+        windows = (c.HERE / "windows.ps1").read_text()
+        self.assertIn('Trace "data-tour-$action"', windows)
+        self.assertIn("Invoke-DataCheck prerequisite", windows.replace("& python $dataChecks prerequisite", "Invoke-DataCheck prerequisite"))
+
     def test_shell_paths_are_allowed_but_database_paths_are_not(self):
         home = "isolated-home"
         shell = [dict(kind="group-start", id=1, name="instance-check", fields={"socket": home + "/data/instance/instance.sock"}),
@@ -39,12 +80,14 @@ class Checks(unittest.TestCase):
         shell[0]["fields"]["secret"] = "SELECT private"
         self.assertEqual(c.privacy_leak(json.dumps(shell[0]), (home,)), "SQL or note text")
 
-    def test_native_linux_labels_and_buttons_do_not_require_ocr(self):
+    def test_native_labels_buttons_and_note_only_ocr(self):
         script = '''source "$1"
 app_pid=11; other_pid=22; yard_window=200; case_dir=fixture
 xdotool() { if [[ $1 == getwindowpid ]]; then echo 22; fi; }
 timeout() { shift; "$@"; }
 import() { :; }
+data_check() { if [[ $1 == request-count ]]; then echo 0; fi; }
+trace() { :; }
 a11y() { printf '%s %s %s %s\\n' "$@"; [[ $2 != missing ]]; }
 data_capture initial 'Database actions' ok '!Note 1 (not done)' || exit 1
 data_click add 'Add note' || exit 2
@@ -55,7 +98,7 @@ if data_capture missing missing; then exit 3; fi
         self.assertIn("name Database actions --pid 22", result.stdout)
         self.assertIn("invoke Add note --pid 22", result.stdout)
         windows = (c.HERE / "windows.ps1").read_text()
-        self.assertNotIn("Invoke-DataCheck screen", windows)
+        self.assertIn("Invoke-DataCheck screen", windows)
         self.assertIn("Find-YardButton $window $Label", windows)
         self.assertIn("$invoke.Invoke()", windows)
 

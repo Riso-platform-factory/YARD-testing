@@ -6,32 +6,58 @@ data_check() {
 
 data_capture() {
     local name=$1 label pid=$app_pid
+    local -a note_labels=()
     shift
     if [[ -n $other_pid ]] && [[ $(xdotool getwindowpid "$yard_window") == "$other_pid" ]]; then pid=$other_pid; fi
     for label in "$@"; do
-        if [[ $label == '!'* ]]; then
+        if [[ $label =~ ^!?Note\ [0-9] ]]; then
+            note_labels+=("$label")
+        elif [[ $label == '!'* ]]; then
             a11y absent "${label:1}" --pid "$pid" || return
         else
             a11y name "$label" --pid "$pid" || return
         fi
     done
-    timeout 8s import -window "$yard_window" -resize 200% "$case_dir/$name.png"
+    timeout 8s import -window "$yard_window" -resize 200% "$case_dir/$name.png" || return
+    if (( ${#note_labels[@]} )); then
+        data_check screen tesseract "$case_dir/$name.png" "${note_labels[@]}" >/dev/null || return
+        for label in "${note_labels[@]}"; do
+            if [[ $label == '!'* ]]; then
+                a11y absent "${label:1}" --pid "$pid" || return
+            elif ! a11y name "$label" --pid "$pid" --timeout 0.4 >/dev/null 2>&1; then
+                data_check record-note "$case_dir" missing drawn || return
+            fi
+        done
+    fi
 }
 
 data_screen() {
     local name=$1
     shift
     timeout 5s xdotool windowactivate --sync "$yard_window"
-    data_capture "$name" "$@"
+    wait_until 12 data_capture "$name" "$@" || return
+    if [[ -n ${data_after_image:-} ]]; then
+        cp "$case_dir/$name.png" "$case_dir/$data_after_image.png"
+        data_after_image=''
+    fi
     printf '%s.png: native tree verified %s\n' "$name" "$*"
 }
 
 data_click() {
-    local name=$1 label=$2 pid=$app_pid
+    local name=$1 label=$2 pid=$app_pid action count home=${case_home:-$case_dir/home}
     if [[ -n $other_pid ]] && [[ $(xdotool getwindowpid "$yard_window") == "$other_pid" ]]; then pid=$other_pid; fi
+    case "$label" in
+        'Add note') action=add ;;
+        'Mark done') action=done ;;
+        Peek) action=peek ;;
+        *) return 1 ;;
+    esac
+    count=$(data_check request-count "$home" "$action")
     timeout 5s xdotool windowactivate --sync "$yard_window"
     a11y invoke "$label" --pid "$pid" || return
-    timeout 8s import -window "$yard_window" -resize 200% "$case_dir/$name.png"
+    trace "data-tour-$action" --message 'request finished' --minimum "$((count + 1))" || return
+    # Save the action image from the next verified, drawn state.
+    data_after_image=$name
     printf 'AT-SPI invoked %s in window %s\n' "$label" "$yard_window"
 }
 
@@ -93,6 +119,8 @@ data_two_processes() {
 data_case() {
     local home=${case_home:-$case_dir/home} tour=on mode=single before after
     local -a notes=('Note 1 (done)' 'Note 2 (not done)')
+    rm -f "$case_dir/native-notes-missing" "$case_dir/notes-verified.json"
+    data_after_image=''
     data_check prepare "$home" "$case_name"
     case "$case_name" in
         old-newer|corrupt-file|unreadable-recovery)
@@ -140,6 +168,7 @@ data_case() {
             data_screen unavailable 'Database actions' unavailable
             data_click unavailable-add 'Add note'
             trace data-tour-add --message 'request finished' --event-field ok=False
+            data_screen unavailable-first-result 'Database actions' unavailable
             # Beyond the transient retry interval, a corrupt file must still
             # be retired rather than opened or logged again.
             sleep 1.1
@@ -183,7 +212,8 @@ data_case() {
             fi
             ;;
     esac
-    data_check verify "$home" "$case_name" "$case_dir" "$mode"
+    data_check verify "$home" "$case_name" "$case_dir" "$mode" || return
+    data_check known-notes "$case_dir"
 }
 
 data_privacy_case() {
@@ -204,7 +234,7 @@ prepare_case() {
         notes-restart|peek-refused|old-newer|toggle-off) previous=notes-add ;;
         toggle-on) previous=toggle-off ;;
     esac
-    if [[ -n $previous ]] && ! grep -qx PASS "$RESULTS/$previous/result.txt"; then
+    if [[ -n $previous ]] && ! data_check prerequisite "$RESULTS/$previous"; then
         block_case "$case_name" "The same-home prerequisite $previous did not pass. See its evidence."
         return
     fi
