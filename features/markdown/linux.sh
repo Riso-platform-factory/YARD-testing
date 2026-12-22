@@ -9,12 +9,17 @@ markdown_case() {
     export "$tour_variable=$value"
     start_app
     unset "$tour_variable"
-    timeout 90s "$python" "$feature_root/markdown/linux-atspi.py" "$app_pid" "$case_dir" "$slug"
+    local driver_status=0
+    timeout 90s "$python" "$feature_root/markdown/linux-atspi.py" "$app_pid" "$case_dir" "$slug" || driver_status=$?
+    if (( driver_status != 0 && driver_status != 77 )); then
+        return "$driver_status"
+    fi
     timeout 5s xdotool windowactivate --sync "$yard_window"
     timeout 5s xdotool key --clearmodifiers ctrl+shift+w
     wait_until 15 markdown_exited "$app_pid"
     wait "$app_pid"
     app_pid=''
-    "$python" "$feature_root/markdown/checks.py" trace "$case_dir" "$slug"
+    "$python" "$feature_root/markdown/checks.py" trace "$case_dir" "$slug" || return $?
+    return "$driver_status"
 }
 prepare_case() { run_case "$case_name" markdown_case; }

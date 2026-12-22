@@ -5,6 +5,10 @@ from pathlib import Path
 import tempfile
 import unittest
 import subprocess
+import copy
+import os
+import sys
+from types import SimpleNamespace
 from unittest.mock import patch
 spec=importlib.util.spec_from_file_location('checks',Path(__file__).with_name('checks.py'))
 c=importlib.util.module_from_spec(spec);spec.loader.exec_module(c)
@@ -102,5 +106,98 @@ class Checks(unittest.TestCase):
   self.assertIn('ControlType=[System.Windows.Automation.ControlType]::Button',script)
   self.assertIn('Driver-Log ([string]$line)',script)
   self.assertIn("$ErrorActionPreference = 'Continue'",script)
+
+
+ def known_fixture(self,case):
+  path=Path(__file__).with_name('fixtures')/(case+'-missing-text.json')
+  return json.loads(path.read_text())
+ def add_fixture_text(self,rows,case):
+  rows=copy.deepcopy(rows)
+  node=next(n for n in rows if n['role']=='paragraph')
+  node['text']='The reply is complete. Accessibility' if case=='stream' else 'Report section 0'
+  node['has_text_iface']=True
+  return rows
+ def test_linux_missing_block_text_is_known_not_pass_or_fail(self):
+  for case in ('stream','large'):
+   with self.subTest(case=case):
+    rows=self.known_fixture(case)
+    with self.assertRaises(c.KnownMarkdownText) as issue:
+     c.tree_check(rows,case,'linux')
+    self.assertNotIsInstance(issue.exception,AssertionError)
+    self.assertIn('Known issue YARD#209 (https://github.com/Riso-platform-factory/YARD/issues/209)',str(issue.exception))
+    c.tree_check(self.add_fixture_text(rows,case),case,'linux')
+ def test_known_text_never_hides_other_missing_evidence(self):
+  for case in ('stream','large'):
+   rows=self.known_fixture(case)
+   for role in ('document frame','table','heading') if case=='large' else ('document frame','table','push button','status bar'):
+    changed=[n for n in rows if n['role']!=role]
+    with self.subTest(case=case,role=role), self.assertRaises(AssertionError):
+     c.tree_check(changed,case,'linux')
+   changed=copy.deepcopy(rows)
+   next(n for n in changed if n['role'] in c.ROLES['document'])['text']='some unexpected accessible text'
+   with self.assertRaises(AssertionError):
+    c.tree_check(changed,case,'linux')
+  for status in ('Bytes received: 669; parses run: 15; blocks laid out: 31','Bytes received: 670; parses run: 1; blocks laid out: 31'):
+   rows=self.known_fixture('stream')
+   next(n for n in rows if n['role']=='status bar')['name']=status
+   with self.assertRaises(AssertionError): c.tree_check(rows,'stream','linux')
+ def test_windows_still_requires_text(self):
+  mapping={'document frame':'ControlType.Document','heading':'ControlType.Text',
+           'paragraph':'ControlType.Text','static':'ControlType.Custom',
+           'table':'ControlType.Table','push button':'ControlType.Button','status bar':'ControlType.StatusBar'}
+  for case in ('stream','large'):
+   rows=self.known_fixture(case)
+   for n in rows: n['role']=mapping.get(n['role'],n['role'])
+   with self.assertRaises(AssertionError): c.tree_check(rows,case,'windows')
+   # Text restoration, not an OS exception, makes the Windows check pass.
+   next(n for n in rows if n['role']=='ControlType.Document')['text']='The reply is complete. Accessibility' if case=='stream' else 'Report section 0'
+   c.tree_check(rows,case,'windows')
+ def test_report_marks_known_only_after_remaining_checks(self):
+  spec=importlib.util.spec_from_file_location('markdown_report',Path(__file__).with_name('report.py'))
+  report_module=importlib.util.module_from_spec(spec);spec.loader.exec_module(report_module)
+  with tempfile.TemporaryDirectory() as d:
+   folder=Path(d)/'markdown-stream';logs=folder/'home/logs';logs.mkdir(parents=True)
+   rows=[dict(kind='group-start',id=1,name='markdown-parse',fields=dict(bytes=670,blocks=5)),
+         dict(kind='line',group=1,level='DEBUG',fields=dict(reason='append'))]
+   (logs/'lifecycle.jsonl').write_text(''.join(json.dumps(n)+'\n' for n in rows))
+   (logs/'yard.log').write_text('2026-12-22T00:00:00+00:00 INFO [yard_log::diagnostic_log] yard starting\n')
+   (folder/'render.png').write_bytes(b'test fixture')
+   native=self.known_fixture('stream')
+   (folder/'tree.json').write_text(json.dumps(native))
+   feature={'cases':{'linux':['markdown-stream']}}
+   report=SimpleNamespace(ROOT=Path(d),read_case=lambda *args:dict(case='markdown-stream',status='PASS',detail='',evidence=[]))
+   result=report_module.rows(report,feature,'linux')[0]
+   self.assertEqual(result['status'],'BLOCKED')
+   self.assertIn('YARD#209',result['detail'])
+   (folder/'tree.json').write_text(json.dumps(self.add_fixture_text(native,'stream')))
+   result=report_module.rows(report,feature,'linux')[0]
+   self.assertEqual(result['status'],'PASS')
+   self.assertNotIn('YARD#209',result['detail'])
+   (folder/'tree.json').write_text(json.dumps(native))
+   (logs/'yard.log').write_text('2026-12-22T00:00:00+00:00 WARN [yard_ui] new problem\n')
+   self.assertEqual(report_module.rows(report,feature,'linux')[0]['status'],'FAIL')
+ def test_linux_known_exit_keeps_cleanup_and_trace_checks(self):
+  script=Path(__file__).with_name('linux.sh').read_text()
+  self.assertIn('driver_status != 0 && driver_status != 77',script)
+  self.assertLess(script.index('ctrl+shift+w'),script.index('return "$driver_status"',script.index('trace "$case_dir"')))
+  driver=Path(__file__).with_name('linux-atspi.py').read_text()
+  self.assertIn('return 77',driver)
+  self.assertGreater(driver.index('if known:'),driver.index('wait(copied)'))
+
+
+ def test_cli_known_result_is_exit_77_not_success(self):
+  env=dict(os.environ,PYTHONDONTWRITEBYTECODE='1')
+  script=Path(__file__).with_name('checks.py')
+  for case in ('stream','large'):
+   fixture=Path(__file__).with_name('fixtures')/(case+'-missing-text.json')
+   result=subprocess.run([sys.executable,str(script),'tree',str(fixture),case],env=env,text=True,capture_output=True)
+   self.assertEqual(result.returncode,77,result.stderr)
+   self.assertIn('Known issue YARD#209',result.stdout)
+   with tempfile.TemporaryDirectory() as d:
+    path=Path(d)/'tree.json'
+    path.write_text(json.dumps(self.add_fixture_text(self.known_fixture(case),case)))
+    result=subprocess.run([sys.executable,str(script),'tree',str(path),case],env=env,text=True,capture_output=True)
+    self.assertEqual(result.returncode,0,result.stderr)
+    self.assertNotIn('Known issue',result.stdout+result.stderr)
 
 if __name__=='__main__': unittest.main()

@@ -30,3 +30,19 @@ available properties without requiring unsupported navigation patterns.
 
 These drivers have unit and repository checks; native desktop execution must
 run on the Linux and Windows runners. No claim of a local native pass is made.
+
+## Linux AT-SPI text: known YARD#209
+
+For stream and large, a complete document whose heading/paragraph/code blocks
+all lack Name, Text and the native text interface is BLOCKED by YARD#209.
+Stream still requires the final byte/parse status, table and Copy code button.
+Large still requires headings and tables, then copies and validates the full
+report. Screenshots, window cleanup, log privacy and unexpected-error checks
+run before a known result is returned. Any other missing evidence fails.
+Windows text checks remain required. Once Linux exposes text, its original
+text assertions run and the case passes without a known-issue line.
+
+The render, select-copy and copy-code snapshots from run 50990560744 contain
+the aggregate document text required by their existing tree check. Their
+strict sample/code clipboard checks remain unchanged; they do not substitute
+fixture text for native evidence.
