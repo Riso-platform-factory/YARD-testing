@@ -1,8 +1,11 @@
 """Native evidence and clipboard checks for Markdown."""
 import json
+import os
+import subprocess
 from pathlib import Path
 import re
 import sys
+sys.path.insert(0, str(Path(__file__).resolve().parents[2] / 'scripts'))
 STREAM_BYTES = 670
 CODE = 'let report = ["This deliberately long code line is wider than the bounded Markdown card so it can be scrolled horizontally", "another entry in the report", "and one more entry"];\nprintln!("report");'
 ROLES = {
@@ -19,6 +22,27 @@ def document(rows):
  for n in rows:
   if n.get('parent') in ids: ids.add(n['id'])
  return [n for n in rows if n['id'] in ids]
+def button_target(rows, name):
+ matches=[n for n in rows if n['role'] in ROLES['button'] and n['name']==name and n.get('bounds')]
+ assert len(matches)==1, 'Expected one bounded action button: '+name
+ return matches[0]
+def focus_target(rows):
+ nodes=document(rows)
+ target=next((n for n in nodes if n['role'] in ROLES['heading'] and n.get('bounds')),None)
+ assert target, 'No bounded heading inside document to click'
+ return target
+def read_clipboard(run=subprocess.check_output):
+ try:
+  return run(['xclip','-selection','clipboard','-target','UTF8_STRING','-out'],text=True,timeout=5)
+ except (subprocess.CalledProcessError,subprocess.TimeoutExpired) as error:
+  raise AssertionError('Clipboard UTF8_STRING not available yet') from error
+def diagnostic_check(directory, os_name=None):
+ directory=Path(directory)
+ os.environ.setdefault('RESULTS',str(directory.resolve().parent))
+ from results import diagnostic_check as shared_check
+ detail,failed,_,restarts,_=shared_check(directory.name,os_name or ('windows' if os.name=='nt' else 'linux'),None,(),check_trace_errors=True,home=directory/'home',check_warnings=True)
+ assert not failed and not restarts,detail
+
 def tree_check(rows,case):
  nodes=document(rows)
  text=' '.join(str(n.get(k) or '') for n in nodes for k in ('name','text'))
@@ -55,7 +79,8 @@ def clipboard_check(text,case):
   for exact in ('Alpha\tMiddle\t42','Beta\tValue\t100','Fifth item\nSixth item',CODE,'A hard line break\ncontinues here.'):
    assert exact in text, 'Missing fixture or separators'
   assert not any(x in text for x in ('•','◦','▪','## Progress',chr(96)*3)), 'Copied markup/markers'
-def trace_check(directory,case):
+def trace_check(directory,case,os_name=None):
+ diagnostic_check(directory,os_name)
  directory=Path(directory)
  rows=[json.loads(s) for s in (directory/'home/logs/lifecycle.jsonl').read_text().splitlines() if s.strip()]
  parses={n['id']:n for n in rows if n.get('kind')=='group-start' and n.get('name')=='markdown-parse'}
@@ -69,13 +94,12 @@ def trace_check(directory,case):
  for f in list((directory/'home/logs').glob('*'))+list(directory.glob('*.log')):
   if not f.is_file(): continue
   data=f.read_text(errors='replace')
-  assert not re.search(r'\b(ERROR|WARN)\b',data),'Warning/error: '+f.name
   assert not re.search(r'https?://|javascript:|mailto:',data,re.I),'URL in log'
   for secret in ('A Markdown report','This deliberately long code line','The reply is complete.','Wide first column content','The report records the progress','Finished task','Pending task','Nested quote','Diagram alt text','Report section','Streaming reply','let report =','println!'):
    assert secret not in data,'Document text in log'
 if __name__=='__main__':
- op,path,case=sys.argv[1:]
+ op,path,case=sys.argv[1:4]
  if op=='tree': tree_check(json.loads(Path(path).read_text(encoding='utf-8-sig')),case)
  elif op=='clipboard': clipboard_check(Path(path).read_text(encoding='utf-8-sig'),case)
- elif op=='trace': trace_check(path,case)
+ elif op=='trace': trace_check(path,case,sys.argv[4] if len(sys.argv)>4 else None)
  else: raise SystemExit('Unknown check')

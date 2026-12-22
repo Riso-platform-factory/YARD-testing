@@ -260,5 +260,25 @@ class TraceEvidence(unittest.TestCase):
             self.assertTrue(any(s['op'] == 'observe' for s in plan(name)))
 
 
+class MarkdownCatalog(unittest.TestCase):
+    def test_pinned_markdown_rows_and_translations(self):
+        tour=next(t for t in CATALOG['tours'] if t['name']=='markdown_tour')
+        self.assertEqual(tour['title'],'Markdown')
+        self.assertEqual(tour['group'],'text-and-input')
+        self.assertEqual(tour['cases'],['1','stream','large'])
+        self.assertEqual(tour['variable'],'MARKDOWN_TOUR')
+        self.assertEqual(CATALOG['labels']['en']['action.open_markdown_tour'],'Tours: Open Markdown')
+        self.assertEqual(CATALOG['labels']['vi']['action.open_markdown_tour'],'Tham quan: Mở Markdown')
+        for system in ('linux','windows'):
+            for locale in ('en','vi'):
+                rows=tree(system,locale)
+                # The real list checker still rejects missing or unsorted rows.
+                list_check(rows,locale=locale)
+                for row in rows:
+                    if row['name']=='Markdown' and row['role'] in ('list item','ControlType.ListItem'):
+                        row['name']='Stale catalog row'
+                with self.assertRaises(AssertionError):
+                    list_check(rows,locale=locale)
+
 if __name__ == '__main__':
     unittest.main()

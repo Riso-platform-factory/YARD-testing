@@ -1,8 +1,14 @@
 $markdownRoot = $PSScriptRoot
 $markdownChecks = Join-Path $markdownRoot checks.py
 function Invoke-MarkdownCheck {
-    & python -X utf8 $markdownChecks @args
-    if ($LASTEXITCODE -ne 0) { throw 'Markdown evidence check failed' }
+    $previousPreference = $ErrorActionPreference
+    $ErrorActionPreference = 'Continue'
+    try {
+        $output = & python -X utf8 $markdownChecks @args 2>&1
+        $code = $LASTEXITCODE
+    } finally { $ErrorActionPreference = $previousPreference }
+    foreach ($line in $output) { Driver-Log ([string]$line) }
+    if ($code -ne 0) { throw 'Markdown evidence check failed; see Python output above' }
 }
 function Write-MarkdownTree {
     $rows = [System.Collections.Generic.List[object]]::new()
@@ -57,7 +63,8 @@ function Run-FeatureCase([string]$Name) {
         $doc = Get-MarkdownElement 'Markdown document'
         if ($case -in @('stream','large')) {
             $label = if ($case -eq 'stream') { 'Stream a reply' } else { 'Load 100 KB' }
-            Click-Element (Get-MarkdownElement $label)
+            $button = Wait-TourElement 'Markdown action button' @{Name=$label; ControlType=[System.Windows.Automation.ControlType]::Button; IsOffscreen=$false}
+            Click-Element $button
         }
         [void](Wait-Observation 'Markdown final native tree' {
             Write-MarkdownTree
@@ -94,6 +101,6 @@ function Run-FeatureCase([string]$Name) {
             Capture escape
         }
         Close-MarkdownClean
-        Invoke-MarkdownCheck trace $caseDir $case
+        Invoke-MarkdownCheck trace $caseDir $case windows
     })
 }

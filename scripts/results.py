@@ -415,6 +415,17 @@ def diagnostic_check(name, os_name, preflight, expected_errors, check_trace_erro
             seen_issues.add(rule["issue"])
             rules.append(rule)
     environment_rules = [rule for rule in DIAGNOSTICS["environment"] if rule_matches_os(rule, os_name)]
+    if os_name == 'linux':
+        # Like the X11 clipboard disconnect entries below, this is specific to
+        # the headless runner: it has no clipboard manager for GPUI's exit offer.
+        environment_rules.append({
+            "level": "WARN",
+            "target": r"^gpui_linux::linux::x11::clipboard$",
+            "message": re.escape(
+                "Could not hand the clipboard contents over to the clipboard manager. "
+                "The request timed out."
+            ),
+        })
     unexpected = []
     known = Counter()
     environment = 0

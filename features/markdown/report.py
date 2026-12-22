@@ -11,7 +11,7 @@ def rows(report, feature, os_name):
    try:
     import json
     checks.tree_check(json.loads((folder/'tree.json').read_text(encoding='utf-8-sig')),case)
-    checks.trace_check(folder,case)
+    checks.trace_check(folder,case,os_name)
     if case in ('select-copy','copy-code','large'):
      checks.clipboard_check((folder/'clipboard.txt').read_text(encoding='utf-8-sig'),case)
     assert (folder/'render.png').is_file(), 'Screenshot missing'

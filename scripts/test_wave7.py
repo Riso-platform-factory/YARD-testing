@@ -31,6 +31,45 @@ managed_spec.loader.exec_module(managed)
 
 
 class RunnerEvidence(unittest.TestCase):
+    def test_linux_clipboard_manager_timeout_is_exact_environment_warning(self):
+        report = module('results')
+        logs = self.home / 'clipboard-exit' / 'home' / 'logs'
+        logs.mkdir(parents=True)
+        target = 'gpui_linux::linux::x11::clipboard'
+        message = ('Could not hand the clipboard contents over to the clipboard manager. '
+                   'The request timed out.')
+        variants = (
+            ('linux', target, message, 'WARN', False),
+            ('windows', target, message, 'WARN', True),
+            ('linux', 'yard_ui::clipboard', message, 'WARN', True),
+            ('linux', target + '::other', message, 'WARN', True),
+            ('linux', target, message + ' extra', 'WARN', True),
+            ('linux', target, 'Unknown clipboard warning', 'WARN', True),
+            ('linux', target, message, 'ERROR', True),
+        )
+        # Exercise diagnostic and lifecycle matching independently as well as
+        # together, so neither path can hide a warning from the other stream.
+        for system, source, text, level, failed in variants:
+            for stream in ('both', 'diagnostic', 'lifecycle'):
+                with self.subTest(system=system, source=source, text=text, level=level, stream=stream):
+                    rows = [dict(kind='group-start', id=1, name='app-running', fields={})]
+                    if stream != 'diagnostic':
+                        rows.append(dict(kind='line', group=1, level=level,
+                                         target=source, message=text, fields={}))
+                    (logs / 'lifecycle.jsonl').write_text(
+                        ''.join(json.dumps(row) + '\n' for row in rows), encoding='utf-8')
+                    log = '2026-12-22T00:00:00+00:00 INFO [yard_log::diagnostic_log] yard starting\n'
+                    if stream != 'lifecycle':
+                        log += f'2026-12-22T00:00:01+00:00 {level} [{source}] {text}\n'
+                    (logs / 'yard.log').write_text(log, encoding='utf-8')
+                    with patch.object(report, 'ROOT', self.home):
+                        detail, actual_failed, environment, restarts, _ = report.diagnostic_check(
+                            'clipboard-exit', system, None, (), check_trace_errors=True,
+                            check_warnings=True)
+                    self.assertEqual(actual_failed, failed, detail)
+                    self.assertEqual(environment, 0)  # WARN is not an environment ERROR.
+                    self.assertEqual(restarts, 0)
+
     def test_linux_client_unknown_connection_only_after_last_completed_close(self):
         report=module('results')
         logs=self.home/'client-close'/'home'/'logs';logs.mkdir(parents=True)
