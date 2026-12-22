@@ -228,6 +228,18 @@ def load_trace(home):
     return rows
 
 
+def target_visible(bounds, viewport):
+    return (bounds["w"] > 0 and bounds["h"] > 0
+            and bounds["x"] >= viewport["x"] and bounds["x"] + bounds["w"] <= viewport["x"] + viewport["w"]
+            and bounds["y"] >= viewport["y"] + 45
+            and bounds["y"] + bounds["h"] <= viewport["y"] + viewport["h"] - 45)
+
+
+def invoke_increment_button(button):
+    action = button.get_action_iface()
+    return bool(action is not None and action.get_n_actions() > 0 and action.do_action(0))
+
+
 def increment_action_index(names):
     return next((i for i, name in enumerate(names) if (name or "").casefold() in ("increment", "increase")), None)
 

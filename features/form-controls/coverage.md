@@ -29,3 +29,12 @@ cases remain intact.
 The tour has no button calling NumberField::commit. Its Volume committed
 status belongs to Slider, so this runner does not claim button-driven commit
 coverage. A tour fixture is needed for that API.
+
+Pointer targets and crops must be inside YARD's viewport, not merely marked
+visible by the adapter. Both drivers scroll the card and re-read bounds before
+using them; Linux retains node identity and refreshes the stepper's row position.
+Windows rejects empty screen intersections before constructing a bitmap.
+Native increment waits for a newly enabled action after typed text replaces a
+maximum value; a persistent missing action still fails. Read-only paste waits
+for native text before its final assertion/crop. Existing YARD#27 disabled-state
+failures remain failures; the input fixes do not waive those assertions.

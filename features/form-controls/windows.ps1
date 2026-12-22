@@ -226,7 +226,25 @@ function Wait-FcNode([string]$Name, [string]$ControlType = '', [object]$NearY = 
     Wait-Observation "UIA node '$Name' ($ControlType)" { Find-FcNode $Name $ControlType $NearY } 8
 }
 
+function Ensure-FcVisible($Element) {
+    Focus-Window $script:yardHandle
+    for ($attempt = 0; $attempt -lt 24; $attempt++) {
+        $b = $Element.Current.BoundingRectangle
+        $window = $script:yardWindow.Current.BoundingRectangle
+        $area = [Drawing.Rectangle]::Intersect([Windows.Forms.SystemInformation]::VirtualScreen,
+            [Drawing.Rectangle]::FromLTRB([int]$window.Left, [int]$window.Top, [int]$window.Right, [int]$window.Bottom))
+        if (-not $b.IsEmpty -and $b.Width -gt 0 -and $b.Height -gt 0 -and
+            $b.Left -ge $area.Left -and $b.Right -le $area.Right -and
+            $b.Top -ge ($area.Top + 45) -and $b.Bottom -le ($area.Bottom - 45)) { return }
+        $delta = if ($b.Y -gt ($area.Top + $area.Height / 2)) { -120 } else { 120 }
+        [FcInput]::Wheel(($area.Left + [Math]::Min(300, $area.Width / 3)), ($area.Top + $area.Height / 2), $delta, 2)
+        Start-Sleep -Milliseconds 120
+    }
+    throw 'Target did not become visible inside YARD; refusing off-window input/crop.'
+}
+
 function Click-FcNode($Element, [switch]$RightPart) {
+    Ensure-FcVisible $Element
     Focus-Window $script:yardHandle
     $b = $Element.Current.BoundingRectangle
     if ($b.IsEmpty) { throw "Empty bounds for '$($Element.Current.Name)'" }
@@ -302,6 +320,7 @@ function Get-FcStringValue($Element) {
 }
 
 function Capture-FcCrop([string]$Image, $Element, [int]$Scale = 1, [int]$Pad = 6, [int]$ExtraBottom = 0) {
+    Ensure-FcVisible $Element
     $b = $Element.Current.BoundingRectangle
     if ($b.IsEmpty) { throw "Empty bounds for crop $Image" }
     $screen = [System.Windows.Forms.SystemInformation]::VirtualScreen
@@ -310,6 +329,7 @@ function Capture-FcCrop([string]$Image, $Element, [int]$Scale = 1, [int]$Pad = 6
         [int]$b.Right + $Pad, [int]$b.Bottom + $Pad + $ExtraBottom
     )
     $crop = [Drawing.Rectangle]::Intersect($screen, $rect)
+    if ($crop.Width -le 0 -or $crop.Height -le 0) { throw 'Crop has no visible pixels.' }
     $bitmap = [Drawing.Bitmap]::new($crop.Width, $crop.Height)
     $graphics = [Drawing.Graphics]::FromImage($bitmap)
     try {
@@ -328,6 +348,7 @@ function Capture-FcCrop([string]$Image, $Element, [int]$Scale = 1, [int]$Pad = 6
 }
 
 function Capture-FcBelowCrop([string]$Image, $Element, [int]$Scale = 2, [int]$Pad = 16, [int]$Below = 34) {
+    Ensure-FcVisible $Element
     $b = $Element.Current.BoundingRectangle
     if ($b.IsEmpty) { throw "Empty bounds for below-crop $Image" }
     $screen = [System.Windows.Forms.SystemInformation]::VirtualScreen
@@ -336,6 +357,7 @@ function Capture-FcBelowCrop([string]$Image, $Element, [int]$Scale = 2, [int]$Pa
         [int]$b.Right + $Pad, [int]$b.Bottom + 2 + $Below
     )
     $crop = [Drawing.Rectangle]::Intersect($screen, $rect)
+    if ($crop.Width -le 0 -or $crop.Height -le 0) { throw 'Below-crop has no visible pixels.' }
     $bitmap = [Drawing.Bitmap]::new($crop.Width, $crop.Height)
     $graphics = [Drawing.Graphics]::FromImage($bitmap)
     try {
@@ -567,9 +589,9 @@ function Run-FcCase([string]$Name) {
             Start-Sleep -Milliseconds 100
             Send-FcKey V @('Ctrl')
             Start-Sleep -Milliseconds 150
-            if ((Get-FcStringValue (Wait-FcNode 'Name')) -notlike '*You can select and copy this*') {
-                throw 'Copy from Read-only TextField did not paste into Name.'
-            }
+            $null = Wait-Observation 'read-only copied text pasted into Name' {
+                (Get-FcStringValue (Wait-FcNode 'Name')) -like '*You can select and copy this*'
+            } 6
 
             Invoke-FcCheck trace no-leaks $homePath 'S3cr3tP4ss!' '84729163' '847291' 'NOEDIT_SENTINEL'
         }
@@ -578,6 +600,8 @@ function Run-FcCase([string]$Name) {
             Start-Yard $feature.tour 1
             Trace form-controls-tour-init
 
+            $fsEl = Wait-FcNode 'Font size'
+            Click-FcNode $fsEl
             $fsEl = Wait-FcNode 'Font size'
             $fsY = $fsEl.Current.BoundingRectangle.Y
             $fsRv = Wait-FcRangeValue 'Font size' 14
@@ -747,7 +771,9 @@ function Run-FcCase([string]$Name) {
             Trace form-control-change --field control=slider --message 'reporting form control change'
 
             # Disabled slider ignores drag.
-            $db = (Wait-FcNode 'Disabled slider').Current.BoundingRectangle
+            $disabled = Wait-FcNode 'Disabled slider'
+            Ensure-FcVisible $disabled
+            $db = $disabled.Current.BoundingRectangle
             $dcy = [int]($db.Y + $db.Height / 2)
             [DesktopInput]::Drag([int]($db.X + $db.Width * 0.25), $dcy, [int]($db.X + $db.Width * 0.75), $dcy)
             Start-Sleep -Milliseconds 200

@@ -5,7 +5,7 @@ import json
 import subprocess
 import sys
 import time
-from checks import increment_action_index
+from checks import increment_action_index, target_visible, invoke_increment_button
 
 try:
     import gi
@@ -97,7 +97,7 @@ def describe(node, path):
     }
 
 
-def find_node(pid, name, role=None, near_y=None, timeout=6.0):
+def find_node(pid, name, role=None, near_y=None, timeout=6.0, identity=None):
     deadline = time.monotonic() + timeout
     seen = set()
     while time.monotonic() < deadline:
@@ -107,7 +107,7 @@ def find_node(pid, name, role=None, near_y=None, timeout=6.0):
                 info = describe(node, path)
                 if info["name"]:
                     seen.add((info["role"], info["name"]))
-                if info["name"] == name and (role is None or info["role"] == role):
+                if info["name"] == name and (role is None or info["role"] == role) and (identity is None or info["identity"] == identity):
                     matches.append((info, node))
             except GLib.Error:
                 continue
@@ -138,6 +138,26 @@ def wait_focus(pid, *, name=None, identity=None, timeout=5.0):
                 continue
         time.sleep(0.08)
     raise SystemExit(f"Timed out waiting for focus (name={name!r}, identity={identity!r}); last={last}")
+
+
+def visible_node(pid, name, role=None, near_y=None, timeout=6.0):
+    info, node = find_node(pid, name, role, near_y, timeout)
+    identity = info["identity"]
+    wid = subprocess.check_output(["xdotool", "search", "--onlyvisible", "--pid", str(pid)], text=True, timeout=4).splitlines()[0]
+    for _ in range(24):
+        geometry = dict(line.split("=", 1) for line in subprocess.check_output(
+            ["xdotool", "getwindowgeometry", "--shell", wid], text=True, timeout=4).splitlines() if "=" in line)
+        viewport = {k: int(geometry[v]) for k, v in (("x", "X"), ("y", "Y"), ("w", "WIDTH"), ("h", "HEIGHT"))}
+        info, node = find_node(pid, name, role, timeout=timeout, identity=identity)
+        if info["bounds"] and target_visible(info["bounds"], viewport):
+            return info, node
+        if not info["bounds"]:
+            raise SystemExit("Target has no usable bounds")
+        direction = "5" if info["bounds"]["y"] > viewport["y"] + viewport["h"] / 2 else "4"
+        subprocess.run(["xdotool", "mousemove", str(viewport["x"] + min(300, viewport["w"] // 3)),
+                        str(viewport["y"] + viewport["h"] // 2), "click", "--repeat", "2", "--delay", "40", direction], check=True, timeout=5)
+        time.sleep(0.12)
+    raise SystemExit("Target did not become fully visible inside YARD; refusing off-window input/crop")
 
 
 def wait_value(pid, name, expected, tol=0.02, timeout=5.0):
@@ -252,11 +272,18 @@ def main():
                 return
         # The pinned Unix adapter may expose only Value.SetCurrentValue on
         # the spin button. Use its native + action, not a computed SetValue.
-        _, button = find_node(args.pid, "Increment", "push button", info["bounds"]["y"], args.timeout)
-        action = button.get_action_iface()
-        if action is None or not action.do_action(0):
-            raise SystemExit("AT-SPI Increment button action unavailable or refused")
-        print("Invoked AT-SPI Increment button action")
+        deadline = time.monotonic() + args.timeout
+        while time.monotonic() < deadline:
+            _, button = find_node(args.pid, "Increment", "push button", info["bounds"]["y"], args.timeout)
+            try:
+                invoked = invoke_increment_button(button)
+            except GLib.Error:
+                invoked = False
+            if invoked:
+                print("Invoked AT-SPI Increment button action")
+                return
+            time.sleep(0.1)
+        raise SystemExit("AT-SPI Increment button action unavailable or refused after redraw wait")
     elif args.op == "find":
         info, _ = find_node(args.pid, args.name, args.role, args.near_y, args.timeout)
         print(json.dumps(info))
@@ -279,14 +306,14 @@ def main():
             time.sleep(0.1)
         raise SystemExit(f"AT-SPI node {args.name!r} remained present.")
     elif args.op == "click":
-        info, _ = find_node(args.pid, args.name, args.role, args.near_y, args.timeout)
+        info, _ = visible_node(args.pid, args.name, args.role, args.near_y, args.timeout)
         b = info["bounds"]
         cx, cy = b["x"] + b["w"] // 2, b["y"] + b["h"] // 2
         subprocess.run(["xdotool", "mousemove", str(cx), str(cy), "click", "1"], check=True, timeout=5)
         print(json.dumps(info))
     elif args.op == "click-right":
         # Click the drawn label beside a switch/checkbox (starts ~42px from left of the switch row).
-        info, _ = find_node(args.pid, args.name, args.role, args.near_y, args.timeout)
+        info, _ = visible_node(args.pid, args.name, args.role, args.near_y, args.timeout)
         b = info["bounds"]
         offset = min(72, b["w"] - 12) if b["w"] > 90 else max(b["w"] * 3 // 4, b["w"] - 12)
         cx, cy = b["x"] + offset, b["y"] + b["h"] // 2
@@ -299,14 +326,14 @@ def main():
     elif args.op == "wait-value":
         print(json.dumps(wait_value(args.pid, args.name, args.expected, timeout=args.timeout)))
     elif args.op == "crop":
-        info, _ = find_node(args.pid, args.name, args.role, args.near_y, args.timeout)
+        info, _ = visible_node(args.pid, args.name, args.role, args.near_y, args.timeout)
         crop_bounds(
             info["bounds"], args.out, scale=args.scale, pad=args.pad,
             extra_top=args.extra_top, extra_bottom=args.extra_bottom, ocr_prep=args.ocr_prep,
         )
         print(json.dumps(info))
     elif args.op == "crop-below":
-        info, _ = find_node(args.pid, args.name, args.role, args.near_y, args.timeout)
+        info, _ = visible_node(args.pid, args.name, args.role, args.near_y, args.timeout)
         crop_bounds(info["bounds"], args.out, scale=args.scale, pad=args.pad, below=args.below)
         print(json.dumps(info))
 

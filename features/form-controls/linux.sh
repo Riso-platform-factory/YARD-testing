@@ -17,6 +17,10 @@ fc_type() {
     timeout 8s xdotool type --delay 30 --clearmodifiers "$1"
 }
 
+fc_stepper_y() {
+    fc_atspi find --name 'Font size' | "$python" -c 'import json,sys; print(json.load(sys.stdin)["bounds"]["y"])'
+}
+
 fc_drag() {
     local x0=$1 y0=$2 x1=$3 y1=$4 step cx cy
     timeout 5s xdotool mousemove "$x0" "$y0" mousedown 1
@@ -287,6 +291,7 @@ fc_case() {
             sleep 0.1
             fc_key ctrl+v
             sleep 0.15
+            fc_wait_node_expr Name 'd["text"] and "select and copy" in d["text"]' >/dev/null
             fc_atspi crop --name Name --out "$case_dir/name-pasted-ro.png" --scale 200 --pad 0 >/dev/null
             fc_check ocr tesseract "$case_dir/name-pasted-ro.png" --present 'select and copy'
 
@@ -306,8 +311,8 @@ fc_case() {
 
             # Font size keys: Up, Down, PageUp, PageDown, clamp at 6 (Decrement disabled) and 72 (Increment disabled).
             # Capture enabled stepper buttons at value=14 for visual opacity(0.4) comparison at bounds.
-            fc_atspi crop --name Decrement --near-y "$fy" --out "$case_dir/dec-enabled.png" --scale 100 --pad 0 >/dev/null
-            fc_atspi crop --name Increment --near-y "$fy" --out "$case_dir/inc-enabled.png" --scale 100 --pad 0 >/dev/null
+            fc_atspi crop --name Decrement --near-y "$(fc_stepper_y)" --out "$case_dir/dec-enabled.png" --scale 100 --pad 0 >/dev/null
+            fc_atspi crop --name Increment --near-y "$(fc_stepper_y)" --out "$case_dir/inc-enabled.png" --scale 100 --pad 0 >/dev/null
             fc_atspi click --name 'Font size' >/dev/null
             sleep 0.1
             fc_key Up
@@ -323,16 +328,16 @@ fc_case() {
             sleep 0.15
             dec_atspi_disabled=no
             inc_atspi_disabled=no
-            dec_info=$(fc_atspi find --name Decrement --near-y "$fy")
+            dec_info=$(fc_atspi find --name Decrement --near-y "$(fc_stepper_y)")
             if "$python" -c 'import json, sys; d = json.loads(sys.argv[1]); raise SystemExit(0 if (not d["enabled"] or not d["sensitive"]) else 1)' "$dec_info"; then
                 dec_atspi_disabled=yes
                 printf 'Decrement at min=6 reported disabled in AT-SPI: %s\n' "$dec_info"
             else
                 printf 'Known: YARD#27 — AT-SPI kept Enabled|Sensitive on disabled Decrement push button at min=6: %s; continuing to verify disabled opacity diff, click refusal, and all remaining checks.\n' "$dec_info"
             fi
-            fc_atspi crop --name Decrement --near-y "$fy" --out "$case_dir/dec-disabled.png" --scale 100 --pad 0 >/dev/null
+            fc_atspi crop --name Decrement --near-y "$(fc_stepper_y)" --out "$case_dir/dec-disabled.png" --scale 100 --pad 0 >/dev/null
             fc_check diff-images "$case_dir/dec-enabled.png" "$case_dir/dec-disabled.png" 10 'Decrement disabled opacity at min=6'
-            fc_atspi click --name Decrement --near-y "$fy" >/dev/null
+            fc_atspi click --name Decrement --near-y "$(fc_stepper_y)" >/dev/null
             sleep 0.15
             fc_atspi wait-value --name 'Font size' --expected 6 >/dev/null
 
@@ -344,16 +349,16 @@ fc_case() {
             done
             fc_atspi wait-value --name 'Font size' --expected 72 >/dev/null
             sleep 0.15
-            inc_info=$(fc_atspi find --name Increment --near-y "$fy")
+            inc_info=$(fc_atspi find --name Increment --near-y "$(fc_stepper_y)")
             if "$python" -c 'import json, sys; d = json.loads(sys.argv[1]); raise SystemExit(0 if (not d["enabled"] or not d["sensitive"]) else 1)' "$inc_info"; then
                 inc_atspi_disabled=yes
                 printf 'Increment at max=72 reported disabled in AT-SPI: %s\n' "$inc_info"
             else
                 printf 'Known: YARD#27 — AT-SPI kept Enabled|Sensitive on disabled Increment push button at max=72: %s; continuing to verify disabled opacity diff, click refusal, and all remaining checks.\n' "$inc_info"
             fi
-            fc_atspi crop --name Increment --near-y "$fy" --out "$case_dir/inc-disabled.png" --scale 100 --pad 0 >/dev/null
+            fc_atspi crop --name Increment --near-y "$(fc_stepper_y)" --out "$case_dir/inc-disabled.png" --scale 100 --pad 0 >/dev/null
             fc_check diff-images "$case_dir/inc-enabled.png" "$case_dir/inc-disabled.png" 10 'Increment disabled opacity at max=72'
-            fc_atspi click --name Increment --near-y "$fy" >/dev/null
+            fc_atspi click --name Increment --near-y "$(fc_stepper_y)" >/dev/null
             sleep 0.15
             fc_atspi wait-value --name 'Font size' --expected 72 >/dev/null
 
