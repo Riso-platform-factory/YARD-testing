@@ -3,7 +3,7 @@
 migration_exited() { ! kill -0 "$app_pid" 2>/dev/null; }
 
 migration_focus_for_quit() {
-    local chooser
+    local chooser active actual expected
     chooser=$(xdotool search --onlyvisible --name '^Open With' | head -n 1) || chooser=''
     if [[ -n $chooser ]]; then
         shot reveal-open-with
@@ -13,7 +13,12 @@ migration_focus_for_quit() {
         return 1
     fi
     timeout 5s xdotool windowactivate --sync "$yard_window" || return
-    [[ $(xdotool getactivewindow) == "$yard_window" ]]
+    active=$(xdotool getactivewindow) || return
+    [[ $active =~ ^(0[xX][[:xdigit:]]+|[0-9]+)$ && $yard_window =~ ^(0[xX][[:xdigit:]]+|[0-9]+)$ ]] || return 1
+    actual=$active expected=$yard_window
+    [[ $active == 0[xX]* ]] || actual=$((10#$active))
+    [[ $yard_window == 0[xX]* ]] || expected=$((10#$yard_window))
+    (( actual != 0 && actual == expected ))
 }
 
 migration_case() {
@@ -53,8 +58,8 @@ migration_case() {
         shot no-warning
     fi
     wait_until 15 migration_focus_for_quit
-    printf 'Sending Ctrl+Q explicitly to the verified YARD window.\n'
-    timeout 5s xdotool key --window "$yard_window" --clearmodifiers ctrl+q
+    printf 'Sending XTEST Ctrl+Q to the verified active YARD window.\n'
+    timeout 5s xdotool key --clearmodifiers ctrl+q
     trace app-quit --timeout 15
     wait_until 15 migration_exited
     wait "$app_pid"
