@@ -43,6 +43,12 @@
         },
         {
           "target": "gpui::window",
+          "message": "handling appearance change for window .+: window not found",
+          "source": "gpui/src/window\\.rs:",
+          "match_closed_window": true
+        },
+        {
+          "target": "gpui::window",
           "message": "hit-testing window controls for window .+: window not found",
           "source": "gpui/src/window\\.rs:",
           "match_closed_window": true
