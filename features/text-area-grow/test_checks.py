@@ -822,6 +822,18 @@ class GrowTracePrivacyAndReportTests(unittest.TestCase):
 
 
 class GrowLinuxDriverAndManifestTests(unittest.TestCase):
+    def test_readiness_ocr_uses_supplied_budget_without_infrastructure_retries(self):
+        with tempfile.TemporaryDirectory() as folder:
+            image = Path(folder)/'caret.png'
+            with patch('checks.subprocess.check_output', return_value='CairnEnd') as read:
+                self.assertEqual(check_ocr('ocr',image,present=[r'CairnEnd'],timeout=.25),'CairnEnd')
+                self.assertEqual(read.call_args.kwargs['timeout'],.25)
+                self.assertEqual(read.call_count,1)
+            with patch('checks.subprocess.check_output', side_effect=subprocess.TimeoutExpired('ocr',.25)) as read:
+                with self.assertRaises(subprocess.TimeoutExpired):
+                    check_ocr('ocr',image,present=[r'CairnEnd'],timeout=.25)
+                self.assertEqual(read.call_count,1)
+
     def load_driver(self):
         atspi = SimpleNamespace(init=lambda: None)
         repository = SimpleNamespace(Atspi=atspi, GLib=SimpleNamespace(Error=RuntimeError))
@@ -854,6 +866,51 @@ class GrowLinuxDriverAndManifestTests(unittest.TestCase):
             calls,
         )
 
+    def test_observe_recaptures_stale_frame_before_returning_ocr_evidence(self):
+        driver = self.load_driver()
+        info = dict(status_text='Rows: 1', message_bounds=[10,20,80,20],
+                    notes_bounds=[10,60,80,600], caret_crop=[10,550,80,90])
+        for phase in ('type-line-3','limit-filled','limit-typed-end','notes-grown'):
+            with self.subTest(phase=phase), tempfile.TemporaryDirectory() as temporary:
+                folder = Path(temporary)
+                frames = iter([b'stale', b'fresh'])
+                def capture(pid, path, **kwargs): Path(path).write_bytes(next(frames))
+                def crop(src, dst, box): Path(dst).write_bytes(Path(src).read_bytes())
+                def ocr(engine, path, **kwargs):
+                    self.assertGreater(kwargs['timeout'],0)
+                    self.assertLessEqual(kwargs['timeout'],1)
+                    if Path(path).read_bytes() == b'stale': raise AssertionError('required text missing')
+                    return 'fresh text'
+                with patch.object(driver,'snapshot',return_value=[]), \
+                     patch.object(driver,'check_tree',return_value=info), \
+                     patch.object(driver,'capture_window',side_effect=capture) as shots, \
+                     patch.object(driver,'crop_for_ocr',side_effect=crop), \
+                     patch.object(driver,'check_ocr',side_effect=ocr) as read, redirect_stdout(io.StringIO()):
+                    _, _, image = driver.observe(123,folder,phase,timeout=1)
+                self.assertEqual(shots.call_count,2)
+                self.assertEqual(image.read_bytes(),b'fresh')
+                self.assertEqual((folder/f'{phase}-before-frame.png').read_bytes(),b'stale')
+                if phase == 'notes-grown': self.assertEqual(read.call_args.kwargs['present'],[r'CairnEnd'])
+                if phase == 'limit-filled': self.assertEqual(read.call_args.kwargs['absent'],[r'Line\s*10\b'])
+                if phase == 'limit-typed-end': self.assertEqual(read.call_args.kwargs['absent'],[r'Line\s*1\b'])
+
+    def test_observe_timeout_reports_tree_ahead_and_keeps_both_images(self):
+        driver = self.load_driver()
+        info = dict(status_text='Rows: 1',message_bounds=[10,20,80,20],
+                    notes_bounds=[10,60,80,600],caret_crop=[10,550,80,90])
+        with tempfile.TemporaryDirectory() as temporary:
+            folder = Path(temporary)
+            with patch.object(driver,'snapshot',return_value=[]), \
+                 patch.object(driver,'check_tree',return_value=info), \
+                 patch.object(driver,'capture_window',side_effect=lambda pid,path,**kw: Path(path).write_bytes(b'stale')), \
+                 patch.object(driver,'crop_for_ocr'), \
+                 patch.object(driver,'check_ocr',side_effect=AssertionError('CairnEnd missing')), \
+                 self.assertRaisesRegex(AssertionError,'Screenshot stayed behind the accessibility tree'):
+                driver.observe(123,folder,'notes-grown',timeout=.02)
+            self.assertEqual((folder/'notes-grown.png').read_bytes(),b'stale')
+            self.assertEqual((folder/'notes-grown-before-frame.png').read_bytes(),b'stale')
+            self.assertTrue((folder/'notes-grown-atspi.json').exists())
+
     def test_grow_limit_performs_zero_pointer_motion_after_fill_click(self):
         driver = self.load_driver()
         init = make_tree('linux', msg_bounds=(64, 150, 520, 23))
@@ -876,7 +933,9 @@ class GrowLinuxDriverAndManifestTests(unittest.TestCase):
             with redirect_stdout(io.StringIO()), \
                  patch.object(driver, 'window_box', return_value=('42', 100, 20, 1024, 720)), \
                  patch.object(driver, 'snapshot', side_effect=lambda _: next(snaps)), \
-                 patch.object(driver, 'command', side_effect=fake_command):
+                 patch.object(driver, 'command', side_effect=fake_command), \
+                 patch.object(driver, 'crop_for_ocr'), \
+                 patch.object(driver, 'check_ocr'):
                 driver.click_button(123, FILL_NAME)
                 after_click_index = len(events)
                 driver.observe(123, tmp_path, 'limit-filled', shot_name='filled-10', refs={'initial': init})
