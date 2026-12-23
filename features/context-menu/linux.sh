@@ -72,26 +72,24 @@ cm_tab_to_target() {
 
 cm_ocr_last_event() {
     local image=$1 pattern=$2
-    cm_atspi crop --name 'Multi-line text' --out "$case_dir/$image.png" --scale 200 --below 48 --ocr-prep >/dev/null &&
-        cm_check ocr tesseract "$case_dir/$image.png" --psm 6 --present "$pattern"
+    atspi_frame_ocr context-menu "$case_dir/$image.png" crop --name 'Multi-line text' --scale 200 --below 48 --ocr-prep -- --psm 6 --present "$pattern"
 }
 
 cm_wait_last_event() {
     local image=$1 pattern=$2
-    wait_until 8 cm_ocr_last_event "$image" "$pattern"
+    cm_ocr_last_event "$image" "$pattern"
 }
 
 cm_ocr_field() {
     local name=$1 image=$2
     shift 2
-    cm_atspi crop --name "$name" --out "$case_dir/$image.png" --scale 200 --pad 0 --ocr-prep >/dev/null &&
-        cm_check ocr tesseract "$case_dir/$image.png" --psm 6 "$@"
+    atspi_frame_ocr context-menu "$case_dir/$image.png" crop --name "$name" --scale 200 --pad 0 --ocr-prep -- --psm 6 "$@"
 }
 
 cm_wait_field_ocr() {
     local name=$1 image=$2
     shift 2
-    wait_until 8 cm_ocr_field "$name" "$image" "$@"
+    cm_ocr_field "$name" "$image" "$@"
 }
 
 cm_assert_menu_item() {

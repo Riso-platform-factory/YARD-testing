@@ -774,9 +774,11 @@ def run_ocr(command):
                 raise SystemExit(OCR_TIMEOUT_EXIT)
 
 
-def check_ocr(engine, png_path, present=(), absent=()):
+def check_ocr(engine, png_path, present=(), absent=(), *, timeout=None):
     image = Path(png_path)
-    output = run_ocr([engine, str(image), 'stdout', '--psm', '6'])
+    command = [engine, str(image), 'stdout', '--psm', '6']
+    output = run_ocr(command) if timeout is None else subprocess.check_output(
+        command, encoding='utf-8', stderr=subprocess.DEVNULL, timeout=timeout)
     image.with_suffix('.txt').write_text(output, encoding='utf-8')
     normalized = ' '.join(output.split())
     missing = [pat for pat in present if not re.search(pat, normalized, re.IGNORECASE)]

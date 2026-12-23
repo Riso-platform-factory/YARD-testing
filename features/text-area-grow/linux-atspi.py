@@ -4,13 +4,13 @@ import sys as _atspi_sys
 from pathlib import Path as _AtspiPath
 _atspi_sys.path.insert(0, str(_AtspiPath(__file__).resolve().parents[2] / 'scripts'))
 from atspi_walk import skip_stale_node
+from atspi_frame import observe_frame
 
 import json
 from pathlib import Path
 import subprocess
 import sys
 import time
-import shutil
 import gi
 
 gi.require_version('Atspi', '2.0')
@@ -265,45 +265,28 @@ def observe(pid, directory, phase, *, shot_name=None, refs=None, plan=None, time
     directory = Path(directory)
     stem = shot_name or phase
     shot = directory / f'{stem}.png'
-    rejected = directory / f'{stem}-before-frame.png'
     deadline = time.monotonic() + timeout
-    last_frame_error = None
 
-    def check_once():
-        nonlocal last_frame_error
+    def read():
         rows = snapshot(pid)
         out = directory / f'{stem}-atspi.json'
         out.write_text(json.dumps(rows, ensure_ascii=False, indent=2), encoding='utf-8')
-        info = check_tree(rows, phase, refs=refs, plan=plan)
-        remaining = deadline - time.monotonic()
-        assert remaining > 0, 'Native observation used the phase deadline'
-        capture_window(pid, shot, timeout=min(10, remaining))
-        requirement = frame_ocr_requirement(phase, info)
+        return rows, check_tree(rows, phase, refs=refs, plan=plan)
+
+    def validate(state, shot, remaining):
+        requirement = frame_ocr_requirement(phase, state[1])
         if requirement:
             box, present, absent = requirement
             crop = directory / f'{stem}-frame-crop.png'
-            try:
-                crop_for_ocr(shot, crop, box)
-                remaining = deadline - time.monotonic()
-                assert remaining > 0, 'Screenshot validation used the phase deadline'
-                check_ocr('tesseract', crop, present=present, absent=absent, timeout=min(3, remaining))
-                print(f'Screenshot matched AT-SPI phase={phase} crop={box}.', flush=True)
-            except (AssertionError, subprocess.TimeoutExpired) as error:
-                last_frame_error = str(error)
-                if not rejected.exists():
-                    shutil.copyfile(shot, rejected)
-                raise AssertionError('Screenshot not yet consistent with AT-SPI: ' + str(error)) from error
-        return rows, info
+            crop_for_ocr(shot, crop, box)
+            budget = deadline - time.monotonic()
+            assert budget > 0, 'Screenshot validation used the phase deadline'
+            check_ocr('tesseract', crop, present=present, absent=absent, timeout=min(3, budget))
 
-    try:
-        rows, info = wait_for(check_once, timeout=max(0, deadline - time.monotonic()))
-    except AssertionError as error:
-        if last_frame_error is not None:
-            raise AssertionError(
-                f'Screenshot stayed behind the accessibility tree for phase={phase}: {last_frame_error}. '
-                f'Kept first rejected frame {rejected.name}, latest frame {shot.name} and native tree {stem}-atspi.json.'
-            ) from error
-        raise
+    rows, info = observe_frame(
+        read, lambda path, budget: capture_window(pid, path, timeout=min(10, budget)),
+        validate, shot, deadline=deadline, phase=phase,
+        retry_errors=(AssertionError, GLib.Error, StopIteration))
     print(
         f'AT-SPI verified phase={phase} status={info["status_text"]!r} '
         f'message={info["message_bounds"]} notes={info["notes_bounds"]}.',

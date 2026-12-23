@@ -86,17 +86,14 @@ function Run-FeatureCase([string]$Name) {
                     if ($f -and $f.Current.Name -ceq 'Copy code' -and $f.Current.ControlType -eq [System.Windows.Automation.ControlType]::Button) { $found=$true; break }
                 }
                 if (-not $found) { throw 'Copy code unreachable by Tab' }
-                [Windows.Forms.SendKeys]::SendWait('{ENTER}')
+                $text = Read-YardClipboard { [Windows.Forms.SendKeys]::SendWait('{ENTER}') }
             } else {
                 [Windows.Forms.SendKeys]::SendWait('^a')
-                [Windows.Forms.SendKeys]::SendWait('^c')
+                $text = Read-YardClipboard { [Windows.Forms.SendKeys]::SendWait('^c') }
             }
-            [void](Wait-Observation 'Markdown clipboard' {
-                $text=[Windows.Forms.Clipboard]::GetText()
-                [IO.File]::WriteAllText((Join-Path $caseDir clipboard.txt),$text)
-                & python -X utf8 $markdownChecks clipboard (Join-Path $caseDir clipboard.txt) $case
-                if ($LASTEXITCODE -eq 0) { $true }
-            })
+            [IO.File]::WriteAllText((Join-Path $caseDir clipboard.txt),$text)
+            & python -X utf8 $markdownChecks clipboard (Join-Path $caseDir clipboard.txt) $case
+            if ($LASTEXITCODE -ne 0) { throw 'Markdown clipboard evidence check failed' }
             [Windows.Forms.SendKeys]::SendWait('{ESC}')
             Capture escape
         }

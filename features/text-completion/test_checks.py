@@ -965,6 +965,48 @@ class CompleteTracePrivacyAndReportTests(unittest.TestCase):
 
 
 class CompleteDriverAndManifestTests(unittest.TestCase):
+    def test_every_ocr_phase_recaptures_before_returning_evidence(self):
+        driver = self.load_driver()
+        requirements = {
+            'open-at': ([r'Ada', r'Alan', r'Grace', r'Linus'], []),
+            'open-at-a': ([r'Ada', r'Alan', r'Grace', r'Barbara'], [r'Linus', r'\bKen\b']),
+            'pending-ready': ([r'release.?notes', r'login.?bug', r'design.?review', r'onboarding'], []),
+            'closed-message-newline': ([r'Quill', r'Vesper'], []),
+            'dialog-list-open': ([r'Ada', r'Alan', r'Grace', r'Linus'], []),
+            'dialog-list-closed': ([], [r'Alan', r'Grace', r'Linus']),
+        }
+        info = dict(status_text='ready', message_bounds=[1,2,80,30], popup_box=[1,40,80,100])
+        for phase, (present, absent) in requirements.items():
+            with self.subTest(phase=phase), tempfile.TemporaryDirectory() as temporary:
+                folder = Path(temporary)
+                frames = iter([b'stale', b'fresh'])
+                def crop(src, dst, box): Path(dst).write_bytes(Path(src).read_bytes())
+                def ocr(engine, path, **kwargs):
+                    self.assertEqual(kwargs['present'], present)
+                    self.assertEqual(kwargs['absent'], absent)
+                    self.assertGreater(kwargs['timeout'], 0)
+                    if Path(path).read_bytes() == b'stale': raise AssertionError('OCR not ready')
+                    return 'ready'
+                with patch.object(driver, 'snapshot', return_value=[]), \
+                     patch.object(driver, 'check_tree', return_value=info), \
+                     patch.object(driver, 'capture_window', side_effect=lambda pid,path,**kw: Path(path).write_bytes(next(frames))) as captures, \
+                     patch.object(driver, 'crop_for_ocr', side_effect=crop), \
+                     patch.object(driver, 'check_ocr', side_effect=ocr), redirect_stdout(io.StringIO()):
+                    _, _, shot = driver.observe(123, folder, phase, timeout=1)
+                self.assertEqual(captures.call_count, 2)
+                self.assertEqual(shot.read_bytes(), b'fresh')
+                self.assertEqual((folder / f'{phase}-before-frame.png').read_bytes(), b'stale')
+
+    def test_readiness_ocr_timeout_is_bounded_and_propagates_for_recapture(self):
+        with tempfile.TemporaryDirectory() as temporary:
+            image = Path(temporary) / 'crop.png'
+            error = subprocess.TimeoutExpired(['tesseract'], .25)
+            with patch('checks.subprocess.check_output', side_effect=error) as call:
+                with self.assertRaises(subprocess.TimeoutExpired):
+                    check_ocr('tesseract', image, present=['Quill'], timeout=.25)
+            self.assertEqual(call.call_count, 1)
+            self.assertEqual(call.call_args.kwargs['timeout'], .25)
+
     def load_driver(self):
         atspi = SimpleNamespace(
             init=lambda: None,

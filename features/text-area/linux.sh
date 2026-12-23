@@ -30,40 +30,37 @@ ta_start() {
 ta_ocr_notes() {
     local image=$1 extra=${2:-0}
     shift 2
-    ta_atspi crop --name Notes --out "$case_dir/$image.png" --scale 200 --extra-bottom "$extra" >/dev/null &&
-        ta_check ocr tesseract "$case_dir/$image.png" "$@"
+    atspi_frame_ocr text-area "$case_dir/$image.png" crop --name Notes --scale 200 --extra-bottom "$extra" -- "$@"
 }
 
 ta_wait_notes_ocr() {
     local image=$1 extra=${2:-0}
     shift 2
-    wait_until 8 ta_ocr_notes "$image" "$extra" "$@"
+    ta_ocr_notes "$image" "$extra" "$@"
 }
 
 ta_ocr_notes_inner() {
     local image=$1
     shift
-    ta_atspi crop --name Notes --out "$case_dir/$image.png" --scale 200 --inset 3 --ocr-prep >/dev/null &&
-        ta_check ocr tesseract "$case_dir/$image.png" "$@"
+    atspi_frame_ocr text-area "$case_dir/$image.png" crop --name Notes --scale 200 --inset 3 --ocr-prep -- "$@"
 }
 
 ta_wait_notes_inner() {
     local image=$1
     shift
-    wait_until 8 ta_ocr_notes_inner "$image" "$@"
+    ta_ocr_notes_inner "$image" "$@"
 }
 
 ta_ocr_notes_below() {
     local image=$1 below=${2:-44}
     shift 2
-    ta_atspi crop --name Notes --out "$case_dir/$image.png" --scale 200 --below "$below" >/dev/null &&
-        ta_check ocr tesseract "$case_dir/$image.png" "$@"
+    atspi_frame_ocr text-area "$case_dir/$image.png" crop --name Notes --scale 200 --below "$below" -- "$@"
 }
 
 ta_wait_notes_below() {
     local image=$1 below=${2:-44}
     shift 2
-    wait_until 8 ta_ocr_notes_below "$image" "$below" "$@"
+    ta_ocr_notes_below "$image" "$below" "$@"
 }
 
 ta_case() {
@@ -202,9 +199,8 @@ if not d["read_only"] and d["editable"]:
             sleep 0.1
             timeout 5s xdotool mousemove "$cx" "$cy" click --repeat 12 --delay 30 5
             sleep 0.25
-            ta_atspi crop --name Notes --out "$case_dir/notes-lines-scrolled.png" --scale 200 --inset 3 --ocr-prep >/dev/null
+            atspi_frame_ocr text-area "$case_dir/notes-lines-scrolled.png" crop --name Notes --scale 200 --inset 3 --ocr-prep -- --absent 'Line 1:'
             ta_check diff-images "$case_dir/notes-lines-top.png" "$case_dir/notes-lines-scrolled.png" 500
-            ta_check ocr tesseract "$case_dir/notes-lines-scrolled.png" --absent 'Line 1:'
 
             # Typing after scrolling reveals caret and edits.
             ta_type 'Z'

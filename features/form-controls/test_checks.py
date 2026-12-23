@@ -96,7 +96,7 @@ class Checks(unittest.TestCase):
             self.assertNotIn(' Return', source)
             self.assertIn('typed-step', source)
         self.assertIn('fc_atspi step', linux)
-        self.assertIn('fc_check ocr', linux)
+        self.assertIn('atspi_frame_ocr form-controls', linux)
         self.assertIn('Get-FcStringValue', windows)
         self.assertIn('$invoke.Invoke()', windows)
         self.assertNotIn('.SetValue(', windows)

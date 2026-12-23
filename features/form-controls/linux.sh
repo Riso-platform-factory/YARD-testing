@@ -235,8 +235,7 @@ fc_case() {
             sleep 0.15
             fc_atspi crop --name Name --out "$case_dir/name-error.png" --scale 100 --pad 4 --extra-bottom 28 >/dev/null
             fc_check diff-images "$case_dir/name-normal.png" "$case_dir/name-error.png" 30 'Name error state'
-            fc_atspi crop-below --name Name --out "$case_dir/name-error-2x.png" --scale 200 --pad 16 --below 34 >/dev/null
-            fc_check ocr tesseract "$case_dir/name-error-2x.png" --present Required
+            atspi_frame_ocr form-controls "$case_dir/name-error-2x.png" crop-below --name Name --scale 200 --pad 16 --below 34 -- --present Required
             fc_atspi click --name 'Toggle required error' --role 'push button' >/dev/null
             fc_wait_node_expr Name '"Required" not in d["description"]' >/dev/null
 
@@ -250,8 +249,7 @@ fc_case() {
             sleep 0.2
             fc_atspi crop --name Password --out "$case_dir/password-filled.png" --scale 100 >/dev/null
             fc_check diff-images "$case_dir/password-empty.png" "$case_dir/password-filled.png" 20 'Password bullets rendered'
-            fc_atspi crop --name Password --out "$case_dir/password-filled-2x.png" --scale 200 --pad 0 >/dev/null
-            fc_check ocr tesseract "$case_dir/password-filled-2x.png" --absent 'S3cr3t' --absent 'P4ss'
+            atspi_frame_ocr form-controls "$case_dir/password-filled-2x.png" crop --name Password --scale 200 --pad 0 -- --absent 'S3cr3t' --absent 'P4ss'
             fc_key ctrl+a
             sleep 0.08
             fc_key ctrl+c
@@ -260,8 +258,7 @@ fc_case() {
             sleep 0.1
             fc_key ctrl+v
             sleep 0.15
-            fc_atspi crop --name Name --out "$case_dir/name-after-pw-copy.png" --scale 200 --pad 0 >/dev/null
-            fc_check ocr tesseract "$case_dir/name-after-pw-copy.png" --absent 'S3cr3t' --absent 'P4ss'
+            atspi_frame_ocr form-controls "$case_dir/name-after-pw-copy.png" crop --name Name --scale 200 --pad 0 -- --absent 'S3cr3t' --absent 'P4ss'
 
             # Code field: max_length(6) cuts 8 typed digits to 6 and logs text-field-limit.
             fc_atspi click --name Code >/dev/null
@@ -269,10 +266,8 @@ fc_case() {
             fc_type '84729163'
             trace text-field-limit
             sleep 0.2
-            fc_atspi crop-below --name Code --out "$case_dir/code-counter.png" --scale 200 --pad 16 --below 38 >/dev/null
-            fc_check ocr tesseract "$case_dir/code-counter.png" --present '6/6'
-            fc_atspi crop --name Code --out "$case_dir/code-value.png" --scale 200 --pad 0 >/dev/null
-            fc_check ocr tesseract "$case_dir/code-value.png" --psm 11 --present '847291' --absent '84729163'
+            atspi_frame_ocr form-controls "$case_dir/code-counter.png" crop-below --name Code --scale 200 --pad 16 --below 38 -- --present '6/6'
+            atspi_frame_ocr form-controls "$case_dir/code-value.png" crop --name Code --scale 200 --pad 0 -- --psm 11 --present '847291' --absent '84729163'
 
             # Read-only & Disabled fields.
             info=$(fc_atspi find --name 'Read-only')
@@ -292,8 +287,7 @@ fc_case() {
             fc_key ctrl+v
             sleep 0.15
             fc_wait_node_expr Name 'd["text"] and "select and copy" in d["text"]' >/dev/null
-            fc_atspi crop --name Name --out "$case_dir/name-pasted-ro.png" --scale 200 --pad 0 >/dev/null
-            fc_check ocr tesseract "$case_dir/name-pasted-ro.png" --present 'select and copy'
+            atspi_frame_ocr form-controls "$case_dir/name-pasted-ro.png" crop --name Name --scale 200 --pad 0 -- --present 'select and copy'
 
             # Privacy audit: no typed value in logs.
             fc_check trace no-leaks "$case_dir/home" 'S3cr3tP4ss!' '84729163' '847291' 'NOEDIT_SENTINEL'
@@ -417,7 +411,7 @@ fc_case() {
                 fi
                 printf "Verified Line height formatted AT-SPI text: '%s'\n" "$lh_text"
             else
-                fc_check ocr tesseract "$case_dir/line-height-13.png" --psm 7 --whitelist '0123456789.' --present '1\.3' --absent '1\.3000'
+                atspi_frame_ocr form-controls "$case_dir/line-height-13.png" crop --name 'Line height' --scale 200 --pad 0 --ocr-prep -- --psm 7 --whitelist '0123456789.' --present '1\.3' --absent '1\.3000'
             fi
 
             fc_check trace number-commits "$case_dir/home"
@@ -449,8 +443,7 @@ fc_case() {
                     fc_key Up
                 fi
                 fc_atspi wait-value --name 'Font size' --expected "$expected" >/dev/null
-                fc_atspi crop --name 'Font size' --out "$case_dir/typed-step-$expected-$typed.png" --scale 200 --pad 4 >/dev/null
-                fc_check ocr tesseract "$case_dir/typed-step-$expected-$typed.png" --present "(?<![0-9])$expected(?![0-9])"
+                atspi_frame_ocr form-controls "$case_dir/typed-step-$expected-$typed.png" crop --name 'Font size' --scale 200 --pad 4 -- --present "(?<![0-9])$expected(?![0-9])"
                 fc_check trace typed-step "$case_dir/home" "$before_step" "$changes"
             done < <(printf '%s\n' '13 key 14 0' '20.4 native 21 1' '70 key 71 1' '99 key 72 1' 'keep key 72 0' '20 native 21 1')
             ;;

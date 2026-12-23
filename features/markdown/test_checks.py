@@ -13,6 +13,19 @@ from unittest.mock import patch
 spec=importlib.util.spec_from_file_location('checks',Path(__file__).with_name('checks.py'))
 c=importlib.util.module_from_spec(spec);spec.loader.exec_module(c)
 class Checks(unittest.TestCase):
+ def test_windows_copy_reads_once_after_shared_sequence_wait(self):
+  source=Path(__file__).with_name('windows.ps1').read_text(encoding='utf-8-sig')
+  self.assertIn("Read-YardClipboard { [Windows.Forms.SendKeys]::SendWait('{ENTER}') }",source)
+  self.assertIn("Read-YardClipboard { [Windows.Forms.SendKeys]::SendWait('^c') }",source)
+  self.assertNotIn('Clipboard]::GetText()',source)
+  self.assertNotIn("Wait-Observation 'Markdown clipboard'",source)
+  self.assertIn("throw 'Markdown clipboard evidence check failed'",source)
+ def test_windows_clipboard_open_error_still_fails(self):
+  with tempfile.TemporaryDirectory() as temporary:
+   logs=Path(temporary)/'home/logs';logs.mkdir(parents=True)
+   (logs/'lifecycle.jsonl').write_text('')
+   (logs/'yard.log').write_text('2026-12-21T03:00:00+00:00 ERROR [gpui_windows::clipboard] Failed to open clipboard: Access is denied.\n')
+   with self.assertRaises(AssertionError): c.diagnostic_check(temporary,'windows')
  def test_code_exact(self):
   c.clipboard_check(c.CODE,'copy-code')
   for bad in (c.CODE+'\n',c.CODE[:-1],'',c.CODE.replace('report','other')):

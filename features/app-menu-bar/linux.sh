@@ -102,26 +102,24 @@ amb_resize_window() {
 
 amb_ocr_runs() {
     local image=$1 pattern=$2
-    amb_atspi crop --name 'Sample commands' --out "$case_dir/$image.png" --scale 200 --below 48 --ocr-prep >/dev/null &&
-        amb_check ocr tesseract "$case_dir/$image.png" --psm 6 --present "$pattern"
+    atspi_frame_ocr app-menu-bar "$case_dir/$image.png" crop --name 'Sample commands' --scale 200 --below 48 --ocr-prep -- --psm 6 --present "$pattern"
 }
 
 amb_wait_runs() {
     local image=$1 pattern=$2
-    wait_until 8 amb_ocr_runs "$image" "$pattern"
+    amb_ocr_runs "$image" "$pattern"
 }
 
 amb_ocr_field() {
     local image=$1
     shift
-    amb_atspi crop --role entry --out "$case_dir/$image.png" --scale 200 --inset 2 --ocr-prep >/dev/null &&
-        amb_check ocr tesseract "$case_dir/$image.png" --psm 6 "$@"
+    atspi_frame_ocr app-menu-bar "$case_dir/$image.png" crop --role entry --scale 200 --inset 2 --ocr-prep -- --psm 6 "$@"
 }
 
 amb_wait_field_ocr() {
     local image=$1
     shift
-    wait_until 8 amb_ocr_field "$image" "$@"
+    amb_ocr_field "$image" "$@"
 }
 
 amb_assert_item() {

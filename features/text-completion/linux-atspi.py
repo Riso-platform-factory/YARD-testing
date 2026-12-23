@@ -4,6 +4,7 @@ import sys as _atspi_sys
 from pathlib import Path as _AtspiPath
 _atspi_sys.path.insert(0, str(_AtspiPath(__file__).resolve().parents[2] / 'scripts'))
 from atspi_walk import skip_stale_node
+from atspi_frame import observe_frame
 
 import json
 from pathlib import Path
@@ -181,9 +182,9 @@ def activate(pid):
     return wid
 
 
-def capture_window(pid, out_path):
+def capture_window(pid, out_path, *, timeout=10):
     wid = window_box(pid)[0]
-    command('import', '-window', wid, '-depth', '8', str(out_path))
+    command('import', '-window', wid, '-depth', '8', str(out_path), timeout=timeout)
 
 
 def click_point(pid, tx, ty, *, activate_first=True):
@@ -258,20 +259,47 @@ def type_text(pid, text, *, delay_ms=20, activate_first=True):
     )
 
 
+def frame_ocr_requirement(phase, info):
+    requirements = {
+        'open-at': ('popup_box', [r'Ada', r'Alan', r'Grace', r'Linus'], []),
+        'open-at-a': ('popup_box', [r'Ada', r'Alan', r'Grace', r'Barbara'], [r'Linus', r'\bKen\b']),
+        'pending-ready': ('popup_box', [r'release.?notes', r'login.?bug', r'design.?review', r'onboarding'], []),
+        'closed-message-newline': ('message_bounds', [r'Quill', r'Vesper'], []),
+        'dialog-list-open': ('popup_box', [r'Ada', r'Alan', r'Grace', r'Linus'], []),
+        'dialog-list-closed': ('popup_box', [], [r'Alan', r'Grace', r'Linus']),
+    }
+    if phase in requirements:
+        box, present, absent = requirements[phase]
+        return info[box], present, absent
+    return None
+
+
 def observe(pid, directory, phase, *, shot_name=None, refs=None, timeout=12.0):
     directory = Path(directory)
     stem = shot_name or phase
+    shot = directory / f'{stem}.png'
+    deadline = time.monotonic() + timeout
 
-    def check_once():
+    def read():
         rows = snapshot(pid)
         out = directory / f'{stem}-atspi.json'
         out.write_text(json.dumps(rows, ensure_ascii=False, indent=2), encoding='utf-8')
-        info = check_tree(rows, phase, refs=refs)
-        return rows, info
+        return rows, check_tree(rows, phase, refs=refs)
 
-    rows, info = wait_for(check_once, timeout=timeout)
-    shot = directory / f'{stem}.png'
-    capture_window(pid, shot)
+    def validate(state, shot, remaining):
+        requirement = frame_ocr_requirement(phase, state[1])
+        if requirement:
+            box, present, absent = requirement
+            crop = directory / f'{stem}-frame-crop.png'
+            crop_for_ocr(shot, crop, box)
+            budget = deadline - time.monotonic()
+            assert budget > 0, 'Screenshot validation used the phase deadline'
+            check_ocr('tesseract', crop, present=present, absent=absent, timeout=min(3, budget))
+
+    rows, info = observe_frame(
+        read, lambda path, budget: capture_window(pid, path, timeout=min(10, budget)),
+        validate, shot, deadline=deadline, phase=phase,
+        retry_errors=(AssertionError, GLib.Error, StopIteration))
     print(
         f'AT-SPI verified phase={phase} status={info["status_text"]!r} '
         f'message={info["message_bounds"]}.',

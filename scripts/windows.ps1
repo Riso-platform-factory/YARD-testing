@@ -25,6 +25,7 @@ public static class DesktopInput {
     [DllImport("user32.dll")] static extern void keybd_event(byte key, byte scan, uint flags, UIntPtr extra);
     [DllImport("user32.dll")] public static extern bool SetForegroundWindow(IntPtr window);
     [DllImport("user32.dll")] public static extern IntPtr GetForegroundWindow();
+    [DllImport("user32.dll")] public static extern uint GetClipboardSequenceNumber();
     [DllImport("user32.dll")] public static extern IntPtr GetWindow(IntPtr window, uint command);
     [DllImport("user32.dll")] public static extern uint GetDpiForWindow(IntPtr window);
     [DllImport("kernel32.dll")] static extern uint GetCurrentThreadId();
@@ -429,6 +430,23 @@ function Wait-Observation([string]$Description, [scriptblock]$Read, [int]$Second
         Start-Sleep -Milliseconds 150
     } while ($timer.Elapsed.TotalSeconds -lt $Seconds)
     throw "Timed out observing $Description"
+}
+
+function Read-YardClipboard([scriptblock]$Copy, [int]$Seconds = 12) {
+    # Sequence reads never open the clipboard. Do not poll GetText while YARD
+    # is handling Copy: doing so can make its OpenClipboard call fail.
+    $before = [DesktopInput]::GetClipboardSequenceNumber()
+    & $Copy | Out-Null
+    [void](Wait-Observation 'YARD clipboard sequence change' {
+        [DesktopInput]::GetClipboardSequenceNumber() -ne $before
+    } $Seconds)
+    for ($attempt = 0; $attempt -lt 5; $attempt++) {
+        try { return [Windows.Forms.Clipboard]::GetText() }
+        catch [System.Runtime.InteropServices.ExternalException] {
+            if ($attempt -eq 4) { throw }
+            Start-Sleep -Milliseconds 100
+        }
+    }
 }
 
 function Find-Elements($Parent, $Scope, [hashtable]$Properties) {

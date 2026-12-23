@@ -23,6 +23,27 @@ wait_until() {
     done
 }
 
+# Crop from fresh AT-SPI bounds on every attempt; never OCR a stale frame once.
+# Arguments after -- are passed unchanged to the feature's existing OCR check.
+atspi_frame_ocr() {
+    local feature=$1 image=$2 operation=$3
+    shift 3
+    local -a crop_args=() native_args=(--pid "$app_pid")
+    while (( $# )) && [[ $1 != -- ]]; do
+        crop_args+=("$1")
+        shift
+    done
+    [[ ${1:-} == -- ]] || { printf 'Missing OCR argument separator\n' >&2; return 1; }
+    shift
+    if [[ $feature == app-menu-bar && -n ${yard_window:-} ]]; then
+        native_args+=(--wid "$yard_window")
+    fi
+    "$python" "$scripts/atspi_frame.py" --shot "$image" --timeout 8 -- \
+        "$python" "$feature_root/$feature/linux-atspi.py" "$operation" \
+        "${crop_args[@]}" --out "$image" "${native_args[@]}" --check \
+        "$python" "$feature_root/$feature/checks.py" ocr tesseract "$image" "$@"
+}
+
 stop_process() {
     local pid=$1
     if [[ -n $pid ]]; then

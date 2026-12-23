@@ -3,7 +3,10 @@ import importlib.util
 import json
 import os
 import shlex
+import shutil
 import subprocess
+import sys
+import time
 from pathlib import Path
 import tempfile
 import unittest
@@ -31,6 +34,114 @@ managed_spec.loader.exec_module(managed)
 
 
 class RunnerEvidence(unittest.TestCase):
+
+    def test_atspi_frame_retries_with_new_native_bounds_and_retains_rejected_image(self):
+        frame = module('atspi_frame')
+        with tempfile.TemporaryDirectory() as temporary:
+            shot = Path(temporary) / 'phase.png'
+            states = iter(['old bounds', 'new bounds'])
+            seen = []
+            def capture(path, budget):
+                self.assertGreater(budget, 0)
+                path.write_text('stale' if not seen else 'ready')
+            def validate(state, path, budget):
+                seen.append(state)
+                self.assertLessEqual(budget, 1)
+                self.assertEqual(path.read_text(), 'ready')
+            result = frame.observe_frame(lambda: next(states), capture, validate, shot,
+                                         deadline=time.monotonic() + 1, phase='phase', interval=0)
+            self.assertEqual(result, 'new bounds')
+            self.assertEqual(seen, ['old bounds', 'new bounds'])
+            self.assertEqual(shot.read_text(), 'ready')
+            self.assertEqual(shot.with_name('phase-before-frame.png').read_text(), 'stale')
+
+    def test_atspi_frame_never_accepts_missing_or_forbidden_text_at_deadline(self):
+        frame = module('atspi_frame')
+        for error in ('Quill missing', 'Forbidden Linus still drawn'):
+            with self.subTest(error=error), tempfile.TemporaryDirectory() as temporary:
+                shot = Path(temporary) / 'phase.png'
+                with self.assertRaisesRegex(AssertionError, 'Screenshot stayed behind the accessibility tree'):
+                    frame.observe_frame(lambda: None, lambda path, budget: path.write_text('stale'),
+                                        lambda *args: self.fail(error), shot,
+                                        deadline=time.monotonic() + .02, phase='phase')
+                self.assertEqual(shot.read_text(), 'stale')
+                self.assertEqual(shot.with_name('phase-before-frame.png').read_text(), 'stale')
+
+    def test_atspi_frame_cli_recaptures_and_keeps_ocr_arguments(self):
+        frame = Path(__file__).with_name('atspi_frame.py')
+        with tempfile.TemporaryDirectory() as temporary:
+            shot = Path(temporary) / 'phase.png'
+            count = Path(temporary) / 'count'
+            capture = ('from pathlib import Path; import sys; p=Path(sys.argv[1]); '
+                       'c=Path(sys.argv[2]); n=int(c.read_text())+1 if c.exists() else 1; '
+                       'c.write_text(str(n)); p.write_text("stale" if n==1 else "Quill Vesper")')
+            check = ('from pathlib import Path; import sys; '
+                     'assert sys.argv[2:]==["--present","Quill","--present","Vesper"]; '
+                     'assert Path(sys.argv[1]).read_text()=="Quill Vesper"')
+            command = [sys.executable, str(frame), '--shot', str(shot), '--timeout', '3', '--',
+                       sys.executable, '-c', capture, str(shot), str(count), '--check',
+                       sys.executable, '-c', check, str(shot), '--present', 'Quill', '--present', 'Vesper']
+            result = subprocess.run(command, capture_output=True, text=True)
+            self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
+            self.assertEqual(count.read_text(), '2')
+            self.assertEqual(shot.with_name('phase-before-frame.png').read_text(), 'stale')
+
+    def test_all_shell_atspi_ocr_uses_shared_frame_retry(self):
+        root = Path(__file__).resolve().parents[1]
+        for slug in ('text-area', 'context-menu', 'app-menu-bar', 'form-controls'):
+            source = (root / f'features/{slug}/linux.sh').read_text()
+            self.assertIn('atspi_frame_ocr ' + slug, source)
+            self.assertNotRegex(source, r'\b(?:ta|cm|amb|fc)_check ocr tesseract')
+        shared = (root / 'scripts/linux.sh').read_text()
+        self.assertIn('"$scripts/atspi_frame.py" --shot "$image" --timeout 8', shared)
+        self.assertIn('"${crop_args[@]}" --out "$image" "${native_args[@]}" --check', shared)
+
+    def test_windows_clipboard_waits_for_sequence_before_reading_and_never_polls_text(self):
+        root = Path(__file__).resolve().parents[1]
+        source = (root / 'scripts/windows.ps1').read_text(encoding='utf-8-sig')
+        helper = source.split('function Read-YardClipboard(', 1)[1].split('\nfunction ', 1)[0]
+        self.assertIn('public static extern uint GetClipboardSequenceNumber()', source)
+        self.assertLess(helper.index('$before = [DesktopInput]::GetClipboardSequenceNumber()'), helper.index('& $Copy'))
+        self.assertLess(helper.index('& $Copy'), helper.index("Wait-Observation 'YARD clipboard sequence change'"))
+        self.assertLess(helper.index('GetClipboardSequenceNumber() -ne $before'), helper.index('Clipboard]::GetText()'))
+        self.assertEqual(helper.count('Clipboard]::GetText()'), 1)
+        self.assertIn('$attempt -lt 5', helper)
+        self.assertIn('catch [System.Runtime.InteropServices.ExternalException]', helper)
+        self.assertIn('if ($attempt -eq 4) { throw }', helper)
+        for path in (root / 'features').glob('*/windows.ps1'):
+            feature = path.read_text(encoding='utf-8-sig')
+            self.assertNotRegex(feature, r'Clipboard\]::GetText|Get-Clipboard|GetClipboardData', path.as_posix())
+
+    @unittest.skipUnless(shutil.which('pwsh'), 'PowerShell is unavailable on this host')
+    def test_windows_clipboard_protocol_with_delayed_copy_and_busy_read(self):
+        source = (Path(__file__).parent / 'windows.ps1').read_text(encoding='utf-8-sig')
+        helper = 'function Read-YardClipboard(' + source.split('function Read-YardClipboard(', 1)[1].split('\nfunction ', 1)[0]
+        # Execute the actual function with fake native calls. Fail if GetText
+        # happens before ownership changes, or if Copy is triggered twice.
+        helper = helper.replace('[DesktopInput]::GetClipboardSequenceNumber()', '(Get-TestSequence)')
+        helper = helper.replace('[Windows.Forms.Clipboard]::GetText()', '(Get-TestClipboard)')
+        wait = 'function Wait-Observation(' + source.split('function Wait-Observation(', 1)[1].split('\nfunction ', 1)[0]
+        wait = wait.replace('[System.Windows.Forms.Application]::DoEvents()', '')
+        test = '''
+$script:sequence=3; $script:copies=0; $script:polls=0; $script:reads=0
+function Get-TestSequence {
+    if ($script:copies -eq 1) {
+        $script:polls++
+        if ($script:polls -eq 3) { $script:sequence=4 }
+    }
+    return $script:sequence
+}
+function Get-TestClipboard {
+    if ($script:sequence -ne 4) { throw 'Premature clipboard read' }
+    $script:reads++
+    if ($script:reads -eq 1) { throw [System.Runtime.InteropServices.ExternalException]::new('busy') }
+    return 'copied'
+}
+$value=Read-YardClipboard { $script:copies++ }
+if ($value -cne 'copied' -or $script:copies -ne 1 -or $script:reads -ne 2) { throw 'Invalid clipboard protocol' }
+'''
+        result = subprocess.run(['pwsh', '-NoProfile', '-Command', wait + helper + test], capture_output=True, text=True)
+        self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
 
     def test_yard_window_enumeration_is_class_aware_without_narrowing_dialogs(self):
         root = Path(__file__).resolve().parents[1]
