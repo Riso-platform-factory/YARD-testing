@@ -27,8 +27,9 @@ themes_case() {
             export "$tour_variable=on"
             start_app
             trace theme-apply --field mode=light --field 'theme=Round22 Light' --message applied
-            card derived-theme 'Round22 Light'
+            card derived-theme 'Registered themes'
             timeout 8s import -window "$yard_window" "$case_dir/derived-theme-crop.png"
+            themes_check derived-pixels "$case_dir/derived-theme-crop.png"
             themes_check derived-logs "$home"
             ;;
         themes-inactive)

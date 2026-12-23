@@ -1,4 +1,9 @@
 """Read the current localized palette through AT-SPI, then crop its surface."""
+
+import sys as _atspi_sys
+from pathlib import Path as _AtspiPath
+_atspi_sys.path.insert(0, str(_AtspiPath(__file__).resolve().parents[2] / 'scripts'))
+from atspi_walk import skip_stale_node
 import json
 from pathlib import Path
 import subprocess
@@ -16,6 +21,7 @@ from gi.repository import Atspi, GLib
 def observe(pid):
     rows = []
 
+    @skip_stale_node
     def walk(node, parent=None):
         index = len(rows)
         role = node.get_role_name()

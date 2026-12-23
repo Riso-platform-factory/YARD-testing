@@ -1,5 +1,10 @@
 """AT-SPI snapshot, keyboard/pointer driver, and verification for #83 list-row-controls."""
 
+import sys as _atspi_sys
+from pathlib import Path as _AtspiPath
+_atspi_sys.path.insert(0, str(_AtspiPath(__file__).resolve().parents[2] / 'scripts'))
+from atspi_walk import skip_stale_node
+
 import json
 from pathlib import Path
 import subprocess
@@ -80,6 +85,7 @@ def parse_attr_int(attrs, key):
 def snapshot(pid):
     rows = []
 
+    @skip_stale_node
     def walk(node, parent):
         state = node.get_state_set()
         role = node.get_role_name() or ''

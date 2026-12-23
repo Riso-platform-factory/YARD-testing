@@ -3,6 +3,8 @@ import copy
 import importlib.util
 from pathlib import Path
 import unittest
+import ast
+from types import SimpleNamespace
 
 ROOT = Path(__file__).resolve().parent
 spec = importlib.util.spec_from_file_location('i18n_checks', ROOT / 'checks.py')
@@ -23,6 +25,35 @@ def fixture(system, query):
 
 
 class PaletteSearch(unittest.TestCase):
+    def test_stale_native_node_skips_subtree_and_keeps_live_sibling(self):
+        import sys
+        sys.path.insert(0, str(ROOT.parents[1] / 'scripts'))
+        from atspi_walk import skip_stale_node
+        class GError(Exception): pass
+        class Node:
+            def __init__(self, name, children=(), stale=False):
+                self.name, self.children, self.stale = name, children, stale
+            def get_role_name(self):
+                if self.stale: raise GError('node disappeared')
+                return 'label'
+            def get_name(self): return self.name
+            def get_process_id(self): return 123
+            def get_state_set(self): return SimpleNamespace(contains=lambda _: False)
+            def get_child_count(self): return len(self.children)
+            def get_child_at_index(self, index): return self.children[index]
+        root = Node('root', [Node('stale', [Node('must skip')], True), Node('live')])
+        desktop = Node('desktop', [root])
+        namespace = dict(skip_stale_node=lambda fn: skip_stale_node(fn, GError),
+                         Atspi=SimpleNamespace(get_desktop=lambda _: desktop, StateType=SimpleNamespace(SELECTED=1)))
+        tree = ast.parse((ROOT/'palette-linux.py').read_text())
+        observe = next(n for n in tree.body if isinstance(n, ast.FunctionDef) and n.name == 'observe')
+        exec(compile(ast.Module(body=[observe],type_ignores=[]), 'palette-linux.py', 'exec'), namespace)
+        self.assertEqual([r['name'] for r in namespace['observe'](123)], ['root','live'])
+        root.children[0].stale = False
+        self.assertEqual([r['name'] for r in namespace['observe'](123)], ['root','stale','must skip','live'])
+        def wrong_error(node): raise ValueError('must not swallow unrelated failures')
+        with self.assertRaises(ValueError): skip_stale_node(wrong_error,GError)(root)
+
     def test_linux_retries_transitional_tree_and_menu_gap_follows_editor_checks(self):
         native = (ROOT / 'palette-linux.py').read_text()
         self.assertIn('except AssertionError:', native)

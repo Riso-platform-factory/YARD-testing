@@ -1,4 +1,9 @@
 """Collect real native children in source order for the linked-text sample."""
+
+import sys as _atspi_sys
+from pathlib import Path as _AtspiPath
+_atspi_sys.path.insert(0, str(_AtspiPath(__file__).resolve().parents[2] / 'scripts'))
+from atspi_walk import skip_stale_node
 import json
 from pathlib import Path
 import sys
@@ -15,6 +20,7 @@ pid, output = int(sys.argv[1]), Path(sys.argv[2])
 rows = []
 
 
+@skip_stale_node
 def walk(node, parent=None):
     index = len(rows)
     rows.append(dict(id=index, parent=parent, role=node.get_role_name(), name=node.get_name() or '', value=''))

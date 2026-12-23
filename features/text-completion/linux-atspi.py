@@ -1,5 +1,10 @@
 """AT-SPI snapshot, keyboard/pointer driver, and verification for #85 text-completion."""
 
+import sys as _atspi_sys
+from pathlib import Path as _AtspiPath
+_atspi_sys.path.insert(0, str(_AtspiPath(__file__).resolve().parents[2] / 'scripts'))
+from atspi_walk import skip_stale_node
+
 import json
 from pathlib import Path
 import subprocess
@@ -95,6 +100,7 @@ def snapshot(pid, cached_box=None):
     expanded_state = getattr(Atspi.StateType, 'EXPANDED', None)
     ctrl_rel = getattr(Atspi.RelationType, 'CONTROLLER_FOR', None)
 
+    @skip_stale_node
     def walk(node, parent):
         state = node.get_state_set()
         role = node.get_role_name() or ''

@@ -106,8 +106,9 @@ function Run-ThemesCase([string]$Name) {
             Invoke-ThemesCheck seed-derived $homePath
             Start-Yard $feature.tour on
             Trace theme-apply --field mode=light --field 'theme=Round22 Light' --message applied
-            Read-Card derived-theme @('Round22 Light')
+            Read-Card derived-theme @('Registered themes')
             Capture-ThemesClient derived-theme-crop
+            Invoke-ThemesCheck derived-pixels (Join-Path $caseDir derived-theme-crop.png)
             Invoke-ThemesCheck derived-logs $homePath
         }
         themes-inactive {

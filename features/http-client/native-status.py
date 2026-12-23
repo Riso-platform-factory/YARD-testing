@@ -1,4 +1,9 @@
 """Save HTTP's native StatusLine text from the runner's AT-SPI bus."""
+
+import sys as _atspi_sys
+from pathlib import Path as _AtspiPath
+_atspi_sys.path.insert(0, str(_AtspiPath(__file__).resolve().parents[2] / 'scripts'))
+from atspi_walk import skip_stale_node
 import json
 from pathlib import Path
 import sys
@@ -13,6 +18,7 @@ pid, output = int(sys.argv[1]), Path(sys.argv[2])
 values = []
 
 
+@skip_stale_node
 def walk(node):
     if node.get_role_name() == 'status bar':
         value = node.get_name() or read_atspi_text(node, Atspi)

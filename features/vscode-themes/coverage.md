@@ -23,9 +23,14 @@ Run 50265084100 follow-up: Swatch detection tracks its center across rounded and
 A light Zed family fixture names border, translucent panel_background and
 element_hover, omits the derived pane and overlay keys, and contains one
 invalid accent among valid ones. Both runners require theme application,
-the visible theme name and window crop, one invalid-accent WARN without any
+the visible "Registered themes" heading and a window crop, one invalid-accent WARN without any
 colour value, and no appearance-change on an unchanged startup. Derived
 colours are not directly exposed by the current tour's swatch snapshot.
+The window background must match the fixture's explicit background. Only
+the derived-key pixel sub-check is BLOCKED in derived-pixel-subcheck.json:
+no surface is identified with the pane or overlay keys, and a visible
+border could be using the explicitly named border instead. The case still
+requires its heading, background pixels, theme-apply trace and private WARN.
 
 The plain-shell text pixel check is BLOCKED: the reachable theme root card
 uses UI-kit Label, Headline and StatusLine rather than a raw GPUI text label.

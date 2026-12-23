@@ -2,12 +2,29 @@
 import unittest
 from checks import find_swatches
 from checks import DERIVED_THEME, seed_derived, derived_logs
+from checks import derived_pixels
+from unittest.mock import patch
 import json
 from pathlib import Path
 import tempfile
 
 
 class SwatchEvidence(unittest.TestCase):
+    def test_derived_case_checks_actual_heading_and_fixture_background(self):
+        root = Path(__file__).resolve().parent
+        self.assertIn("card derived-theme 'Registered themes'", (root/'linux.sh').read_text())
+        self.assertIn("Read-Card derived-theme @('Registered themes')", (root/'windows.ps1').read_text(encoding='utf-8-sig'))
+        with tempfile.TemporaryDirectory() as folder:
+            image = Path(folder)/'surface.png'
+            pixels = [bytearray([245,247,250]*20) for _ in range(20)]
+            with patch('checks.read_png', return_value=(20,20,3,pixels)):
+                derived_pixels(image)
+                evidence = json.loads(image.with_name('derived-pixel-subcheck.json').read_text())
+                self.assertEqual(evidence['background']['status'],'PASS')
+                self.assertEqual(evidence['derived-key-pixels']['status'],'BLOCKED')
+                for row in pixels: row[:] = bytes([255,255,255])*20
+                with self.assertRaises(AssertionError): derived_pixels(image)
+
     def test_derived_fixture_omits_derived_keys_and_contains_invalid_accent(self):
         style = DERIVED_THEME['themes'][0]['style']
         for key in ('border','panel_background','element_hover','accents'): self.assertIn(key,style)

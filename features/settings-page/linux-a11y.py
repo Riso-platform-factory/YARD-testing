@@ -1,4 +1,9 @@
 """Read real AT-SPI nodes, scoped to the application PID."""
+
+import sys as _atspi_sys
+from pathlib import Path as _AtspiPath
+_atspi_sys.path.insert(0, str(_AtspiPath(__file__).resolve().parents[2] / 'scripts'))
+from atspi_walk import skip_stale_node
 import json
 from pathlib import Path
 import sys
@@ -18,6 +23,7 @@ class ObservationPending(Exception):
     pass
 
 
+@skip_stale_node
 def snapshot(node, rows):
     if node is None:
         raise ObservationPending('AT-SPI node unavailable while waiting for Settings search')

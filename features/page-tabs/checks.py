@@ -1,4 +1,9 @@
 """Judge native page-tab trees and completed-process traces."""
+
+import sys as _atspi_sys
+from pathlib import Path as _AtspiPath
+_atspi_sys.path.insert(0, str(_AtspiPath(__file__).resolve().parents[2] / 'scripts'))
+from atspi_walk import skip_stale_node
 import json
 import re
 from pathlib import Path
@@ -139,6 +144,7 @@ def observe(pid, output, phase, locale):
     gi.require_version('Atspi', '2.0')
     from gi.repository import Atspi, GLib
     Atspi.init()
+    @skip_stale_node
     def walk(node, parent, rows):
         state = node.get_state_set()
         content = read_atspi_text(node, Atspi)

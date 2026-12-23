@@ -1,5 +1,10 @@
 """AT-SPI snapshot, pointer/keyboard interaction, and verification for tours-sidebar."""
 
+import sys as _atspi_sys
+from pathlib import Path as _AtspiPath
+_atspi_sys.path.insert(0, str(_AtspiPath(__file__).resolve().parents[2] / 'scripts'))
+from atspi_walk import skip_stale_node
+
 import json
 from pathlib import Path
 import subprocess
@@ -63,6 +68,7 @@ def window_box(pid):
 def snapshot(pid):
     rows = []
 
+    @skip_stale_node
     def walk(node, parent):
         state = node.get_state_set()
         content = read_atspi_text(node, Atspi)

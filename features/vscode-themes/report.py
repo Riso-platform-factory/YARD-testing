@@ -12,6 +12,11 @@ def rows(report, feature, os_name):
         "themes-live-reload": "Adding, editing, removing (fallback to One Dark with one WARN while keeping settings.json), and restoring config/themes/mine.json all reconciled live.",
     }
     for row in cases:
+        if row['case'] == 'themes-derived-accents':
+            row['detail'] += ' Heading, fixture background, apply trace and private accent WARN checked. Derived-key pixels: BLOCKED; the tour exposes no identified surface for those keys. See derived-pixel-subcheck.json.'
+            subcheck = report.ROOT / row['case'] / 'derived-pixel-subcheck.json'
+            if subcheck.is_file():
+                row['evidence'].append(f"{row['case']}/derived-pixel-subcheck.json")
         if row["status"] == "PASS" and row["case"] in observations:
             row["detail"] += " " + observations[row["case"]]
         directory = report.ROOT / row["case"]

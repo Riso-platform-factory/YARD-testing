@@ -1,5 +1,10 @@
 """Inspect the tour on the runner's active AT-SPI bus."""
 
+import sys as _atspi_sys
+from pathlib import Path as _AtspiPath
+_atspi_sys.path.insert(0, str(_AtspiPath(__file__).resolve().parents[2] / 'scripts'))
+from atspi_walk import skip_stale_node
+
 import json
 from pathlib import Path
 import subprocess
@@ -17,6 +22,7 @@ except ImportError as error:
     raise SystemExit(77) from None
 
 
+@skip_stale_node
 def walk(node, parent, rows, elements):
     if node is None:
         return

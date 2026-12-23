@@ -38,6 +38,20 @@ def derived_logs(home):
     print('Derived theme applied; one private invalid-accent warning; no appearance change at open.')
 
 
+def derived_pixels(image):
+    width, height, channels, rows = read_png(image)
+    actual = median_patch(rows, channels, width * 3 // 4, height * 3 // 4)
+    assert max(abs(a-b) for a,b in zip(actual, parse_hex('#f5f7fa'))) <= 5, f'Fixture background mismatch: {actual}'
+    detail = ('The tour exposes its override swatch and explicit background, but no surface '
+              'identified as pane_group_border, panel_overlay_background or panel_overlay_hover; '
+              'the visible border cannot distinguish border from its derived key.')
+    Path(image).with_name('derived-pixel-subcheck.json').write_text(json.dumps({
+        'background': {'status': 'PASS', 'rgb': actual},
+        'derived-key-pixels': {'status': 'BLOCKED', 'reason': detail},
+    }, indent=2))
+    print('Fixture background verified; derived-key pixel sub-check BLOCKED: ' + detail)
+
+
 def read_png(path):
     data = Path(path).read_bytes()
     if data[:8] != b"\x89PNG\r\n\x1a\n":
@@ -58,7 +72,7 @@ def read_png(path):
             if color_type == 3:
                 if bit_depth not in (1, 2, 4, 8):
                     raise SystemExit(f"{path}: unsupported indexed PNG bit_depth={bit_depth}")
-            elif bit_depth != 8:
+            elif bit_depth not in (8, 16):
                 raise SystemExit(f"{path}: unsupported PNG bit_depth={bit_depth}")
         elif kind == b"PLTE":
             plte = [chunk[i:i + 3] for i in range(0, len(chunk), 3)]
@@ -113,7 +127,7 @@ def read_png(path):
                 rgb[x * 3:x * 3 + 3] = plte[ci]
             rows.append(rgb)
         else:
-            rows.append(row)
+            rows.append(row[::2] if bit_depth == 16 else row)
     out_channels = 3 if color_type == 3 else samples_per_pixel
     return width, height, out_channels, rows
 
@@ -305,6 +319,8 @@ def main():
         seed_derived(sys.argv[2])
     elif cmd == 'derived-logs':
         derived_logs(sys.argv[2])
+    elif cmd == 'derived-pixels':
+        derived_pixels(sys.argv[2])
     elif cmd == "write-settings":
         home, payload = Path(sys.argv[2]), load_json_arg(sys.argv[3])
         atomic_write(home / "config/settings.json", json.dumps(payload, indent=2) + "\n")

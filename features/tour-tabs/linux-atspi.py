@@ -1,4 +1,9 @@
 """Use only pointer and keyboard input in the observed YARD window."""
+
+import sys as _atspi_sys
+from pathlib import Path as _AtspiPath
+_atspi_sys.path.insert(0, str(_AtspiPath(__file__).resolve().parents[2] / 'scripts'))
+from atspi_walk import skip_stale_node
 import json
 from pathlib import Path
 import subprocess
@@ -15,6 +20,7 @@ from atspi_text import read_atspi_text, display_text
 
 def snapshot(pid):
     rows=[]
+    @skip_stale_node
     def walk(node,parent):
         state=node.get_state_set();content=read_atspi_text(node,Atspi);component=node.get_component_iface()
         b=component.get_extents(Atspi.CoordType.WINDOW) if component else None
