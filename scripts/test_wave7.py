@@ -32,6 +32,45 @@ managed_spec.loader.exec_module(managed)
 
 class RunnerEvidence(unittest.TestCase):
 
+    def test_console_minimization_has_no_process_tree_or_json_array_dependency(self):
+        source = (Path(__file__).parent / 'windows.ps1').read_text(encoding='utf-8-sig')
+        wrapper = source.split('function Minimize-HarnessConsole(',1)[1].split('function Focus-Window',1)[0]
+        self.assertIn('[DesktopInput]::MinimizeHarnessConsoles($Target)',wrapper)
+        for forbidden in ('ConvertFrom-Json', 'Get-CimInstance', 'console-hosts.py', '$owners'):
+            self.assertNotIn(forbidden,wrapper)
+        self.assertIn('if ($count -gt 0)',wrapper)
+        self.assertEqual(wrapper.count('Driver-Log'),1)
+        self.assertIn('Minimized $count runner console window(s).',wrapper)
+        self.assertFalse((Path(__file__).parent / 'console-hosts.py').exists())
+
+    def test_windows_minimizes_only_harness_hosts_and_alt_release_is_single_pair(self):
+        source = (Path(__file__).parent / 'windows.ps1').read_text(encoding='utf-8-sig')
+        native = source.split('public static int MinimizeHarnessConsoles',1)[1].split('public static void TryForegroundWithAlt',1)[0]
+        for check in ('window == target', '!IsWindowVisible(window)', 'IsIconic(window)',
+                      '"ConsoleWindowClass"', '"CASCADIA_HOSTING_WINDOW_CLASS"',
+                      'nameOfProcess != "conhost"', 'nameOfProcess != "openconsole"', 'nameOfProcess != "windowsterminal"',
+                      'process.SessionId != session', 'GetCurrentProcess()'):
+            self.assertIn(check,native)
+        self.assertNotIn('allowed',native)
+        self.assertNotIn('ParentProcessId',native)
+        self.assertIn('ShowWindowAsync(window, 6)',native)
+        self.assertNotIn('ShowWindowAsync(window, 9)',native)
+        start = source.split('function Start-Yard(',1)[1].split('function Stop-TestProcess',1)[0]
+        self.assertLess(start.index('Minimize-HarnessConsole'),start.index('Start-Process $binary'))
+        focus = source.split('function Focus-Window(',1)[1].split('function Driver-Log',1)[0]
+        self.assertIn('Minimize-HarnessConsole $Handle',focus)
+        self.assertIn('::TryForegroundWithAlt($Handle)',focus)
+        self.assertLess(focus.index('$focusState = @{ AltReleased = $false }'),focus.index('for ($attempt'))
+        self.assertIn('if (-not $focusState.AltReleased)',focus)
+        self.assertIn('$focusState.AltReleased = $true',focus)
+        alt = source.split('public static void TryForegroundWithAlt',1)[1].split('public static void RaiseForFocus',1)[0]
+        self.assertEqual(alt.count('Key = 0x12'),2)
+        self.assertIn('Key = 0x12, Flags = 2',alt)
+        self.assertIn('SendKeyboardInput(2, new KeyboardPacket[] { down, up }, size)',alt)
+        self.assertIn('SendKeyboardInput(1, new KeyboardPacket[] { up }, size)',alt)
+        self.assertLess(alt.index('SendKeyboardInput(2,'),alt.index('SetForegroundWindow(window)'))
+        self.assertNotIn('keybd_event',alt)
+
     def test_windows_focus_retries_foreground_with_bounded_verified_fallback(self):
         source = (Path(__file__).parent / 'windows.ps1').read_text(encoding='utf-8-sig')
         focus = source.split('function Focus-Window([IntPtr]$Handle) {', 1)[1].split('\nfunction Driver-Log', 1)[0]

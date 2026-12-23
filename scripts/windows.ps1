@@ -43,6 +43,17 @@ public static class DesktopInput {
     [StructLayout(LayoutKind.Sequential)]
     struct Input { public uint Type; public MouseInput Mouse; }
     [StructLayout(LayoutKind.Sequential)]
+    struct KeyboardInput { public ushort Key, Scan; public uint Flags, Time; public UIntPtr Extra; }
+    [StructLayout(LayoutKind.Explicit)]
+    struct KeyboardUnion {
+        [FieldOffset(0)] public MouseInput Padding;
+        [FieldOffset(0)] public KeyboardInput Keyboard;
+    }
+    [StructLayout(LayoutKind.Sequential)]
+    struct KeyboardPacket { public uint Type; public KeyboardUnion Data; }
+    [DllImport("user32.dll", EntryPoint = "SendInput", SetLastError = true)]
+    static extern uint SendKeyboardInput(uint count, KeyboardPacket[] input, int size);
+    [StructLayout(LayoutKind.Sequential)]
     struct WindowRect { public int Left, Top, Right, Bottom; }
     [StructLayout(LayoutKind.Sequential)]
     struct WindowPoint { public int X, Y; }
@@ -116,6 +127,47 @@ public static class DesktopInput {
             !AttachThreadInput(currentThread, foregroundThread, true)) return;
         try { SetForegroundWindow(window); }
         finally { AttachThreadInput(currentThread, foregroundThread, false); }
+    }
+    public static int MinimizeHarnessConsoles(IntPtr target) {
+        int session;
+        using (var harness = System.Diagnostics.Process.GetCurrentProcess()) {
+            session = harness.SessionId;
+        }
+        int count = 0;
+        EnumWindows(delegate(IntPtr window, IntPtr state) {
+            uint owner;
+            GetWindowThreadProcessId(window, out owner);
+            if (window == target || !IsWindowVisible(window) || IsIconic(window)) return true;
+            var name = new StringBuilder(256);
+            GetClassName(window, name, name.Capacity);
+            if (name.ToString() != "ConsoleWindowClass" && name.ToString() != "CASCADIA_HOSTING_WINDOW_CLASS") return true;
+            // Default-terminal handoff may launch outside the harness tree.
+            // This throwaway runner permits console hosts in our session,
+            // but never YARD, Explorer, or windows from another session.
+            try {
+                using (var process = System.Diagnostics.Process.GetProcessById((int)owner)) {
+                    if (process.SessionId != session) return true;
+                    string nameOfProcess = process.ProcessName.ToLowerInvariant();
+                    if (nameOfProcess != "conhost" && nameOfProcess != "openconsole" && nameOfProcess != "windowsterminal") return true;
+                }
+            } catch (ArgumentException) { return true; }
+              catch (InvalidOperationException) { return true; }
+              catch (System.ComponentModel.Win32Exception) { return true; }
+            if (ShowWindowAsync(window, 6)) count++; // SW_MINIMIZE; never restored by the harness.
+            return true;
+        }, IntPtr.Zero);
+        return count;
+    }
+    public static void TryForegroundWithAlt(IntPtr window) {
+        // Only VK_MENU down/up: release the foreground lock, no other keys.
+        var down = new KeyboardPacket { Type = 1, Data = new KeyboardUnion { Keyboard = new KeyboardInput { Key = 0x12 } } };
+        var up = new KeyboardPacket { Type = 1, Data = new KeyboardUnion { Keyboard = new KeyboardInput { Key = 0x12, Flags = 2 } } };
+        int size = Marshal.SizeOf(typeof(KeyboardPacket));
+        if (SendKeyboardInput(2, new KeyboardPacket[] { down, up }, size) != 2) {
+            SendKeyboardInput(1, new KeyboardPacket[] { up }, size); // Never leave Alt held on partial insertion.
+            throw new InvalidOperationException("Foreground Alt release could not be inserted");
+        }
+        SetForegroundWindow(window);
     }
     public static void RaiseForFocus(IntPtr window) {
         // Restore only minimized windows; restoring a maximized window would
@@ -531,8 +583,17 @@ function Invoke-Element($Element) {
     if ($invoke) { $invoke.Invoke() } else { Click-Element $Element }
 }
 
+function Minimize-HarnessConsole([IntPtr]$Target = [IntPtr]::Zero) {
+    $count = [DesktopInput]::MinimizeHarnessConsoles($Target)
+    if ($count -gt 0) {
+        Driver-Log "Minimized $count runner console window(s)."
+    }
+}
+
 function Focus-Window([IntPtr]$Handle) {
+    Minimize-HarnessConsole $Handle
     $clock = [Diagnostics.Stopwatch]::StartNew()
+    $focusState = @{ AltReleased = $false }
     for ($attempt = 0; $attempt -lt 3 -and $clock.Elapsed.TotalSeconds -lt 10; $attempt++) {
         $budget = [int][Math]::Min(4, [Math]::Ceiling(10 - $clock.Elapsed.TotalSeconds))
         $state = @{ FallbackTried = $false }
@@ -543,7 +604,12 @@ function Focus-Window([IntPtr]$Handle) {
                 if (-not $state.FallbackTried) {
                     $state.FallbackTried = $true
                     [DesktopInput]::RaiseForFocus($Handle)
-                    [DesktopInput]::TryForeground($Handle)
+                    if (-not $focusState.AltReleased) {
+                        $focusState.AltReleased = $true
+                        [DesktopInput]::TryForegroundWithAlt($Handle)
+                    } else {
+                        [DesktopInput]::TryForeground($Handle)
+                    }
                     if ([DesktopInput]::GetForegroundWindow() -ne $Handle) {
                         [void][DesktopInput]::TryClickFocusTitle($Handle)
                     }
@@ -941,6 +1007,7 @@ function Start-Yard([string]$TourVariable, [string]$Tour, [string[]]$LaunchArgum
     }
     $arguments += @($LaunchArguments | ForEach-Object { '"' + $_ + '"' })
     if ($arguments.Count) { $options.ArgumentList = $arguments }
+    Minimize-HarnessConsole
     $script:app = Start-Process $binary @options
     # Keep the native process handle before PowerShell projects process properties.
     $null = $script:app.Handle
