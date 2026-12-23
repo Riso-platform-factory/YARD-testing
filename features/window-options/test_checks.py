@@ -34,9 +34,40 @@ class SessionBounds(unittest.TestCase):
         for marker in ('windowactivate --sync "$second"', 'windowsize --sync "$first" 780 560',
                        'getactivewindow', 'session-inactive-crop.png', 'ctrl+q', 'session_check final'):
             self.assertIn(marker,linux)
-        for marker in ('MoveWindow($first,30,40,780,560', 'GetForegroundWindow() -ne $second',
+        for marker in ('MoveWindow($first,30,40,780,560', 'Confirm-SessionForeground $second',
                        "SendWait('^q')", 'Test-SessionBounds final', 'WaitForExit(15000)'):
             self.assertIn(marker,windows)
+
+    def test_windows_checks_focus_at_resize_and_only_first_window_activation_fails(self):
+        windows = (ROOT/'windows.ps1').read_text()
+        baseline = windows.index("Wait-Observation 'baseline session'")
+        confirm = windows.index("Confirm-SessionForeground $second 'inactive resize'")
+        resize = windows.index('MoveWindow($first,30,40,780,560')
+        saved = windows.index('Test-SessionBounds inactive')
+        self.assertLess(baseline,confirm)
+        self.assertLess(confirm,resize)
+        self.assertNotIn('python',windows[confirm:resize])
+        after = windows[resize:saved]
+        self.assertEqual(after.count('if ($foreground -eq $first)'),2)
+        self.assertIn('if ($foreground -ne $second)',after)
+        self.assertIn('Foreground moved away during inactive resize:',after)
+        self.assertIn('First window remains inactive:',after)
+        self.assertNotIn('Focus-Window',after)
+        self.assertNotIn("throw 'Resize activated the inactive window.'",windows)
+        for line in after.splitlines():
+            if 'throw "Inactive resize activated' in line:
+                self.assertIn('DescribeForeground($foreground)',line)
+        helper = windows.split('function Confirm-SessionForeground',1)[1].split('function Run-FeatureCase',1)[0]
+        self.assertIn('Focus-Window $Second',helper)
+        self.assertIn('Driver-Log "Foreground before',helper)
+        for line in helper.splitlines():
+            if 'throw ' in line:
+                self.assertIn('DescribeForeground($actual)',line)
+        self.assertIn('class={1} process={2}',windows)
+        self.assertIn('GetClassName(window, name, name.Capacity)',windows)
+        self.assertIn('live.ProcessName',windows)
+        self.assertIn("Confirm-SessionForeground $second 'active resize'",windows)
+        self.assertIn("Confirm-SessionForeground $second 'normal Quit'",windows)
 
 
 if __name__ == '__main__': unittest.main()
