@@ -5279,6 +5279,36 @@ def build_dnf_nodocs_snippet(
     )
 
 
+def build_root_refusal_probe(binary='"/usr/bin/${APP_NAME}"', out_dir='/out', home='/tmp/yh-root-refused'):
+    """No inherited root opt-in may bypass the negative container probe."""
+    out = shlex.quote(str(out_dir))
+    target = shlex.quote(str(home))
+    return (
+        '[ "$(id -u)" = 0 ]\n'
+        f'rm -rf {target}\n'
+        'root_exit=0\n'
+        f'(unset YARD_ALLOW_ROOT; YARD_HOME={target} timeout 10s {binary}) '
+        f'>{out}/root-refusal-stdout.log 2>{out}/root-refusal-stderr.log || root_exit=$?\n'
+        f'printf \'%s\\n\' "$root_exit" >{out}/root-refusal-exit.txt\n'
+        '[ "$root_exit" = 1 ]\n'
+        f'[ "$(cat {out}/root-refusal-stderr.log)" = "${{APP_DISPLAY_NAME}} cannot run as root. Set YARD_ALLOW_ROOT=true to allow it." ]\n'
+        f'[ ! -s {out}/root-refusal-stdout.log ]\n'
+        f'[ ! -e {target} ]\n'
+    )
+
+
+def verify_root_refusal(out_dir, name):
+    out = Path(out_dir)
+    expected = f'{name} cannot run as root. Set YARD_ALLOW_ROOT=true to allow it.'
+    code = _read_optional_text(out / 'root-refusal-exit.txt')
+    stderr = _read_optional_text(out / 'root-refusal-stderr.log')
+    if code != '1' or stderr != expected:
+        raise AssertionError(f'Container root refusal mismatch: exit={code!r}, stderr={stderr!r}')
+    if not (out / 'root-refusal-stdout.log').is_file() or (out / 'root-refusal-stdout.log').stat().st_size:
+        raise AssertionError('Container root refusal must have empty stdout.')
+    return dict(exit_code=1, message=expected)
+
+
 def build_container_lifecycle_script(fmt):
     pre_install = ""
     if fmt == "deb":
@@ -5381,6 +5411,9 @@ if grep -Fq "not found" /out/v1-ldd.txt; then
     exit 1
 fi
 
+echo "=== phase: root-refusal-without-opt-in ==="
+{build_root_refusal_probe()}
+
 run_app_probe() {{
     probe=$1
     home_dir="/tmp/yh-${{probe}}"
@@ -5392,7 +5425,7 @@ run_app_probe() {{
         export YARD_LIFECYCLE="info,yard_shell=debug,yard_ui=debug,yard_app=debug"
         export XDG_SESSION_TYPE="x11"
         unset WAYLAND_DISPLAY
-        "/usr/bin/$2" >"$3-stdout.log" 2>"$3-stderr.log" &
+        YARD_ALLOW_ROOT=true "/usr/bin/$2" >"$3-stdout.log" 2>"$3-stderr.log" &
         pid=$!
         win_id=""
         i=0
@@ -5521,6 +5554,7 @@ def _inspect_probe_trace(out_dir, probe_name, *, expected_name, expected_version
 
 def verify_container_lifecycle_outputs(out_dir, *, fmt, product, v1_version, v2_version):
     out_path = Path(out_dir)
+    root_refusal = verify_root_refusal(out_path, product['name'])
     v1_ver = _read_optional_text(out_path / "v1-installed-version.txt")
     if v1_ver != v1_version:
         raise AssertionError(
@@ -5579,7 +5613,7 @@ def verify_container_lifecycle_outputs(out_dir, *, fmt, product, v1_version, v2_
         )
 
     evidence = [
-        f"Container ({image}): installed v1={v1_version} resolving deps from archive; ldd reported zero missing libraries.",
+        f"Container ({image}): verified root refusal without opt-in; installed v1={v1_version} resolving deps from archive; ldd reported zero missing libraries.",
         f"Container ({image}): v1 xvfb-run run-start={product['name']} {v1_version}; {run_note}",
         f"Container ({image}): upgraded to v2={v2_version}, verified metainfo and v2 xvfb-run run-start={v2_version}.",
         f"Container ({image}): removed package (status={post_remove_status!r}) and verified all /usr/bin and /usr/share files are gone.",
@@ -5624,6 +5658,7 @@ def verify_container_lifecycle_outputs(out_dir, *, fmt, product, v1_version, v2_
         )
     summary = {
         "image": image,
+        "root_refusal": root_refusal,
         "v1_installed_version": v1_ver,
         "v2_installed_version": v2_ver,
         "post_remove_status": post_remove_status,
@@ -5641,6 +5676,9 @@ def verify_container_lifecycle_outputs(out_dir, *, fmt, product, v1_version, v2_
         "run_note": run_note,
     }
     artifacts = {
+        "root-refusal-exit.txt": "1\n",
+        "root-refusal-stderr.log": root_refusal['message'] + '\n',
+        "root-refusal-stdout.log": "",
         "v1-ldd.txt": ldd_text + "\n",
         "v1-lifecycle.jsonl": (probe_v1_vulkan or probe_v1_declared)["lifecycle_text"],
         "v2-lifecycle.jsonl": probe_v2["lifecycle_text"],
@@ -5701,6 +5739,7 @@ def run_package_container_test(
         "-e", f"PKG_V1={v1_dest.name}",
         "-e", f"PKG_V2={v2_dest.name}",
         "-e", f"APP_NAME={product_file_name(product['name'])}",
+        "-e", f"APP_DISPLAY_NAME={product['name']}",
         "-e", f"APP_ID={product['identifier']}",
         "-e", f"VERSION_V1={v1_version}",
         "-e", f"VERSION_V2={v2_version}",

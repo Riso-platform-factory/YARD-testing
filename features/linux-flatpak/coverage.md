@@ -43,6 +43,15 @@ When `linux-flatpak` is selected in `.github/workflows/runner-tests.yml`:
 - `scripts/features.py` accepts an empty `cases.windows` list, emits all eight Linux cases for `linux`, emits the feature entry with empty `cases.windows` for `windows`, and skips issue recording because both issue numbers are `0`.
 - `scripts/windows.ps1` runs `git checkout --detach <commit>` (no app build because `tour` is `null`) and invokes `features/linux-flatpak/checks.py`, which detects a non-Linux host and returns `0` cleanly without creating case folders.
 - `scripts/results.py render windows` calls `features/linux-flatpak/report.py::rows`, which iterates `feature["cases"]["windows"]` (`[]`) and returns `[]`; `results.py verify` exits `0` both in a multi-feature wave 7 run and when `linux-flatpak` is selected alone.
+## Container root probes
+
+The DEB/RPM container lifecycle checks run as root. Before opening a window,
+each verifies that a start with `YARD_ALLOW_ROOT` unset exits 1, emits exactly
+the product's root-refusal message and creates no profile folder. The normal
+v1, Vulkan-fallback and upgraded-v2 starts each receive `YARD_ALLOW_ROOT=true`
+on that command only. Root-refusal stdout, stderr and exit status are retained
+with the container evidence; missing or incorrect refusal evidence fails.
+
 # S44 pin update
 
 The registration regression test expects `02b0d9430cff9acab245314a063e5435951af9a9`, matching every feature's current pin.

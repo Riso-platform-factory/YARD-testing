@@ -40,6 +40,13 @@ def jsonl(records):
     return "".join(json.dumps(row, ensure_ascii=False) + "\n" for row in records)
 
 
+def seed_root_refusal(out_dir):
+    (out_dir / 'root-refusal-exit.txt').write_text('1\n')
+    (out_dir / 'root-refusal-stderr.log').write_text(
+        'yard cannot run as root. Set YARD_ALLOW_ROOT=true to allow it.\n')
+    (out_dir / 'root-refusal-stdout.log').write_text('')
+
+
 def rendered_metainfo(
     *,
     identifier="vn.risotech.yard",
@@ -89,6 +96,60 @@ def rendered_metainfo(
 
 
 class LinuxFlatpakTests(unittest.TestCase):
+    def test_container_root_opt_in_is_per_app_start_and_refusal_is_required(self):
+        for fmt in ('deb', 'rpm'):
+            script = checks.build_container_lifecycle_script(fmt)
+            self.assertIn('YARD_ALLOW_ROOT=true "/usr/bin/$2"', script)
+            self.assertNotIn('export YARD_ALLOW_ROOT', script)
+            self.assertIn('unset YARD_ALLOW_ROOT;', script)
+            self.assertLess(script.index('phase: root-refusal-without-opt-in'), script.index('run_app_probe "v1-declared-deps"'))
+            self.assertEqual(script.count('YARD_ALLOW_ROOT=true "/usr/bin/$2"'), 1)
+        with tempfile.TemporaryDirectory() as temporary:
+            out = Path(temporary)
+            seed_root_refusal(out)
+            self.assertEqual(checks.verify_root_refusal(out, 'yard')['exit_code'], 1)
+            for filename, bad in (
+                ('root-refusal-exit.txt', '0\n'),
+                ('root-refusal-exit.txt', '124\n'),
+                ('root-refusal-stderr.log', 'different error\n'),
+                ('root-refusal-stdout.log', 'unexpected output\n'),
+            ):
+                seed_root_refusal(out)
+                (out / filename).write_text(bad)
+                with self.subTest(filename=filename, bad=bad), self.assertRaises(AssertionError):
+                    checks.verify_root_refusal(out, 'yard')
+            seed_root_refusal(out)
+            (out / 'root-refusal-exit.txt').unlink()
+            with self.assertRaises(AssertionError):
+                checks.verify_root_refusal(out, 'yard')
+
+    def test_negative_root_probe_unsets_inherited_opt_in_and_rejects_wrong_behaviour(self):
+        import subprocess
+        import shlex
+        with tempfile.TemporaryDirectory() as temporary:
+            out = Path(temporary)
+            # Fake commands exercise the shell on non-root/non-Linux hosts.
+            for name, body in (('id', 'echo 0'), ('timeout', 'shift; exec "$@"')):
+                command = out / name
+                command.write_text('#!/bin/sh\n' + body + '\n')
+                command.chmod(0o755)
+            app = out / 'fake-app'
+            message = 'yard cannot run as root. Set YARD_ALLOW_ROOT=true to allow it.'
+            env = dict(os.environ, PATH=str(out) + os.pathsep + os.environ['PATH'],
+                       YARD_ALLOW_ROOT='true', APP_DISPLAY_NAME='yard')
+            snippet = checks.build_root_refusal_probe(shlex.quote(str(app)), out, out / 'home')
+            for extra, code, expected_success in (
+                ('', 1, True), ('', 0, False),
+                ('mkdir -p "$YARD_HOME"', 1, False), ('echo unwanted', 1, False),
+            ):
+                app.write_text('#!/bin/sh\n[ -z "${YARD_ALLOW_ROOT+x}" ] || exit 99\n' +
+                               extra + '\nprintf "%s\\n" ' + shlex.quote(message) +
+                               ' >&2\nexit ' + str(code) + '\n')
+                app.chmod(0o755)
+                result = subprocess.run(['sh', '-ec', snippet], env=env, text=True,
+                                        capture_output=True, timeout=5)
+                self.assertEqual(result.returncode == 0, expected_success, result.stderr)
+
     def setUp(self):
         self.tmp = tempfile.TemporaryDirectory()
         self.addCleanup(self.tmp.cleanup)
@@ -2335,6 +2396,7 @@ class LinuxFlatpakTests(unittest.TestCase):
             with self.subTest(scenario=scenario):
                 out_dir = self.root / f"cont-{scenario}"
                 out_dir.mkdir(parents=True)
+                seed_root_refusal(out_dir)
                 (out_dir / "v1-installed-version.txt").write_text("0.1.0\n", encoding="utf-8")
                 (out_dir / "v1-ldd.txt").write_text("\tlibc.so.6 => /lib/x86_64-linux-gnu/libc.so.6\n", encoding="utf-8")
                 v1_rows = [{"kind": "run-start", "t": 1, "name": "yard", "version": "0.1.0", "os": "linux"}]
@@ -2767,6 +2829,7 @@ class LinuxFlatpakTests(unittest.TestCase):
         (out_dir / "dpkg-doc-excludes-removed.txt").write_text(
             "/etc/dpkg/dpkg.cfg.d/docker\n", encoding="utf-8",
         )
+        seed_root_refusal(out_dir)
         (out_dir / "v1-installed-version.txt").write_text("0.1.0\n", encoding="utf-8")
         (out_dir / "v1-ldd.txt").write_text("\tlibc.so.6 => /lib/x86_64-linux-gnu/libc.so.6\n", encoding="utf-8")
         v1_rows = [
@@ -2912,6 +2975,7 @@ class LinuxFlatpakTests(unittest.TestCase):
         (out_dir / "dnf-nodocs-removed.txt").write_text(
             "/etc/dnf/dnf.conf\n", encoding="utf-8",
         )
+        seed_root_refusal(out_dir)
         (out_dir / "v1-installed-version.txt").write_text("0.1.0\n", encoding="utf-8")
         (out_dir / "v1-ldd.txt").write_text("\tlibc.so.6 => /lib64/libc.so.6\n", encoding="utf-8")
         v1_rows = [
