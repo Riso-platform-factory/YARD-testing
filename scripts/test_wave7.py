@@ -32,6 +32,39 @@ managed_spec.loader.exec_module(managed)
 
 class RunnerEvidence(unittest.TestCase):
 
+    def test_windows_focus_retries_foreground_with_bounded_verified_fallback(self):
+        source = (Path(__file__).parent / 'windows.ps1').read_text(encoding='utf-8-sig')
+        focus = source.split('function Focus-Window([IntPtr]$Handle) {', 1)[1].split('\nfunction Driver-Log', 1)[0]
+        predicate = focus.split('Wait-Observation "foreground window $Handle" {', 1)[1]
+        self.assertIn('[DesktopInput]::TryForeground($Handle)', predicate)
+        self.assertIn('$clock.Elapsed.TotalSeconds -lt 10', focus)
+        self.assertIn('[Math]::Min(4, [Math]::Ceiling(10 - $clock.Elapsed.TotalSeconds))', focus)
+        self.assertIn('$attempt -lt 3', focus)
+        self.assertIn('$state.FallbackTried = $true', predicate)
+        self.assertLess(predicate.index('::RaiseForFocus($Handle)'), predicate.index('::TryClickFocusTitle($Handle)'))
+        self.assertIn('return [DesktopInput]::GetForegroundWindow() -eq $Handle', predicate)
+        self.assertNotIn('[DesktopInput]::Click(', focus)
+        self.assertNotIn('SendWait', focus)
+        self.assertIn("-notlike 'Timed out observing foreground window *'", focus)
+
+    def test_windows_focus_click_requires_target_hit_and_never_resizes_windows(self):
+        source = (Path(__file__).parent / 'windows.ps1').read_text(encoding='utf-8-sig')
+        raise_window = source.split('public static void RaiseForFocus(IntPtr window) {', 1)[1].split('public static bool TryClickFocusTitle', 1)[0]
+        self.assertIn('if (IsIconic(window)) ShowWindowAsync(window, 9)', raise_window)
+        self.assertIn('SetWindowPos(window, IntPtr.Zero, 0, 0, 0, 0, 0x4053)', raise_window)
+        # NOMOVE/NOSIZE/NOACTIVATE/SHOWWINDOW/ASYNCWINDOWPOS keep the
+        # target's bounds and avoid blocking on its event thread.
+        flags = 0x4053
+        self.assertEqual(flags, 0x0001 | 0x0002 | 0x0010 | 0x0040 | 0x4000)
+        self.assertNotIn('MoveWindow(', raise_window)
+        click = source.split('public static bool TryClickFocusTitle(IntPtr window) {', 1)[1].split('public static void ClickNativeButton', 1)[0]
+        self.assertEqual(click.count('WindowFromPoint('), 2)
+        self.assertLess(click.index('WindowFromPoint('), click.index('SetCursorPos(x, y)'))
+        self.assertIn('hit == IntPtr.Zero || (hit != window && GetAncestor(hit, 2) != window)) continue', click)
+        self.assertIn('hit != window && (hit == IntPtr.Zero || GetAncestor(hit, 2) != window)) continue', click)
+        self.assertLess(click.rindex('WindowFromPoint('), click.index('ClickWithSendInput(x, y)'))
+        self.assertIn('return false;', click)
+
     def test_startup_safety_commands_have_supported_features_and_all_targets(self):
         startup = module('startup-tests')
         linux = startup.commands('core', 'linux')

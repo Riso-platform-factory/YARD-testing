@@ -56,6 +56,12 @@ public static class DesktopInput {
     public static extern bool IsZoomed(IntPtr window);
     [DllImport("user32.dll")]
     public static extern bool ShowWindow(IntPtr window, int command);
+    [DllImport("user32.dll")] static extern bool IsIconic(IntPtr window);
+    [DllImport("user32.dll")] static extern bool ShowWindowAsync(IntPtr window, int command);
+    [DllImport("user32.dll", SetLastError = true)]
+    static extern bool SetWindowPos(IntPtr window, IntPtr after, int x, int y, int width, int height, uint flags);
+    [DllImport("user32.dll")] static extern IntPtr WindowFromPoint(WindowPoint point);
+    [DllImport("user32.dll")] static extern IntPtr GetAncestor(IntPtr window, uint flags);
     [DllImport("user32.dll", SetLastError = true)]
     public static extern bool MoveWindow(IntPtr window, int x, int y, int width, int height, bool repaint);
     [DllImport("shell32.dll", CharSet = CharSet.Unicode)]
@@ -110,6 +116,37 @@ public static class DesktopInput {
             !AttachThreadInput(currentThread, foregroundThread, true)) return;
         try { SetForegroundWindow(window); }
         finally { AttachThreadInput(currentThread, foregroundThread, false); }
+    }
+    public static void RaiseForFocus(IntPtr window) {
+        // Restore only minimized windows; restoring a maximized window would
+        // alter the very bounds some runner cases are checking.
+        if (IsIconic(window)) ShowWindowAsync(window, 9); // SW_RESTORE
+        // HWND_TOP, SWP_NOSIZE | SWP_NOMOVE | SWP_NOACTIVATE |
+        // SWP_SHOWWINDOW | SWP_ASYNCWINDOWPOS. Never touch other windows.
+        if (!SetWindowPos(window, IntPtr.Zero, 0, 0, 0, 0, 0x4053))
+            throw new System.ComponentModel.Win32Exception();
+    }
+    public static bool TryClickFocusTitle(IntPtr window) {
+        WindowRect rect;
+        if (!GetWindowRect(window, out rect) || rect.Right - rect.Left < 160 || rect.Bottom - rect.Top < 32)
+            return false;
+        uint dpi = GetDpiForWindow(window);
+        int inset = Math.Max(12, (int)((dpi == 0 ? 96 : dpi) / 6));
+        int y = Math.Min(rect.Bottom - 2, rect.Top + inset);
+        // Stay in the middle of the title bar, away from window buttons.
+        foreach (int percent in new int[] { 50, 40, 60 }) {
+            int x = rect.Left + (int)(((long)rect.Right - rect.Left) * percent / 100);
+            IntPtr hit = WindowFromPoint(new WindowPoint { X = x, Y = y });
+            if (hit == IntPtr.Zero || (hit != window && GetAncestor(hit, 2) != window)) continue; // GA_ROOT
+            if (!SetCursorPos(x, y)) continue;
+            // Re-check immediately before injecting the click, after moving
+            // the cursor (which may itself trigger a tooltip or overlay).
+            hit = WindowFromPoint(new WindowPoint { X = x, Y = y });
+            if (hit != window && (hit == IntPtr.Zero || GetAncestor(hit, 2) != window)) continue;
+            ClickWithSendInput(x, y);
+            return true;
+        }
+        return false;
     }
     public static void ClickNativeButton(IntPtr window) {
         // Deliver BM_CLICK on the dialog thread. Save may enter a modal overwrite prompt.
@@ -495,15 +532,31 @@ function Invoke-Element($Element) {
 }
 
 function Focus-Window([IntPtr]$Handle) {
-    [DesktopInput]::TryForeground($Handle)
-    if ([DesktopInput]::GetForegroundWindow() -ne $Handle) {
-        $element = [System.Windows.Automation.AutomationElement]::FromHandle($Handle)
-        $bounds = $element.Current.BoundingRectangle
-        if (-not $bounds.IsEmpty) {
-            [DesktopInput]::Click([int]($bounds.X + $bounds.Width / 2), [int]($bounds.Y + 12))
+    $clock = [Diagnostics.Stopwatch]::StartNew()
+    for ($attempt = 0; $attempt -lt 3 -and $clock.Elapsed.TotalSeconds -lt 10; $attempt++) {
+        $budget = [int][Math]::Min(4, [Math]::Ceiling(10 - $clock.Elapsed.TotalSeconds))
+        $state = @{ FallbackTried = $false }
+        try {
+            [void](Wait-Observation "foreground window $Handle" {
+                [DesktopInput]::TryForeground($Handle)
+                if ([DesktopInput]::GetForegroundWindow() -eq $Handle) { return $true }
+                if (-not $state.FallbackTried) {
+                    $state.FallbackTried = $true
+                    [DesktopInput]::RaiseForFocus($Handle)
+                    [DesktopInput]::TryForeground($Handle)
+                    if ([DesktopInput]::GetForegroundWindow() -ne $Handle) {
+                        [void][DesktopInput]::TryClickFocusTitle($Handle)
+                    }
+                }
+                return [DesktopInput]::GetForegroundWindow() -eq $Handle
+            } $budget)
+            return
+        } catch {
+            if ($_.Exception.Message -notlike 'Timed out observing foreground window *') { throw }
+            if ($clock.Elapsed.TotalSeconds -ge 10 -or $attempt -eq 2) { throw }
         }
     }
-    [void](Wait-Observation "foreground window $Handle" { [DesktopInput]::GetForegroundWindow() -eq $Handle } 4)
+    throw "Timed out observing foreground window $Handle"
 }
 
 function Driver-Log([string]$Message) {
