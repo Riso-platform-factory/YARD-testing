@@ -18,6 +18,19 @@ themes_wait() {
 themes_case() {
     local home="$case_dir/home" label
     case "$case_name" in
+        themes-plain-shell-text)
+            printf 'BLOCKED: Theme tour exposes UI-kit Label/Headline/StatusLine text and swatches; no reachable plain GPUI shell text label isolates root text-colour inheritance.\n'
+            return 77
+            ;;
+        themes-derived-accents)
+            themes_check seed-derived "$home"
+            export "$tour_variable=on"
+            start_app
+            trace theme-apply --field mode=light --field 'theme=Round22 Light' --message applied
+            card derived-theme 'Round22 Light'
+            timeout 8s import -window "$yard_window" "$case_dir/derived-theme-crop.png"
+            themes_check derived-logs "$home"
+            ;;
         themes-inactive)
             unset "$tour_variable"
             start_app

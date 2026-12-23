@@ -10,7 +10,7 @@ A person still checks subjective theme appearance, contrast, high-contrast syste
 S44 theme dropdown checks open Appearance instead of the removed Theme sidebar section on both systems.
 
 
-S45 runner update, YARD `7f046b64c0fa87541f752d67968f7463cc29fa4c`:
+S45 runner update, YARD `0c8648de7b511b112b71e427f574ff6cf6990428`:
 
 - The FormRow swatch is in the value column rather than the old left aligned card; sample its interior.
 - FormRow right-aligns a 32 by 24 swatch; locate its geometry across the card instead of sampling a fixed left column.
@@ -18,3 +18,16 @@ S45 runner update, YARD `7f046b64c0fa87541f752d67968f7463cc29fa4c`:
 
 
 Run 50265084100 follow-up: Swatch detection tracks its center across rounded and bordered rows, rather than requiring identical pixel-run width and color from row to row. Saved Linux and Windows Dark Modern screenshots pass. Native desktop reruns remain required; local unit and artifact checks do not establish later interaction outcomes.
+# Round 22 derived theme and appearance
+
+A light Zed family fixture names border, translucent panel_background and
+element_hover, omits the derived pane and overlay keys, and contains one
+invalid accent among valid ones. Both runners require theme application,
+the visible theme name and window crop, one invalid-accent WARN without any
+colour value, and no appearance-change on an unchanged startup. Derived
+colours are not directly exposed by the current tour's swatch snapshot.
+
+The plain-shell text pixel check is BLOCKED: the reachable theme root card
+uses UI-kit Label, Headline and StatusLine rather than a raw GPUI text label.
+Those explicitly styled labels cannot isolate inherited shell text colour.
+A reachable raw text fixture is needed before asserting its pixels.

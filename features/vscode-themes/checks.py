@@ -9,6 +9,34 @@ import struct
 import sys
 import zlib
 
+DERIVED_THEME = {'name': 'Round22 family', 'author': 'Runner fixture', 'themes': [{
+    'name': 'Round22 Light', 'appearance': 'light', 'style': {
+        'border': '#547698', 'panel_background': '#d8e8f080',
+        'element_hover': '#31557940', 'text': '#315579', 'background': '#f5f7fa',
+        'accents': ['#315579', 'invalid-accent-fixture'],
+    },
+}]}
+
+
+def seed_derived(home):
+    home = Path(home)
+    atomic_write(home / 'config/themes/derived.json', json.dumps(DERIVED_THEME))
+    atomic_write(home / 'config/settings.json', json.dumps({'theme': {'mode': 'light', 'light': 'Round22 Light'}}))
+
+
+def derived_logs(home):
+    logs = Path(home) / 'logs'
+    trace = (logs / 'lifecycle.jsonl').read_text()
+    rows = [json.loads(line) for line in trace.splitlines() if line.strip()]
+    assert not any(r.get('name') == 'appearance-change' for r in rows), 'Unchanged appearance logged a change at window open.'
+    assert any(r.get('name') == 'theme-apply' and r.get('fields', {}).get('theme') == 'Round22 Light' for r in rows), 'Fixture theme did not apply.'
+    diag = '\n'.join(p.read_text(encoding='utf-8-sig', errors='replace') for p in logs.glob('yard.log*'))
+    warnings = [line for line in diag.splitlines() if re.search(r'\bWARN\b.*\[yard_ui(?:::|\])', line)]
+    assert len(warnings) == 1 and 'invalid color for accents key "1"' in warnings[0], 'Expected exactly one invalid-accent warning.'
+    for secret in ('#547698', '#d8e8f080', '#31557940', '#315579', '#f5f7fa', 'invalid-accent-fixture'):
+        assert secret not in diag + trace, 'Theme colour or invalid value leaked into logs.'
+    print('Derived theme applied; one private invalid-accent warning; no appearance change at open.')
+
 
 def read_png(path):
     data = Path(path).read_bytes()
@@ -273,7 +301,11 @@ def check_logs(args):
 
 def main():
     cmd = sys.argv[1]
-    if cmd == "write-settings":
+    if cmd == 'seed-derived':
+        seed_derived(sys.argv[2])
+    elif cmd == 'derived-logs':
+        derived_logs(sys.argv[2])
+    elif cmd == "write-settings":
         home, payload = Path(sys.argv[2]), load_json_arg(sys.argv[3])
         atomic_write(home / "config/settings.json", json.dumps(payload, indent=2) + "\n")
         print(f"Wrote settings.json: {json.dumps(payload, separators=(',', ':'))}")

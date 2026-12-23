@@ -1,5 +1,5 @@
 {
-  "commit": "7f046b64c0fa87541f752d67968f7463cc29fa4c",
+  "commit": "0c8648de7b511b112b71e427f574ff6cf6990428",
   "tour": "WINDOW_OPTIONS_TOUR",
   "lifecycle": "window_options_tour",
   "lifecycle_targets": [
@@ -18,13 +18,15 @@
       "window-options-sizes-smoke",
       "window-options-fullscreen-smoke",
       "window-options-topmost-smoke",
-      "window-options-titles-smoke"
+      "window-options-titles-smoke",
+      "window-session-active-bounds"
     ],
     "windows": [
       "window-options-sizes-smoke",
       "window-options-fullscreen-smoke",
       "window-options-topmost-smoke",
-      "window-options-titles-smoke"
+      "window-options-titles-smoke",
+      "window-session-active-bounds"
     ]
   },
   "runner": {
@@ -64,6 +66,10 @@
     },
     "window-options-titles-smoke": {
       "value": "titles",
+      "steps": []
+    },
+    "window-session-active-bounds": {
+      "value": "sizes",
       "steps": []
     }
   },

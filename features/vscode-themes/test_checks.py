@@ -1,9 +1,40 @@
 """Locate the right-aligned swatch without depending on card position or color."""
 import unittest
 from checks import find_swatches
+from checks import DERIVED_THEME, seed_derived, derived_logs
+import json
+from pathlib import Path
+import tempfile
 
 
 class SwatchEvidence(unittest.TestCase):
+    def test_derived_fixture_omits_derived_keys_and_contains_invalid_accent(self):
+        style = DERIVED_THEME['themes'][0]['style']
+        for key in ('border','panel_background','element_hover','accents'): self.assertIn(key,style)
+        for key in ('pane_group_border','panel_overlay_background','panel_overlay_hover'): self.assertNotIn(key,style)
+        self.assertEqual(len(style['panel_background']),9)
+        self.assertEqual(style['accents'][1],'invalid-accent-fixture')
+
+    def test_derived_logs_require_apply_one_warning_no_colour_and_no_appearance_change(self):
+        with tempfile.TemporaryDirectory() as folder:
+            home = Path(folder); seed_derived(home); (home/'logs').mkdir()
+            trace = home/'logs/lifecycle.jsonl'; diag = home/'logs/yard.log'
+            apply = {'kind':'group-start','name':'theme-apply','fields':{'theme':'Round22 Light'}}
+            good = '1 WARN [yard_ui::theme_catalog] the theme file derived.json has an invalid color for accents key "1"\n'
+            def write(rows, message):
+                trace.write_text('\n'.join(json.dumps(r) for r in rows));diag.write_text(message)
+            write([apply],good);derived_logs(home)
+            for rows,message in (([],good),([apply],''),([apply],good*2),
+                                 ([apply,{'name':'appearance-change'}],good),([apply],good+'#315579')):
+                write(rows,message)
+                with self.assertRaises(AssertionError): derived_logs(home)
+
+    def test_plain_shell_pixel_case_is_explicitly_blocked_on_both_platforms(self):
+        root = Path(__file__).resolve().parent
+        for system in ('linux','windows'):
+            self.assertIn('themes-plain-shell-text',json.loads((root/'feature.json').read_text())['cases'][system])
+        self.assertIn('return 77',(root/'linux.sh').read_text())
+        self.assertIn('DesktopInputUnavailableException',(root/'windows.ps1').read_text(encoding='utf-8-sig'))
     def test_rounded_bordered_swatch_changes_run_width(self):
         rows=[bytearray([31,31,31]*700) for _ in range(200)]
         for y in range(120,142):

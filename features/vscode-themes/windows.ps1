@@ -99,6 +99,17 @@ function Click-ThemesControl([string]$Label, $ControlType = $null) {
 function Run-ThemesCase([string]$Name) {
     $homePath = Join-Path $caseDir home
     switch ($Name) {
+        themes-plain-shell-text {
+            throw [DesktopInputUnavailableException]::new('Theme tour exposes UI-kit Label/Headline/StatusLine text and swatches; no reachable plain GPUI shell text label isolates root text-colour inheritance.')
+        }
+        themes-derived-accents {
+            Invoke-ThemesCheck seed-derived $homePath
+            Start-Yard $feature.tour on
+            Trace theme-apply --field mode=light --field 'theme=Round22 Light' --message applied
+            Read-Card derived-theme @('Round22 Light')
+            Capture-ThemesClient derived-theme-crop
+            Invoke-ThemesCheck derived-logs $homePath
+        }
         themes-inactive {
             Start-Yard $feature.tour ''
             Start-Sleep -Milliseconds 400
