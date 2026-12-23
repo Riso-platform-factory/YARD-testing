@@ -32,6 +32,32 @@ managed_spec.loader.exec_module(managed)
 
 class RunnerEvidence(unittest.TestCase):
 
+    def test_yard_window_enumeration_is_class_aware_without_narrowing_dialogs(self):
+        root = Path(__file__).resolve().parents[1]
+        source = (root/'scripts/windows.ps1').read_text(encoding='utf-8-sig')
+        native = source.split('public static IntPtr[] TopLevelWindowsOfClass',1)[1].split('public static void TryForeground',1)[0]
+        self.assertIn('String.IsNullOrEmpty(className)',native)
+        self.assertIn('owner == processId && IsWindowVisible(window)',native)
+        self.assertIn('String.Equals(GetWindowClassName(window), className, StringComparison.Ordinal)',native)
+        start = source.split('function Start-Yard(',1)[1].split('function Stop-TestProcess',1)[0]
+        self.assertIn("FindWindow($processId, 'Zed::Window', '')",start)
+        self.assertIn("GetWindowClassName($window) -ceq 'Zed::Window'",start)
+        self.assertLess(start.index("GetWindowClassName($handle) -cne 'Zed::Window'"),start.index('$script:yardHandle = $handle'))
+        for slug in ('app-menu-bar','ui-design-rules'):
+            text = (root/f'features/{slug}/windows.ps1').read_text(encoding='utf-8-sig')
+            self.assertIn("TopLevelWindowsOfClass([uint32]$script:app.Id, 'Zed::Window')",text)
+        # These already require the GPUI class while selecting a YARD window.
+        for slug in ('app-menu-bar','close-guard'):
+            text = (root/f'features/{slug}/windows.ps1').read_text(encoding='utf-8-sig')
+            self.assertRegex(text,r"Current.ClassName -c?eq 'Zed::Window'")
+        for slug in ('close-guard','prompt-and-close-guard'):
+            text = (root/f'features/{slug}/windows.ps1').read_text(encoding='utf-8-sig')
+            self.assertIn('$dialogHandle -notin [DesktopInput]::TopLevelWindows($processId)',text)
+        external = (root/'features/external-open/windows.ps1').read_text(encoding='utf-8-sig')
+        self.assertIn('::TopLevelWindows($ProcessId)',external)
+        self.assertIn('::TopLevelWindows($process.Id)',external)
+        self.assertIn('::TopLevelWindows($shell.Id)',source)
+
     def test_console_minimization_has_no_process_tree_or_json_array_dependency(self):
         source = (Path(__file__).parent / 'windows.ps1').read_text(encoding='utf-8-sig')
         wrapper = source.split('function Minimize-HarnessConsole(',1)[1].split('function Focus-Window',1)[0]

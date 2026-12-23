@@ -53,13 +53,17 @@ function Run-FeatureCase([string]$Name) {
     [void](Run-Case $Name {
         Start-Yard $feature.tour sizes
         $first = $script:yardHandle
+        $firstClass = [DesktopInput]::GetWindowClassName($first)
+        if ($firstClass -cne 'Zed::Window') {
+            throw "Expected first YARD window class Zed::Window, got '$firstClass': $([SessionResize]::DescribeForeground($first))"
+        }
         Focus-Window $first
         if (-not [SessionResize]::MoveWindow($first,30,40,1000,700,$true)) { throw 'First resize failed.' }
         Trace session-save --field windows=1
         Start-Sleep -Milliseconds 500
         [System.Windows.Forms.SendKeys]::SendWait('^+n')
         $second = Wait-Observation 'second YARD top-level window' {
-            @([DesktopInput]::TopLevelWindows($script:app.Id) | Where-Object { $_ -ne $first }) | Select-Object -First 1
+            @([DesktopInput]::TopLevelWindowsOfClass($script:app.Id, $firstClass) | Where-Object { $_ -ne $first }) | Select-Object -First 1
         }
         Focus-Window $second
         $null = Wait-Observation 'baseline session' { Test-SessionBounds baseline }

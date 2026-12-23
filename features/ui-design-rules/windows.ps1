@@ -196,7 +196,7 @@ function Close-UiAllWindows {
     try {
         $script:app.Refresh()
         if ($script:app.HasExited) { return }
-        foreach ($h in [DesktopInput]::TopLevelWindows([uint32]$script:app.Id)) {
+        foreach ($h in [DesktopInput]::TopLevelWindowsOfClass([uint32]$script:app.Id, 'Zed::Window')) {
             [UiDesignNative]::CloseWindow($h)
         }
         if (-not $script:app.WaitForExit(10000)) {

@@ -118,6 +118,22 @@ public static class DesktopInput {
         }, IntPtr.Zero);
         return windows.ToArray();
     }
+    public static string GetWindowClassName(IntPtr window) {
+        var name = new StringBuilder(256);
+        return GetClassName(window, name, name.Capacity) > 0 ? name.ToString() : String.Empty;
+    }
+    public static IntPtr[] TopLevelWindowsOfClass(uint processId, string className) {
+        if (String.IsNullOrEmpty(className)) throw new ArgumentException("A window class is required", "className");
+        var windows = new System.Collections.Generic.List<IntPtr>();
+        EnumWindows(delegate(IntPtr window, IntPtr state) {
+            uint owner;
+            GetWindowThreadProcessId(window, out owner);
+            if (owner == processId && IsWindowVisible(window) &&
+                String.Equals(GetWindowClassName(window), className, StringComparison.Ordinal)) windows.Add(window);
+            return true;
+        }, IntPtr.Zero);
+        return windows.ToArray();
+    }
     public static void TryForeground(IntPtr window) {
         if (SetForegroundWindow(window) || GetForegroundWindow() == window) return;
         uint process;
@@ -1018,8 +1034,11 @@ function Start-Yard([string]$TourVariable, [string]$Tour, [string[]]$LaunchArgum
         $script:app.Refresh()
         if ($script:app.HasExited) { throw "YARD exited with $($script:app.ExitCode)" }
         $window = [DesktopInput]::FindWindow($processId, 'Zed::Window', '')
-        if ($window -ne [IntPtr]::Zero) { $window }
+        if ($window -ne [IntPtr]::Zero -and [DesktopInput]::GetWindowClassName($window) -ceq 'Zed::Window') { $window }
     } 20
+    if ([DesktopInput]::GetWindowClassName($handle) -cne 'Zed::Window') {
+        throw "Refusing non-GPUI startup window: class=$([DesktopInput]::GetWindowClassName($handle))"
+    }
     Driver-Log "Found YARD HWND $handle"
     Fit-YardWindowToWorkArea $handle
     Focus-Window $handle

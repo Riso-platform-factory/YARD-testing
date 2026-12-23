@@ -11,6 +11,16 @@ spec.loader.exec_module(checks)
 
 
 class SessionBounds(unittest.TestCase):
+    def test_second_window_requires_first_runtime_gpui_class_not_pid_alone(self):
+        windows = (ROOT/'windows.ps1').read_text()
+        self.assertIn('$firstClass = [DesktopInput]::GetWindowClassName($first)',windows)
+        self.assertIn("if ($firstClass -cne 'Zed::Window')",windows)
+        self.assertIn('Expected first YARD window class Zed::Window',windows)
+        second = windows.split("Wait-Observation 'second YARD top-level window'",1)[1].split('Focus-Window $second',1)[0]
+        self.assertIn('TopLevelWindowsOfClass($script:app.Id, $firstClass)',second)
+        self.assertNotIn('::TopLevelWindows(',second)
+        self.assertIn('$_ -ne $first',second)
+
     def test_inactive_bounds_preserved_active_bounds_saved_through_quit(self):
         with tempfile.TemporaryDirectory() as folder:
             home = Path(folder); (home / 'data').mkdir()

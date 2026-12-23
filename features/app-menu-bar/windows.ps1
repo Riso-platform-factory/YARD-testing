@@ -623,7 +623,7 @@ function Close-AmbAllWindows {
     try {
         $script:app.Refresh()
         if ($script:app.HasExited) { return }
-        $wins = [DesktopInput]::TopLevelWindows([uint32]$script:app.Id)
+        $wins = [DesktopInput]::TopLevelWindowsOfClass([uint32]$script:app.Id, 'Zed::Window')
         foreach ($h in $wins) {
             [AmbNative]::CloseWindow($h)
         }
