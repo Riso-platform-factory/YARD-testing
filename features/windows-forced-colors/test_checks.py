@@ -434,6 +434,38 @@ class WindowsForcedColorsChecksTest(unittest.TestCase):
                 with self.assertRaisesRegex(AssertionError, "log privacy violations"):
                     checks.check_logs("live", home, os_name="windows", extra_palette_paths=[str(extra_pal)])
 
+    def test_logs_allows_only_exact_case_tab_click_slug_in_streams(self):
+        for slug in sorted(checks.THEME_CASE_SLUGS):
+            for os_name in ("linux", "windows"):
+                for stream in ("stdout", "stderr"):
+                    for scenario, tab_id, suffix, passes in (
+                        ("exact", slug, "", True),
+                        ("elsewhere", slug, f" selected {slug}", False),
+                        ("id-prefix", f"other-{slug}", "", False),
+                        ("id-suffix", f"{slug}-other", "", False),
+                        ("other-id", "other", f" selected {slug}", False),
+                        ("color", slug, " #000000", False),
+                    ):
+                        with self.subTest(slug=slug, os=os_name, stream=stream, scenario=scenario):
+                            home = self.root / slug / os_name / stream / scenario / "home"
+                            records = base_fixed_records(slug)
+                            records.insert(-2, dict(
+                                kind="group-start", t=50, id=10, parent=1,
+                                name="tab-click", fields={"id": slug}, thread="main",
+                            ))
+                            records.insert(-2, dict(kind="group-end", t=51, id=10, outcome="success"))
+                            line = (
+                                f"  1.000s ✓ [app-running > tab-click{{id={tab_id}}} "
+                                "> tour-stop{tour=windows_forced_colors_tour, reason=case} "
+                                f"> a11y-preferences-restore > a11y-apply{{forced_colors=false}}]{suffix}\n"
+                            )
+                            write_trace(home, records, **{stream: line})
+                            if passes:
+                                checks.check_logs(slug, home, os_name=os_name)
+                            else:
+                                with self.assertRaisesRegex(AssertionError, "log privacy violations"):
+                                    checks.check_logs(slug, home, os_name=os_name)
+
     def test_logs_allows_s45_tour_case_span_and_windows_case_button_and_shutdown_stop(self):
         # 1. Fixed case with S45 tour-case span (Linux/Windows) + Windows trigger=notification + shutdown tour-stop restore.
         for slug in ("aquatic", "desert", "dusk", "night-sky", "custom"):

@@ -1620,6 +1620,8 @@ def check_logs(tour_case, home, os_name=None, extra_palette_paths=()):
                 and scrubbed.get("case") == allowed_init_slug
             ):
                 scrubbed.pop("case", None)
+            elif name == "tab-click" and allowed_init_slug and scrubbed.get("id") == allowed_init_slug:
+                scrubbed.pop("id", None)
             entry = f"group {name} {json.dumps(scrubbed, sort_keys=True)}".lower()
             all_entries.append(("lifecycle.jsonl", entry))
             if is_scoped_group_name(name):
@@ -1658,6 +1660,10 @@ def check_logs(tour_case, home, os_name=None, extra_palette_paths=()):
                 stripped = stripped.replace(
                     f"tour-case{{tour=windows_forced_colors_tour, case={allowed_init_slug}}}",
                     "tour-case{tour=windows_forced_colors_tour}",
+                )
+                stripped = stripped.replace(
+                    f"tab-click{{id={allowed_init_slug}}}",
+                    "tab-click{}",
                 )
             low = stripped.lower()
             all_entries.append((stream_name, low))

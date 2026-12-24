@@ -117,7 +117,7 @@ Wave 7's newest selection is in `features.txt`. Its new cases are explicitly nam
 
 ## How to run a feature's cases
 
-All executable feature manifests are pinned to YARD `2ecbfd95f077fd949b8b73e0fc9fef06ad505a40`. This includes window-session bounds safety, theme derivation, a file-watch test timing fix, the layout fixes for tab drags, zoom reset, and lost focus, the data store's per-extension queue, `unbind` in keymap.json (all checked by `three-system-checks-shell-tests`), and the form controls' disabled dropdown and accessibility Click on number field step buttons and tabs (no runner case yet). Runner evidence must be collected again at this pin.
+All executable feature manifests are pinned to YARD `2ecbfd95f077fd949b8b73e0fc9fef06ad505a40`. This includes window-session bounds safety, theme derivation, a file-watch test timing fix, the layout fixes for tab drags, zoom reset, and lost focus, the data store's per-extension queue, `unbind` in keymap.json (all checked by `three-system-checks-shell-tests`), and the form controls' disabled dropdown and accessibility Click on number field step buttons and tabs (`three-system-checks-shell-tests` runs `yard_ui`'s tests). Runner evidence must be collected again at this pin.
 
 | Feature | Commit | Variable |
 |---|---|---|
