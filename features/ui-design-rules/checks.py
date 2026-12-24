@@ -311,6 +311,37 @@ def check_framed_field(rows, ch, w, h, field, ox, oy, bg, scale):
     }
 
 
+def card_content(spec, pad16):
+    # Headline is the first heading in the card. SectionHeader nodes follow.
+    headings = sorted(spec["headings"], key=lambda hd: int(hd["y"]))
+    if len(headings) < 2:
+        raise SystemExit("Expected a visible card title and at least one section heading.")
+    card_top = int(headings[0]["y"]) - pad16
+    controls = spec.get("controls", [])
+    tb_bottom = int(spec["title_bar_bottom"])
+    tab_roles = {"page tab list": "page tab", "ControlType.Tab": "ControlType.TabItem"}
+    for strip in controls:
+        tab_role = tab_roles.get(strip.get("role"))
+        if not tab_role or strip.get("name") != "Cases":
+            continue
+        top = int(strip["y"])
+        bottom = top + int(strip["h"])
+        if top < tb_bottom - 2 or bottom > card_top:
+            continue
+        # TourPage owns this strip and its tabs. Keep checking any other
+        # controls even if they happen to be on the same row.
+        def is_case_tab(c):
+            return (
+                c.get("role") == tab_role
+                and top <= int(c["y"]) and int(c["y"]) + int(c["h"]) <= bottom
+                and int(strip["x"]) <= int(c["x"])
+                and int(c["x"]) + int(c["w"]) <= int(strip["x"]) + int(strip["w"])
+            )
+
+        return headings, [c for c in controls if c is not strip and not is_case_tab(c)], bottom
+    return headings, controls, tb_bottom
+
+
 def check_tour_card(args):
     # Usage: check-card <png> <spec_json_or_base64>
     img_path = Path(args[0])
@@ -321,27 +352,25 @@ def check_tour_card(args):
     win = spec["window"]
     scale = float(spec.get("scale", 1.0))
     mode = spec["mode"]
-    headings = spec["headings"]
     fields = spec.get("fields", [])
-    controls = spec.get("controls", [])
     other_text_boxes = spec.get("other_text_boxes", [])
     tb_bottom = int(spec["title_bar_bottom"])
 
     errors = []
     notes = []
 
-    if not headings:
-        raise SystemExit(f"{img_path.name}: spec provided no visible section headings.")
-
     # 1. Card bounds & start alignment (Card max_w = 36rem = 576px * scale, padding = 16px * scale).
     pad16 = int(round(16 * scale))
+    headings, controls, chrome_bottom = card_content(spec, pad16)
+    title, *sections = headings
     body_left = int(spec.get("body_left", win["x"]))
     inner_left = min(int(hd["x"]) for hd in headings)
     inner_right = max(int(hd["x"]) + int(hd["w"]) for hd in headings)
     card_left = inner_left - pad16
     card_right = inner_right + pad16
     card_w = card_right - card_left
-    max_allowed_w = int(round(576 * scale)) + 8
+    # Allow 2 px for integer rounding of accessibility bounds and padding.
+    max_allowed_w = int(round(576 * scale)) + 2
     notes.append(f"card=[{card_left}..{card_right}] body_left={body_left} w={card_w}px (limit={max_allowed_w}px, scale={scale:.2f})")
 
     if card_w > max_allowed_w:
@@ -364,12 +393,13 @@ def check_tour_card(args):
             )
 
     # 2. Sample wide-window right canvas background (theme mode + unstretched card proof).
+    sample_top = max(tb_bottom + int(round(24 * scale)), chrome_bottom) - oy
     bg_x0, bg_y0, bg_x1, bg_y1 = clamp_rect(
         w, h,
         card_right - ox + int(round(24 * scale)),
-        tb_bottom - oy + int(round(24 * scale)),
+        sample_top,
         int(win["x"]) + int(win["w"]) - ox - int(round(20 * scale)),
-        min(int(win["y"]) + int(win["h"]) - oy - int(round(20 * scale)), tb_bottom - oy + int(round(220 * scale))),
+        min(int(win["y"]) + int(win["h"]) - oy - int(round(20 * scale)), sample_top + int(round(196 * scale))),
     )
     bg_samples = [
         rgb_at(rows, ch, x, y)
@@ -387,29 +417,30 @@ def check_tour_card(args):
     if bg_uniform < 0.95:
         errors.append(f"content leaked right of card into empty canvas (uniform={bg_uniform:.3f})")
 
-    # 3. Title band (above first heading) larger than caption, section headings, and sampled body text.
-    first_hy = min(int(hd["y"]) for hd in headings)
+    # 3. Measure the title inside its own accessibility box, then the
+    # optional hint between that box and the first section.
+    tx = int(title["x"]) - ox
+    ty = int(title["y"]) - oy
+    title_bottom = ty + int(title["h"])
     title_bands = find_text_bands(
-        rows, ch, w, h,
-        inner_left - ox - 4,
-        tb_bottom - oy + int(round(6 * scale)),
-        inner_right - ox + 4,
-        first_hy - oy - 2,
-        bg,
+        rows, ch, w, h, tx, ty, tx + int(title["w"]), title_bottom, bg,
     )
     if not title_bands:
-        errors.append(f"could not locate drawn title ink band above first heading y={first_hy}")
+        errors.append(f"could not measure card title {title['name']!r}")
     else:
-        title_band = title_bands[0]
-        title_h = title_band["cap_h"]
+        title_h = title_bands[0]["cap_h"]
         notes.append(f"title_cap_h={title_h}px")
-        for idx, extra in enumerate(title_bands[1:], 1):
+        hints = find_text_bands(
+            rows, ch, w, h, inner_left - ox - 4, title_bottom,
+            inner_right - ox + 4, int(sections[0]["y"]) - oy - 2, bg,
+        )
+        for idx, extra in enumerate(hints, 1):
             notes.append(f"subtitle_line{idx}_cap_h={extra['cap_h']}px")
             if extra["cap_h"] >= title_h:
                 errors.append(f"subtitle/hint line {idx} cap_h={extra['cap_h']} >= title cap_h={title_h}")
 
         # Compare each visible section heading text size and check its divider line.
-        for hd in headings:
+        for hd in sections:
             hx = int(hd["x"]) - ox
             hy = int(hd["y"]) - oy
             hw = int(hd["w"])
@@ -497,8 +528,6 @@ def check_narrow(args):
     oy = int(spec["origin"]["y"])
     win = spec["window"]
     scale = float(spec.get("scale", 1.0))
-    headings = spec["headings"]
-    controls = spec.get("controls", [])
     tb_bottom = int(spec["title_bar_bottom"])
 
     errors = []
@@ -506,7 +535,8 @@ def check_narrow(args):
         errors.append(f"narrow window width {win['w']}px > {int(round(405 * scale))}px")
 
     pad16 = int(round(16 * scale))
-    inner_right = max(int(hd["x"]) + int(hd["w"]) for hd in headings) if headings else (int(win["x"]) + int(win["w"]) - pad16)
+    headings, controls, chrome_bottom = card_content(spec, pad16)
+    inner_right = max(int(hd["x"]) + int(hd["w"]) for hd in headings)
     card_right = min(int(win["x"]) + int(win["w"]), inner_right + pad16)
 
     for ctrl in controls:
@@ -524,7 +554,7 @@ def check_narrow(args):
     strip_x0, strip_y0, strip_x1, strip_y1 = clamp_rect(
         w, h,
         card_right - ox - max(6, int(round(6 * scale))),
-        tb_bottom - oy + int(round(12 * scale)),
+        max(tb_bottom + int(round(12 * scale)), chrome_bottom) - oy,
         card_right - ox - max(2, int(round(2 * scale))),
         int(win["y"]) + int(win["h"]) - oy - int(round(24 * scale)),
     )

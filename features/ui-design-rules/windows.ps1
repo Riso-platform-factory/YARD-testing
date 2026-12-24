@@ -187,7 +187,10 @@ function Get-UiSnapshot([string[]]$HeadingNames, [string[]]$OtherNames) {
 function Wait-UiSnapshot([string[]]$HeadingNames, [string[]]$OtherNames) {
     Wait-Observation "UIA tour headings ($($HeadingNames -join ', '))" {
         $s = Get-UiSnapshot $HeadingNames $OtherNames
-        if ($s.headings.Count -ge 1) { $s }
+        # UIA exposes both Headline and SectionHeader as text. The first
+        # two expected names are the card title and its first section.
+        $names = @($s.headings | ForEach-Object { $_.name })
+        if ($HeadingNames[0] -cin $names -and $HeadingNames[1] -cin $names) { $s }
     } 8
 }
 
@@ -339,19 +342,19 @@ function Run-FeatureCase([string]$Name) {
         switch ($Name) {
             ui-context-menu {
                 Test-UiTour 'CONTEXT_MENU_TOUR' 'context-menu' 'context-menu-tour-init' `
-                    @('File actions', 'Text menu fixtures') @('File actions', 'Actions', 'Preview')
+                    @('Context menu', 'File actions', 'Text menu fixtures') @('File actions', 'Actions', 'Preview')
             }
             ui-form-controls {
                 Test-UiTour 'FORM_CONTROLS_TOUR' 'form-controls' 'form-controls-tour-init' `
-                    @('Choices', 'Text fields', 'Numbers and sliders', 'State fixtures') @('Wrap lines', 'Toggle required error', 'Light', 'Dark')
+                    @('Form controls', 'Choices', 'Text fields', 'Numbers and sliders', 'State fixtures') @('Wrap lines', 'Toggle required error', 'Light', 'Dark')
             }
             ui-app-menu-bar {
                 Test-UiTour 'APP_MENU_BAR_TOUR' 'app-menu-bar' 'app-menu-bar-tour-init' `
-                    @('Edit and language fixtures', 'Sample commands') @('Switch to Vietnamese')
+                    @('App menu bar', 'Edit and language fixtures', 'Sample commands') @('Switch to Vietnamese')
             }
             ui-spot-check {
                 Test-UiTour 'TEXT_AREA_TOUR' 'text-area' 'text-area-tour-init' `
-                    @('Notes', 'Read-only sample') @('Clear')
+                    @('Text area', 'Notes', 'Read-only sample') @('Clear')
             }
             ui-dev-inspector { Test-UiDevInspector }
             ui-windows-close-hover {

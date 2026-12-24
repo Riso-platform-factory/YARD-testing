@@ -192,6 +192,12 @@ def snapshot(pid, wid, expect_heading=None, timeout=8.0):
                     controls.append(item)
                 else:
                     controls.append(item)
+            # Headline is a heading too. Wait for it above the expected first
+            # section so a partial tree cannot promote a section to the title.
+            headings.sort(key=lambda hd: hd["y"])
+            if expect_heading and not any(hd["name"] == expect_heading for hd in headings[1:]):
+                time.sleep(0.1)
+                continue
             return {
                 "window": win,
                 "title_bar_bottom": tb_bottom,

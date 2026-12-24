@@ -1,3 +1,21 @@
+# Tour cards
+
+`ui-context-menu`, `ui-form-controls`, `ui-app-menu-bar` and `ui-spot-check`
+pair Linux AT-SPI or Windows UI Automation bounds with One Dark and One
+Light screenshots. The topmost card heading is the title. Linux reports
+headings directly. Windows matches the known title and section names on
+Text or Header nodes. The check measures the title inside its own bounds
+and requires smaller text in the optional hint, each visible section
+heading and sampled controls. Each section heading must have a horizontal
+divider, and visible text fields must have borders on all four sides.
+
+The heading bounds plus the 16 px inset locate the start-aligned card
+beside the Activity Bar when present. The check verifies its 576 px width
+limit at the display scale, control containment and empty canvas on the
+right. A tab list named `Cases` and its tabs count as page chrome only
+when the strip ends above the card. The canvas sample and the 360 px
+narrow-window right-padding check both start below that strip.
+
 # Dev inspector
 
 `ui-dev-inspector` runs on Linux and Windows in the debug build of `yard dev`.
