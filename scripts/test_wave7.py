@@ -309,7 +309,7 @@ if ($value -cne 'copied' -or $script:copies -ne 1 -or $script:reads -ne 2) { thr
 
     def test_all_manifests_and_readme_use_round22_pin(self):
         root = Path(__file__).resolve().parents[1]
-        pin = "48c093677deb99581dc9036ce06b6eb1563c2d93"
+        pin = "b8aa1549b3a20eade0d55828f71353bc08882985"
         manifests = list((root / "features").glob("*/feature.json"))
         self.assertGreater(len(manifests), 60)
         for path in manifests:
@@ -805,12 +805,30 @@ if ($value -cne 'copied' -or $script:copies -ne 1 -or $script:reads -ne 2) { thr
                 with self.assertRaises(SystemExit):
                     report.ocr(args)
 
+    def test_shell_tests_run_all_packages_on_both_platforms(self):
+        shell = ['cargo', 'test', '--locked', '-p', 'yard_shell']
+        packages = ['cargo', 'test', '--locked', '-p', 'yard_data', '-p', 'yard_keymap']
+        printing = shell + ['--test', 'printing_print_windows', '--', '--ignored', '--nocapture']
+        for platform, expected, env in (
+                ('linux', [shell, packages], dict(os.environ, YARD_REQUIRE_DBUS='1')),
+                ('win32', [shell, packages, printing], None)):
+            with self.subTest(platform=platform), \
+                 patch('sys.argv', ['sample-checks.py', 'shell-tests', str(self.home)]), \
+                 patch.object(sample.sys, 'platform', platform), \
+                 patch.object(sample.subprocess, 'run') as run:
+                sample.main()
+                self.assertEqual([call.args[0] for call in run.call_args_list], expected)
+                for call in run.call_args_list:
+                    self.assertEqual(call.kwargs, dict(cwd=self.home, check=True, timeout=1800, env=env))
+
     def test_sample_test_command_failure_stays_a_failure(self):
         failure = subprocess.CalledProcessError(101, ['cargo', 'test'])
-        with patch('sys.argv', ['sample-checks.py', 'shell-tests', str(self.home)]), \
-             patch.object(sample.subprocess, 'run', side_effect=failure):
-            with self.assertRaises(subprocess.CalledProcessError):
-                sample.main()
+        for outcomes in ([failure], [None, failure]):
+            with self.subTest(command=len(outcomes)), \
+                 patch('sys.argv', ['sample-checks.py', 'shell-tests', str(self.home)]), \
+                 patch.object(sample.subprocess, 'run', side_effect=outcomes):
+                with self.assertRaises(subprocess.CalledProcessError):
+                    sample.main()
 
     def test_profile_lock_runs_the_platform_acceptance_tests(self):
         paths = ['cargo', 'test', '--locked', '-p', 'yard_paths',
@@ -1401,7 +1419,7 @@ sample_find_second_window
 
     def test_tours_sidebar_manifest_scripts_and_s47_pin(self):
         repo = Path(__file__).parents[1]
-        pin = '48c093677deb99581dc9036ce06b6eb1563c2d93'
+        pin = 'b8aa1549b3a20eade0d55828f71353bc08882985'
         plan = features.selected_features('tours-sidebar')
         self.assertEqual(len(plan), 1)
         manifest = plan[0]
@@ -1489,7 +1507,7 @@ sample_find_second_window
                 self.assertEqual(env_count, 1)
                 md = report.render_markdown(
                     'linux', 'ubuntu-24.04', 'sys', 'https://example.invalid', 'ref', 'sha',
-                    [dict(label='tours-sidebar', commit='48c09367')],
+                    [dict(label='tours-sidebar', commit='b8aa1549')],
                     [dict(case='tours-sidebar-fresh', status='PASS', detail='ok', evidence=[],
                           environment_error_count=env_count)],
                 )
@@ -1517,7 +1535,7 @@ sample_find_second_window
 
     def test_tabs_trailing_actions_manifest_scripts_and_pin(self):
         repo = Path(__file__).parents[1]
-        pin = '48c093677deb99581dc9036ce06b6eb1563c2d93'
+        pin = 'b8aa1549b3a20eade0d55828f71353bc08882985'
         plan = features.selected_features('tabs-trailing-actions')
         self.assertEqual(len(plan), 1)
         manifest = plan[0]
@@ -1550,7 +1568,7 @@ sample_find_second_window
 
     def test_list_row_controls_manifest_scripts_and_pin(self):
         repo = Path(__file__).parents[1]
-        pin = '48c093677deb99581dc9036ce06b6eb1563c2d93'
+        pin = 'b8aa1549b3a20eade0d55828f71353bc08882985'
         plan = features.selected_features('list-row-controls')
         self.assertEqual(len(plan), 1)
         manifest = plan[0]
@@ -1582,7 +1600,7 @@ sample_find_second_window
 
     def test_text_area_grow_manifest_scripts_and_pin(self):
         repo = Path(__file__).parents[1]
-        pin = '48c093677deb99581dc9036ce06b6eb1563c2d93'
+        pin = 'b8aa1549b3a20eade0d55828f71353bc08882985'
         plan = features.selected_features('text-area-grow')
         self.assertEqual(len(plan), 1)
         manifest = plan[0]
@@ -1615,7 +1633,7 @@ sample_find_second_window
 
     def test_text_completion_manifest_scripts_and_pin(self):
         repo = Path(__file__).parents[1]
-        pin = '48c093677deb99581dc9036ce06b6eb1563c2d93'
+        pin = 'b8aa1549b3a20eade0d55828f71353bc08882985'
         plan = features.selected_features('text-completion')
         self.assertEqual(len(plan), 1)
         manifest = plan[0]
@@ -1649,7 +1667,7 @@ sample_find_second_window
     def test_markdown_manifest_scripts_and_pin(self):
         repo = Path(__file__).parents[1]
         manifest = features.selected_features('markdown')[0]
-        self.assertEqual(manifest['commit'], '48c093677deb99581dc9036ce06b6eb1563c2d93')
+        self.assertEqual(manifest['commit'], 'b8aa1549b3a20eade0d55828f71353bc08882985')
         self.assertEqual(manifest['tour'], 'MARKDOWN_TOUR')
         self.assertEqual(manifest['issues'], {'linux': 0, 'windows': 0})
         cases = ['markdown-render', 'markdown-select-copy', 'markdown-copy-code', 'markdown-stream', 'markdown-large']

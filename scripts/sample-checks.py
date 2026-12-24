@@ -50,7 +50,10 @@ def main():
     if args.mode in ('build', 'shell-tests', 'sample-tests', 'profile-lock'):
         commands = {
             'build': [['cargo', 'build', '--locked', '-p', 'pocket_tasks']],
-            'shell-tests': [['cargo', 'test', '--locked', '-p', 'yard_shell']],
+            'shell-tests': [
+                ['cargo', 'test', '--locked', '-p', 'yard_shell'],
+                ['cargo', 'test', '--locked', '-p', 'yard_data', '-p', 'yard_keymap'],
+            ],
             'sample-tests': [['cargo', 'test', '--locked', '-p', 'pocket_tasks', '-p', 'pocket_tasks_extension']],
         }
         if args.mode == 'profile-lock':

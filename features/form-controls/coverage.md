@@ -1,6 +1,6 @@
 # NumberField typed stepping
 
-Pin: `48c093677deb99581dc9036ce06b6eb1563c2d93`.
+Pin: `b8aa1549b3a20eade0d55828f71353bc08882985`.
 
 `fc-number-typed-stepping` runs on Linux and Windows with fresh tour state.
 It types without Enter and verifies these transitions in Font size (6–72):
