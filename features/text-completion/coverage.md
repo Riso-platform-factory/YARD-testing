@@ -1,6 +1,6 @@
 # #85 `text-completion` runner coverage
 
-YARD pin: `2fc4176cc48dd331a5e264a88d8382f5c04e4fbc`.
+YARD pin: `f156f0efdb94f95a39b7aee8d75603a2130c7e01`.
 
 ## Cases (Linux and Windows)
 
