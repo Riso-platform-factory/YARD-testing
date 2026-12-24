@@ -299,14 +299,50 @@ function Test-SysColorsDifferent($A, $B) {
     return $false
 }
 
-function Close-SpawnedSettings([int[]]$ExistingPids) {
+function Close-SpawnedSettings([int[]]$ExistingPids, [switch]$Quiet) {
+    $closed = $false
     foreach ($proc in @(Get-Process -Name SystemSettings -ErrorAction SilentlyContinue)) {
         if ($ExistingPids -contains $proc.Id) { continue }
         try {
             if (-not $proc.CloseMainWindow() -or -not $proc.WaitForExit(1500)) {
                 Stop-Process -Id $proc.Id -Force -ErrorAction SilentlyContinue
+                [void]$proc.WaitForExit(1000)
             }
+            if ($proc.HasExited) { $closed = $true }
         } catch {}
+    }
+    if (-not $Quiet -and $closed) {
+        Driver-Log 'Closed spawned Settings window.'
+    }
+}
+
+function Wait-AndCloseSpawnedSettings([int[]]$ExistingPids, [double]$WaitSeconds = 5, [double]$SettleSeconds = 1) {
+    $waitTimer = [Diagnostics.Stopwatch]::StartNew()
+    $settleTimer = $null
+    $closedAny = $false
+    $maxTotalSeconds = $WaitSeconds + $SettleSeconds + 4
+    while ($waitTimer.Elapsed.TotalSeconds -lt $maxTotalSeconds) {
+        $spawnedPids = @(Get-Process -Name SystemSettings -ErrorAction SilentlyContinue | Where-Object {
+            $ExistingPids -notcontains $_.Id
+        } | ForEach-Object { $_.Id })
+        if ($spawnedPids.Count -gt 0) {
+            Close-SpawnedSettings $ExistingPids -Quiet
+            $remainingPids = @(Get-Process -Name SystemSettings -ErrorAction SilentlyContinue | Where-Object {
+                $ExistingPids -notcontains $_.Id
+            } | ForEach-Object { $_.Id })
+            if (@($spawnedPids | Where-Object { $remainingPids -notcontains $_ }).Count -gt 0) {
+                $closedAny = $true
+            }
+            $settleTimer = [Diagnostics.Stopwatch]::StartNew()
+        } elseif ($null -ne $settleTimer) {
+            if ($settleTimer.Elapsed.TotalSeconds -ge $SettleSeconds) { break }
+        } elseif ($waitTimer.Elapsed.TotalSeconds -ge $WaitSeconds) {
+            break
+        }
+        Start-Sleep -Milliseconds 250
+    }
+    if ($closedAny) {
+        Driver-Log 'Closed spawned Settings window.'
     }
 }
 
@@ -343,9 +379,10 @@ function Switch-WindowsContrastTheme([string]$Slug, [string]$ThemePath, $Expecte
         if (& $checkReady) { $applied = $true; break }
         Start-Sleep -Milliseconds 250
     }
-    Close-SpawnedSettings $ExistingSettingsPids
-
-    if (-not $applied) {
+    if ($applied) {
+        Wait-AndCloseSpawnedSettings $ExistingSettingsPids
+    } else {
+        Close-SpawnedSettings $ExistingSettingsPids
         $hcNow = [ForcedColorsNative]::GetHighContrast()
         $curNow = Get-SysColorsMap
         Driver-Log "Shell open did not finish applying '$Slug' within 10s (SPI_GETHIGHCONTRAST=$hcNow, GetSysColor: $(Format-SysColorsSummary $curNow)); trying SPI_SETHIGHCONTRAST."
@@ -355,6 +392,7 @@ function Switch-WindowsContrastTheme([string]$Slug, [string]$ThemePath, $Expecte
             if (& $checkReady) { $applied = $true; break }
             Start-Sleep -Milliseconds 250
         }
+        Close-SpawnedSettings $ExistingSettingsPids
     }
 
     if (-not $applied) {
@@ -386,12 +424,20 @@ function Disable-WindowsContrastTheme([string]$OrigTheme, [int[]]$ExistingSettin
     if (Test-Path -LiteralPath $fallbackTheme) {
         Driver-Log "SPI_SETHIGHCONTRAST off did not clear HCF_HIGHCONTRASTON; applying $fallbackTheme."
         Start-Process -FilePath $fallbackTheme | Out-Null
+        $cleared = $false
         $timer.Restart()
         while ($timer.Elapsed.TotalSeconds -lt 10) {
-            if (-not [ForcedColorsNative]::GetHighContrast()) { break }
+            if (-not [ForcedColorsNative]::GetHighContrast()) { $cleared = $true; break }
             Start-Sleep -Milliseconds 250
         }
-        Close-SpawnedSettings $ExistingSettingsPids
+        if ($cleared) {
+            Wait-AndCloseSpawnedSettings $ExistingSettingsPids
+        } else {
+            Close-SpawnedSettings $ExistingSettingsPids
+        }
+        if ($script:yardHandle -and $script:yardHandle -ne [IntPtr]::Zero) {
+            Focus-Window $script:yardHandle
+        }
     }
     if ([ForcedColorsNative]::GetHighContrast()) {
         throw [DesktopInputUnavailableException]::new('Runner did not turn off Windows contrast theme.')
@@ -579,6 +625,7 @@ function Verify-LiveHoverAndCardText([string]$Slug, [string]$SysColorsPath) {
 
     Verify-ForcedColorsHoverRestingRow "live-$Slug" $SysColorsPath (Join-Path $caseDir "live-$Slug-card.png") $client $boxes $scale
 
+    Focus-Window $script:yardHandle
     $client = Capture-ForcedColorsClient "live-$Slug-card"
     $boxes = Get-ForcedColorsCardBoxes $client $boxesPath
     Capture-ForcedColorsFooter live
@@ -586,6 +633,7 @@ function Verify-LiveHoverAndCardText([string]$Slug, [string]$SysColorsPath) {
 }
 
 function Capture-ForcedColorsFooter([string]$Label) {
+    Focus-Window $script:yardHandle
     $client = [ForcedColorsNative]::GetClientScreenRect($script:yardHandle)
     $wheelX = $client.Left + [int]($client.Width * 0.5)
     $wheelY = $client.Top + [int]($client.Height * 0.5)
