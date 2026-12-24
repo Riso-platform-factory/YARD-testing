@@ -10,7 +10,7 @@ A person still checks subjective theme appearance, contrast, high-contrast syste
 S44 theme dropdown checks open Appearance instead of the removed Theme sidebar section on both systems.
 
 
-S45 runner update, YARD `f156f0efdb94f95a39b7aee8d75603a2130c7e01`:
+S45 runner update, YARD `c2a39ff28e863ff006cf2d40c661361fa8c33e3b`:
 
 - The FormRow swatch is in the value column rather than the old left aligned card; sample its interior.
 - FormRow right-aligns a 32 by 24 swatch; locate its geometry across the card instead of sampling a fixed left column.
