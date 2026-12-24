@@ -807,7 +807,7 @@ if ($value -cne 'copied' -or $script:copies -ne 1 -or $script:reads -ne 2) { thr
 
     def test_shell_tests_run_all_packages_on_both_platforms(self):
         shell = ['cargo', 'test', '--locked', '-p', 'yard_shell']
-        packages = ['cargo', 'test', '--locked', '-p', 'yard_data', '-p', 'yard_keymap', '-p', 'yard_ui']
+        packages = ['cargo', 'test', '--locked', '--no-fail-fast', '-p', 'yard_data', '-p', 'yard_keymap', '-p', 'yard_ui']
         printing = shell + ['--test', 'printing_print_windows', '--', '--ignored', '--nocapture']
         for platform, expected, env in (
                 ('linux', [shell, packages], dict(os.environ, YARD_REQUIRE_DBUS='1')),

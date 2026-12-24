@@ -52,7 +52,7 @@ def main():
             'build': [['cargo', 'build', '--locked', '-p', 'pocket_tasks']],
             'shell-tests': [
                 ['cargo', 'test', '--locked', '-p', 'yard_shell'],
-                ['cargo', 'test', '--locked', '-p', 'yard_data', '-p', 'yard_keymap', '-p', 'yard_ui'],
+                ['cargo', 'test', '--locked', '--no-fail-fast', '-p', 'yard_data', '-p', 'yard_keymap', '-p', 'yard_ui'],
             ],
             'sample-tests': [['cargo', 'test', '--locked', '-p', 'pocket_tasks', '-p', 'pocket_tasks_extension']],
         }

@@ -31,7 +31,7 @@ On Windows, wait for all three native caption buttons after accessibility activa
 
 ## Wave 2 batch 4b: portal shortcuts and Windows printing
 
-`three-system-checks-shell-tests` runs `cargo test --locked -p yard_shell`, then `cargo test --locked -p yard_data -p yard_keymap -p yard_ui`, on Linux and Windows.
+`three-system-checks-shell-tests` runs `cargo test --locked -p yard_shell`, then `cargo test --locked --no-fail-fast -p yard_data -p yard_keymap -p yard_ui`, on Linux and Windows.
 
 - On Linux it sets `YARD_REQUIRE_DBUS=1`, so the D-Bus suites must run against a private `dbus-daemon` and can never skip. These are the `GlobalShortcuts` portal suites (YARD#62) and the system-events suites.
 - On Windows it also runs the ignored native print test, `printing_print_windows -- --ignored`. That test prints to a file through "Microsoft Print to PDF" and checks the page count and size. It says "not run" when the runner has no such printer.
