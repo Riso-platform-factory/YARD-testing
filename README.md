@@ -117,44 +117,44 @@ Wave 7's newest selection is in `features.txt`. Its new cases are explicitly nam
 
 ## How to run a feature's cases
 
-All executable feature manifests are pinned to YARD `8ed595bbe13d3849089be7886c3e9f70b3969050`. This includes window-session bounds safety, theme derivation and a file-watch test timing fix. Runner evidence must be collected again at this pin.
+All executable feature manifests are pinned to YARD `48c093677deb99581dc9036ce06b6eb1563c2d93`. This includes window-session bounds safety, theme derivation, a file-watch test timing fix, and the layout fixes for tab drags, zoom reset, and lost focus (checked by `three-system-checks-shell-tests`). Runner evidence must be collected again at this pin.
 
 | Feature | Commit | Variable |
 |---|---|---|
-| `file-dialogs` | `8ed595bb` | `FILE_DIALOG_TOUR` |
-| `os-notifications` | `8ed595bb` | `NOTIFICATION_TOUR` |
-| `extension-toggle` | `8ed595bb` | `TOGGLE_TOUR` (`on`; the cases are settings, not values) |
-| `data-store` | `8ed595bb` | `DATA_TOUR` (`on`, `old`, `peek`) |
-| `close-guard` | `8ed595bb` | `CLOSE_TOUR` (`on`, `cancel`) |
-| `http-client` | `8ed595bb` | `HTTP_TOUR` (a URL) |
-| `external-open` | `8ed595bb` | `EXTERNAL_OPEN_TOUR` (`1`) |
-| `extension-test-kit` | `8ed595bb` | none: runs `cargo test -p yard_test -p command_palette` |
-| `secrets` | `8ed595bb` | `SECRETS_TOUR` (`1`) |
-| `tray` | `8ed595bb` | `TRAY_TOUR` (`1`) |
-| `settings-ui` | `8ed595bb` | `SETTINGS_EDITOR_TOUR` (`1`) |
-| `i18n` | `8ed595bb` | `I18N_TOUR` (`1`) |
-| `file-associations` | `8ed595bb` | `FILE_OPEN_TOUR` (`on`), with file paths after `dev` |
-| `app-lifecycle` | `8ed595bb` | `LIFECYCLE_TOUR` (`keep-alive`, `quit`) |
-| `data-migrations` | `8ed595bb` | `MIGRATE_TOUR` (`newer`, `corrupt`, `old`, `clean`) |
-| `cache-dir` | `8ed595bb` | `CACHE_TOUR` (`1`) |
-| `keyboard-navigation` | `8ed595bb` | `KEYBOARD_NAV_TOUR` (`controls`, `modal`, `composites`) |
-| `a11y-preferences` | `8ed595bb` | `A11Y_PREFS_TOUR` (`on`) |
-| `keyboard-layouts` | `8ed595bb` | `KEYBOARD_LAYOUT_TOUR` (`1`) |
-| `theme-color-registry` | `8ed595bb` | `COLORS_TOUR` (`on`) |
-| `vscode-themes` | `8ed595bb` | `THEMES_TOUR` (`on`) |
-| `icon-registry` | `8ed595bb` | `ICONS_TOUR` (`on`) |
-| `window-bars` | `8ed595bb` | `WINDOW_BARS_TOUR` (`plain`, `joined`) |
-| `text-area` | `8ed595bb` | `TEXT_AREA_TOUR` (`1`) |
-| `form-controls` | `8ed595bb` | `FORM_CONTROLS_TOUR` (`1`) |
-| `context-menu` | `8ed595bb` | `CONTEXT_MENU_TOUR` (`1`) |
-| `app-menu-bar` | `8ed595bb` | `APP_MENU_BAR_TOUR` (`1`) |
-| `ui-design-rules` | `8ed595bb` | `CONTEXT_MENU_TOUR`, `FORM_CONTROLS_TOUR`, `APP_MENU_BAR_TOUR`, `TEXT_AREA_TOUR` (`1`) |
+| `file-dialogs` | `48c09367` | `FILE_DIALOG_TOUR` |
+| `os-notifications` | `48c09367` | `NOTIFICATION_TOUR` |
+| `extension-toggle` | `48c09367` | `TOGGLE_TOUR` (`on`; the cases are settings, not values) |
+| `data-store` | `48c09367` | `DATA_TOUR` (`on`, `old`, `peek`) |
+| `close-guard` | `48c09367` | `CLOSE_TOUR` (`on`, `cancel`) |
+| `http-client` | `48c09367` | `HTTP_TOUR` (a URL) |
+| `external-open` | `48c09367` | `EXTERNAL_OPEN_TOUR` (`1`) |
+| `extension-test-kit` | `48c09367` | none: runs `cargo test -p yard_test -p command_palette` |
+| `secrets` | `48c09367` | `SECRETS_TOUR` (`1`) |
+| `tray` | `48c09367` | `TRAY_TOUR` (`1`) |
+| `settings-ui` | `48c09367` | `SETTINGS_EDITOR_TOUR` (`1`) |
+| `i18n` | `48c09367` | `I18N_TOUR` (`1`) |
+| `file-associations` | `48c09367` | `FILE_OPEN_TOUR` (`on`), with file paths after `dev` |
+| `app-lifecycle` | `48c09367` | `LIFECYCLE_TOUR` (`keep-alive`, `quit`) |
+| `data-migrations` | `48c09367` | `MIGRATE_TOUR` (`newer`, `corrupt`, `old`, `clean`) |
+| `cache-dir` | `48c09367` | `CACHE_TOUR` (`1`) |
+| `keyboard-navigation` | `48c09367` | `KEYBOARD_NAV_TOUR` (`controls`, `modal`, `composites`) |
+| `a11y-preferences` | `48c09367` | `A11Y_PREFS_TOUR` (`on`) |
+| `keyboard-layouts` | `48c09367` | `KEYBOARD_LAYOUT_TOUR` (`1`) |
+| `theme-color-registry` | `48c09367` | `COLORS_TOUR` (`on`) |
+| `vscode-themes` | `48c09367` | `THEMES_TOUR` (`on`) |
+| `icon-registry` | `48c09367` | `ICONS_TOUR` (`on`) |
+| `window-bars` | `48c09367` | `WINDOW_BARS_TOUR` (`plain`, `joined`) |
+| `text-area` | `48c09367` | `TEXT_AREA_TOUR` (`1`) |
+| `form-controls` | `48c09367` | `FORM_CONTROLS_TOUR` (`1`) |
+| `context-menu` | `48c09367` | `CONTEXT_MENU_TOUR` (`1`) |
+| `app-menu-bar` | `48c09367` | `APP_MENU_BAR_TOUR` (`1`) |
+| `ui-design-rules` | `48c09367` | `CONTEXT_MENU_TOUR`, `FORM_CONTROLS_TOUR`, `APP_MENU_BAR_TOUR`, `TEXT_AREA_TOUR` (`1`) |
 
 Linux (bash):
 
 ```sh
 git clone https://github.com/Riso-platform-factory/YARD.git && cd YARD
-git checkout 8ed595bbe13d3849089be7886c3e9f70b3969050
+git checkout 48c093677deb99581dc9036ce06b6eb1563c2d93
 NOTIFICATION_TOUR=simple cargo run dev
 ```
 
@@ -162,7 +162,7 @@ Windows (PowerShell):
 
 ```powershell
 git clone https://github.com/Riso-platform-factory/YARD.git; cd YARD
-git checkout 8ed595bbe13d3849089be7886c3e9f70b3969050
+git checkout 48c093677deb99581dc9036ce06b6eb1563c2d93
 $env:NOTIFICATION_TOUR = "simple"; cargo run dev
 ```
 

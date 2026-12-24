@@ -57,7 +57,7 @@ with the container evidence; missing or incorrect refusal evidence fails.
 The registration regression test expects `02b0d9430cff9acab245314a063e5435951af9a9`, matching every feature's current pin.
 
 
-S45 runner update, YARD `8ed595bbe13d3849089be7886c3e9f70b3969050`:
+S45 runner update, YARD `48c093677deb99581dc9036ce06b6eb1563c2d93`:
 
 - All feature issue destinations are explicitly zero for this task.
 - Update hardcoded manifest pin assertions to S45.

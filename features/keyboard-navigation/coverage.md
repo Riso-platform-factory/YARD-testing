@@ -6,7 +6,7 @@ On Linux and Windows, kbnav-palette-and-settings retains the palette Tab/Shift+T
 
 A person still judges focus-ring appearance throughout Settings, complete traversal of structured list/map actions, narrow layouts, and spoken navigation in VoiceOver, Narrator and Orca.
 
-S47 runner update, YARD `8ed595bbe13d3849089be7886c3e9f70b3969050`:
+S47 runner update, YARD `48c093677deb99581dc9036ce06b6eb1563c2d93`:
 
 - The root no longer has a page tab; page tours started with a variable have the left side bar closed with `Toggle Left Side Bar` in the title bar and the `Tours` icon in the Activity Bar.
 - `F6` enters the Title Bar on `Toggle Left Side Bar`, then `Tab` visits `Keyboard navigation` (active page tab), `Tours` (Activity Bar icon), the tour's `Cases` tab, and the card controls in drawing order (and `Shift+Tab` walks the exact reverse). `kbnav-controls`, `kbnav-dropdown`, `kbnav-modal`, and `kbnav-composites` assert this order on initial entry and forward/backward wrapping.

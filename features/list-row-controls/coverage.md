@@ -1,6 +1,6 @@
 # #83 `list-row-controls` runner coverage
 
-YARD pin: `8ed595bbe13d3849089be7886c3e9f70b3969050`.
+YARD pin: `48c093677deb99581dc9036ce06b6eb1563c2d93`.
 
 ## Cases (Linux and Windows)
 
