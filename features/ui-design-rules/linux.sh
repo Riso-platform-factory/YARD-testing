@@ -152,6 +152,34 @@ ui_run_tour() {
     unset "$tour_var"
 }
 
+ui_dev_inspector() {
+    local count
+    unset FORM_CONTROLS_TOUR APP_MENU_BAR_TOUR TEXT_AREA_TOUR
+    export CONTEXT_MENU_TOUR=1
+    ui_check write-settings "$case_dir/home" '{"language":{"locale":"en"}}'
+    start_app
+    trace context-menu-tour-init
+    card inspector-before 'Context menu' --phrase
+    ui_check check-inspector "$case_dir" before
+    for count in 1 2; do
+        if ! timeout 5s xdotool windowactivate --sync "$yard_window" key --clearmodifiers ctrl+alt+i; then
+            printf 'X11 could not send Ctrl+Alt+I to the YARD window.\n' >&2
+            return 77
+        fi
+        trace inspector-toggle --message 'inspector toggled' --minimum "$count"
+        if (( count == 1 )); then
+            card inspector-open 'Element inspector' --phrase
+            ui_check check-inspector "$case_dir" open
+        else
+            # The toggle is logged before the next frame is drawn.
+            sleep 0.3
+            card inspector-closed 'Context menu' --phrase
+            ui_check check-inspector "$case_dir" closed
+        fi
+    done
+    ui_close_clean
+}
+
 ui_case() {
     case "$case_name" in
         ui-context-menu)
@@ -169,6 +197,9 @@ ui_case() {
         ui-spot-check)
             ui_run_tour TEXT_AREA_TOUR text-area text-area-tour-init 'Notes' \
                 '["Clear"]'
+            ;;
+        ui-dev-inspector)
+            ui_dev_inspector
             ;;
         *)
             printf 'Unknown ui-design-rules case %s\n' "$case_name" >&2

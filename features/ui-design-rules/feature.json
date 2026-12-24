@@ -7,6 +7,7 @@
     "form_controls_tour",
     "app_menu_bar_tour",
     "text_area_tour",
+    "yard::dev::inspector",
     "yard_shell",
     "yard_settings"
   ],
@@ -21,13 +22,15 @@
       "ui-context-menu",
       "ui-form-controls",
       "ui-app-menu-bar",
-      "ui-spot-check"
+      "ui-spot-check",
+      "ui-dev-inspector"
     ],
     "windows": [
       "ui-context-menu",
       "ui-form-controls",
       "ui-app-menu-bar",
       "ui-spot-check",
+      "ui-dev-inspector",
       "ui-windows-close-hover"
     ]
   }

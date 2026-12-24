@@ -1,4 +1,4 @@
-"""Card layout, typography, heading divider, framed field, narrow-width, theme, and close-hover checks for ui-design-rules (#80)."""
+"""Tour card, dev inspector, and Windows close-hover checks for ui-design-rules (#80)."""
 
 import base64
 import json
@@ -6,6 +6,8 @@ from pathlib import Path
 import struct
 import sys
 import zlib
+
+sys.path.insert(0, str(Path(__file__).resolve().parents[2] / "scripts"))
 
 
 def decode_json_arg(raw):
@@ -618,6 +620,40 @@ def check_close_hover(args):
     )
 
 
+def check_inspector(case_dir, state):
+    from results import trace_lines
+
+    # Each press creates a fresh span with one DEBUG line. The message alone
+    # does not distinguish open from closed.
+    expected = {"before": 0, "open": 1, "closed": 2}[state]
+    spans = []
+    toggles = []
+    for _, (start, group), event in trace_lines(case_dir / "home/logs/lifecycle.jsonl"):
+        if group["name"] != "inspector-toggle":
+            continue
+        if event is None:
+            spans.append(start)
+        elif event["level"] == "DEBUG" and event["message"] == "inspector toggled":
+            toggles.append(start)
+    if len(spans) != expected or spans != toggles:
+        raise SystemExit(f"Inspector {state}: expected toggle count {expected}, "
+                         f"got spans {spans} and DEBUG lines in {toggles}")
+
+    # Read-Card can retry OCR on an enlarged copy of the same screenshot.
+    caption = case_dir / f"inspector-{state}.txt"
+    retry = case_dir / f"inspector-{state}-caption.txt"
+    text = caption.read_text(encoding="utf-8")
+    if retry.exists():
+        text += "\n" + retry.read_text(encoding="utf-8")
+    text = " ".join(text.casefold().split())
+    if state == "open":
+        if "element inspector" not in text:
+            raise SystemExit("Inspector heading missing from open screenshot")
+    elif "element inspector" in text or "pick element" in text:
+        raise SystemExit(f"Inspector {state}: panel visible in screenshot")
+    print(f"Inspector {state}: verified {expected} toggles")
+
+
 def write_settings(args):
     home, raw = Path(args[0]), args[1]
     data = decode_json_arg(raw)
@@ -640,6 +676,8 @@ def main():
         check_tour_card(sys.argv[2:])
     elif cmd == "check-narrow":
         check_narrow(sys.argv[2:])
+    elif cmd == "check-inspector":
+        check_inspector(Path(sys.argv[2]), sys.argv[3])
     elif cmd == "close-hover":
         check_close_hover(sys.argv[2:])
     else:

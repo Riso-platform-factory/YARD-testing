@@ -288,6 +288,38 @@ function Test-UiTour([string]$TourVar, [string]$TourSlug, [string]$InitSpan, [st
     }
 }
 
+function Test-UiDevInspector {
+    try {
+        Clear-UiTourEnv
+        Invoke-UiCheck write-settings (Join-Path $caseDir home) '{"language":{"locale":"en"}}'
+        Start-Yard 'CONTEXT_MENU_TOUR' '1'
+        Trace context-menu-tour-init
+        Read-Card inspector-before @('Context menu') -Phrase
+        Invoke-UiCheck check-inspector $caseDir before
+        foreach ($count in 1, 2) {
+            try {
+                Focus-Window $script:yardHandle
+                [Windows.Forms.SendKeys]::SendWait('^%i')
+            } catch {
+                throw [DesktopInputUnavailableException]::new("Windows could not send Ctrl+Alt+I to the YARD window. $_")
+            }
+            Trace inspector-toggle --message 'inspector toggled' --minimum $count
+            if ($count -eq 1) {
+                Read-Card inspector-open @('Element inspector') -Phrase
+                Invoke-UiCheck check-inspector $caseDir open
+            } else {
+                # The toggle is logged before the next frame is drawn.
+                Start-Sleep -Milliseconds 300
+                Read-Card inspector-closed @('Context menu') -Phrase
+                Invoke-UiCheck check-inspector $caseDir closed
+            }
+        }
+        Close-UiAllWindows
+    } finally {
+        Clear-UiTourEnv
+    }
+}
+
 function Find-UiCloseButton {
     $script:yardWindow = [System.Windows.Automation.AutomationElement]::FromHandle($script:yardHandle)
     foreach ($el in Get-RawUiaDescendants $script:yardWindow) {
@@ -321,6 +353,7 @@ function Run-FeatureCase([string]$Name) {
                 Test-UiTour 'TEXT_AREA_TOUR' 'text-area' 'text-area-tour-init' `
                     @('Notes', 'Read-only sample') @('Clear')
             }
+            ui-dev-inspector { Test-UiDevInspector }
             ui-windows-close-hover {
                 $homePath = Join-Path $caseDir home
                 try {
