@@ -1,6 +1,6 @@
 # Data store runner coverage
 
-The manifests pin YARD to `8da685c446421d3f8f19ee58c26accbd0d79d1a1`.
+The manifests pin YARD to `087214fdb2f80670b7223b07defda0f04878742d`.
 Both runners exercise add, update, restart persistence, refusing another
 extension's table, refusing newer migrations without changing the file,
 extension toggles, corrupt-file preservation and second-launch handoff.

@@ -1,6 +1,6 @@
 # #82 `tabs-trailing-actions` runner coverage
 
-YARD pin: `8da685c446421d3f8f19ee58c26accbd0d79d1a1`.
+YARD pin: `087214fdb2f80670b7223b07defda0f04878742d`.
 
 ## Cases (Linux and Windows)
 
