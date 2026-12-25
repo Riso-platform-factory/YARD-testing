@@ -117,44 +117,44 @@ Wave 7's newest selection is in `features.txt`. Its new cases are explicitly nam
 
 ## How to run a feature's cases
 
-All executable feature manifests are pinned to YARD `6b0cb929484eebf5a7e084d06c49d5ddb334711e`. This includes window-session bounds safety, theme derivation, a file-watch test timing fix, the layout fixes for tab drags, zoom reset, and lost focus, the data store's per-extension queue, one save queue for the session, window bounds, state file and extension stores (a failed write is written again later), `unbind` in keymap.json (all checked by `three-system-checks-shell-tests`), the form controls' disabled dropdown and accessibility Click on number field step buttons and tabs, and the same focus, field accessibility and tooltip hooks on every form control with the date pickers' test recording left out of release builds, and `yard_ui` tests that no longer depend on a Windows checkout's line endings or path separators, and Shift+Down in rendered Markdown that enters the next block once from a block separator (`three-system-checks-shell-tests` runs `yard_ui`'s tests), a desktop start test that no longer fails when a profile file is renamed during its snapshot, YARD moving the window from blank title bar space on macOS, date and time pickers that commit a valid draft when focus leaves, a broken keymap.json that keeps the last shortcuts with one keyed warning toast, and form control setters with a slider drag that ends when its release was lost (`three-system-checks-shell-tests` runs `yard_keymap` and `yard_ui`'s tests). Runner evidence must be collected again at this pin.
+All executable feature manifests are pinned to YARD `d4d8c6b0e7fbe72662d483c16ee99876b6436841`. This includes window-session bounds safety, theme derivation, a file-watch test timing fix, the layout fixes for tab drags, zoom reset, and lost focus, the data store's per-extension queue, one save queue for the session, window bounds, state file and extension stores (a failed write is written again later), `unbind` in keymap.json (all checked by `three-system-checks-shell-tests`), the form controls' disabled dropdown and accessibility Click on number field step buttons and tabs, and the same focus, field accessibility and tooltip hooks on every form control with the date pickers' test recording left out of release builds, and `yard_ui` tests that no longer depend on a Windows checkout's line endings or path separators, and Shift+Down in rendered Markdown that enters the next block once from a block separator (`three-system-checks-shell-tests` runs `yard_ui`'s tests), a desktop start test that no longer fails when a profile file is renamed during its snapshot, YARD moving the window from blank title bar space on macOS, date and time pickers that commit a valid draft when focus leaves, a broken keymap.json that keeps the last shortcuts with one keyed warning toast, form control setters with a slider drag that ends when its release was lost, the status bar showing the keys of a shortcut that waits for its next key, buttons that truncate, fill their column, and show a loading state, and a markdown stress test with the default 30 s deadline (`three-system-checks-shell-tests` runs `yard_keymap` and `yard_ui`'s tests). Runner evidence must be collected again at this pin.
 
 | Feature | Commit | Variable |
 |---|---|---|
-| `file-dialogs` | `6b0cb929` | `FILE_DIALOG_TOUR` |
-| `os-notifications` | `6b0cb929` | `NOTIFICATION_TOUR` |
-| `extension-toggle` | `6b0cb929` | `TOGGLE_TOUR` (`on`; the cases are settings, not values) |
-| `data-store` | `6b0cb929` | `DATA_TOUR` (`on`, `old`, `peek`) |
-| `close-guard` | `6b0cb929` | `CLOSE_TOUR` (`on`, `cancel`) |
-| `http-client` | `6b0cb929` | `HTTP_TOUR` (a URL) |
-| `external-open` | `6b0cb929` | `EXTERNAL_OPEN_TOUR` (`1`) |
-| `extension-test-kit` | `6b0cb929` | none: runs `cargo test -p yard_test -p command_palette` |
-| `secrets` | `6b0cb929` | `SECRETS_TOUR` (`1`) |
-| `tray` | `6b0cb929` | `TRAY_TOUR` (`1`) |
-| `settings-ui` | `6b0cb929` | `SETTINGS_EDITOR_TOUR` (`1`) |
-| `i18n` | `6b0cb929` | `I18N_TOUR` (`1`) |
-| `file-associations` | `6b0cb929` | `FILE_OPEN_TOUR` (`on`), with file paths after `dev` |
-| `app-lifecycle` | `6b0cb929` | `LIFECYCLE_TOUR` (`keep-alive`, `quit`) |
-| `data-migrations` | `6b0cb929` | `MIGRATE_TOUR` (`newer`, `corrupt`, `old`, `clean`) |
-| `cache-dir` | `6b0cb929` | `CACHE_TOUR` (`1`) |
-| `keyboard-navigation` | `6b0cb929` | `KEYBOARD_NAV_TOUR` (`controls`, `modal`, `composites`) |
-| `a11y-preferences` | `6b0cb929` | `A11Y_PREFS_TOUR` (`on`) |
-| `keyboard-layouts` | `6b0cb929` | `KEYBOARD_LAYOUT_TOUR` (`1`) |
-| `theme-color-registry` | `6b0cb929` | `COLORS_TOUR` (`on`) |
-| `vscode-themes` | `6b0cb929` | `THEMES_TOUR` (`on`) |
-| `icon-registry` | `6b0cb929` | `ICONS_TOUR` (`on`) |
-| `window-bars` | `6b0cb929` | `WINDOW_BARS_TOUR` (`plain`, `joined`) |
-| `text-area` | `6b0cb929` | `TEXT_AREA_TOUR` (`1`) |
-| `form-controls` | `6b0cb929` | `FORM_CONTROLS_TOUR` (`1`) |
-| `context-menu` | `6b0cb929` | `CONTEXT_MENU_TOUR` (`1`) |
-| `app-menu-bar` | `6b0cb929` | `APP_MENU_BAR_TOUR` (`1`) |
-| `ui-design-rules` | `6b0cb929` | `CONTEXT_MENU_TOUR`, `FORM_CONTROLS_TOUR`, `APP_MENU_BAR_TOUR`, `TEXT_AREA_TOUR` (`1`) |
+| `file-dialogs` | `d4d8c6b0` | `FILE_DIALOG_TOUR` |
+| `os-notifications` | `d4d8c6b0` | `NOTIFICATION_TOUR` |
+| `extension-toggle` | `d4d8c6b0` | `TOGGLE_TOUR` (`on`; the cases are settings, not values) |
+| `data-store` | `d4d8c6b0` | `DATA_TOUR` (`on`, `old`, `peek`) |
+| `close-guard` | `d4d8c6b0` | `CLOSE_TOUR` (`on`, `cancel`) |
+| `http-client` | `d4d8c6b0` | `HTTP_TOUR` (a URL) |
+| `external-open` | `d4d8c6b0` | `EXTERNAL_OPEN_TOUR` (`1`) |
+| `extension-test-kit` | `d4d8c6b0` | none: runs `cargo test -p yard_test -p command_palette` |
+| `secrets` | `d4d8c6b0` | `SECRETS_TOUR` (`1`) |
+| `tray` | `d4d8c6b0` | `TRAY_TOUR` (`1`) |
+| `settings-ui` | `d4d8c6b0` | `SETTINGS_EDITOR_TOUR` (`1`) |
+| `i18n` | `d4d8c6b0` | `I18N_TOUR` (`1`) |
+| `file-associations` | `d4d8c6b0` | `FILE_OPEN_TOUR` (`on`), with file paths after `dev` |
+| `app-lifecycle` | `d4d8c6b0` | `LIFECYCLE_TOUR` (`keep-alive`, `quit`) |
+| `data-migrations` | `d4d8c6b0` | `MIGRATE_TOUR` (`newer`, `corrupt`, `old`, `clean`) |
+| `cache-dir` | `d4d8c6b0` | `CACHE_TOUR` (`1`) |
+| `keyboard-navigation` | `d4d8c6b0` | `KEYBOARD_NAV_TOUR` (`controls`, `modal`, `composites`) |
+| `a11y-preferences` | `d4d8c6b0` | `A11Y_PREFS_TOUR` (`on`) |
+| `keyboard-layouts` | `d4d8c6b0` | `KEYBOARD_LAYOUT_TOUR` (`1`) |
+| `theme-color-registry` | `d4d8c6b0` | `COLORS_TOUR` (`on`) |
+| `vscode-themes` | `d4d8c6b0` | `THEMES_TOUR` (`on`) |
+| `icon-registry` | `d4d8c6b0` | `ICONS_TOUR` (`on`) |
+| `window-bars` | `d4d8c6b0` | `WINDOW_BARS_TOUR` (`plain`, `joined`) |
+| `text-area` | `d4d8c6b0` | `TEXT_AREA_TOUR` (`1`) |
+| `form-controls` | `d4d8c6b0` | `FORM_CONTROLS_TOUR` (`1`) |
+| `context-menu` | `d4d8c6b0` | `CONTEXT_MENU_TOUR` (`1`) |
+| `app-menu-bar` | `d4d8c6b0` | `APP_MENU_BAR_TOUR` (`1`) |
+| `ui-design-rules` | `d4d8c6b0` | `CONTEXT_MENU_TOUR`, `FORM_CONTROLS_TOUR`, `APP_MENU_BAR_TOUR`, `TEXT_AREA_TOUR` (`1`) |
 
 Linux (bash):
 
 ```sh
 git clone https://github.com/Riso-platform-factory/YARD.git && cd YARD
-git checkout 6b0cb929484eebf5a7e084d06c49d5ddb334711e
+git checkout d4d8c6b0e7fbe72662d483c16ee99876b6436841
 NOTIFICATION_TOUR=simple cargo run dev
 ```
 
@@ -162,7 +162,7 @@ Windows (PowerShell):
 
 ```powershell
 git clone https://github.com/Riso-platform-factory/YARD.git; cd YARD
-git checkout 6b0cb929484eebf5a7e084d06c49d5ddb334711e
+git checkout d4d8c6b0e7fbe72662d483c16ee99876b6436841
 $env:NOTIFICATION_TOUR = "simple"; cargo run dev
 ```
 
