@@ -1,5 +1,5 @@
 {
-  "commit": "d4d8c6b0e7fbe72662d483c16ee99876b6436841",
+  "commit": "562c3ded11c08983ec443ef672b5be6b48e109ce",
   "tour": "PRINTING_TOUR",
   "lifecycle": "yard_shell",
   "lifecycle_targets": ["yard_ui", "printing_tour", "pocket_tasks_extension"],
