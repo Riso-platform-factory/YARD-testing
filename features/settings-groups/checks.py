@@ -9,18 +9,22 @@ from atspi_text import read_atspi_text, display_text
 
 
 CATALOG = {
-    'en': dict(groups=('Preferences', 'System'), pages=('General', 'Appearance', 'Accessibility', 'Network', 'Extensions'),
+    'en': dict(groups=('Preferences', 'System'), pages=('General', 'Appearance', 'Accessibility', 'Shortcuts', 'Network', 'Extensions'),
                sidebar='Settings sections', search='Search settings', settings='Settings', advanced='Advanced',
                descriptions=('Language and automatic updates.', 'Theme, fonts, and interface spacing.',
-                             'Contrast, motion, and text scale.', 'Configure the network proxy.', 'Manage application extensions.'),
+                             'Contrast, motion, and text scale.',
+                             'Choose Change, then press one or two keys. Press Enter to save or Escape to cancel.',
+                             'Configure the network proxy.', 'Manage application extensions.'),
                subgroups=('Theme', 'Font and spacing', 'Advanced'), empty='No settings match'),
-    'vi': dict(groups=('Tùy chọn', 'Hệ thống'), pages=('Chung', 'Giao diện', 'Trợ năng', 'Mạng', 'Tiện ích mở rộng'),
+    'vi': dict(groups=('Tùy chọn', 'Hệ thống'), pages=('Chung', 'Giao diện', 'Trợ năng', 'Phím tắt', 'Mạng', 'Tiện ích mở rộng'),
                sidebar='Các mục cài đặt', search='Tìm cài đặt', settings='Cài đặt', advanced='Nâng cao',
                descriptions=('Ngôn ngữ và cập nhật tự động.', 'Chủ đề, phông chữ và khoảng cách giao diện.',
-                             'Độ tương phản, chuyển động và tỷ lệ chữ.', 'Cấu hình máy chủ proxy mạng.', 'Quản lý các tiện ích mở rộng của ứng dụng.'),
+                             'Độ tương phản, chuyển động và tỷ lệ chữ.',
+                             'Chọn Thay đổi, rồi nhấn một hoặc hai tổ hợp phím. Nhấn Enter để lưu hoặc Escape để hủy.',
+                             'Cấu hình máy chủ proxy mạng.', 'Quản lý các tiện ích mở rộng của ứng dụng.'),
                subgroups=('Chủ đề', 'Phông chữ và khoảng cách', 'Nâng cao'), empty='Không có cài đặt phù hợp'),
 }
-KEYS = ('general', 'appearance', 'accessibility', 'network', 'extensions')
+KEYS = ('general', 'appearance', 'accessibility', 'shortcuts', 'network', 'extensions')
 OPTIONS = ('list item', 'ControlType.ListItem')
 GROUPS = ('panel', 'section', 'grouping', 'ControlType.Group')
 
@@ -48,11 +52,11 @@ def check(rows, phase, locale='en', page='general'):
     options = [r for r in rows if r['role'] in OPTIONS and below(rows, r, sidebar)]
     assert [r['name'] for r in options] == list(c['pages']), 'Page order or names wrong'
     assert [r['name'] for r in options if r['selected']] == [c['pages'][KEYS.index(page)]], 'Wrong selected page'
-    for name, indexes in zip(c['groups'], ((0, 1, 2), (3, 4))):
+    for name, indexes in zip(c['groups'], ((0, 1, 2, 3), (4, 5))):
         group = one(rows, name, GROUPS)
         assert below(rows, group, sidebar), 'Group outside sidebar'
         assert [r['name'] for r in options if below(rows, r, group)] == [c['pages'][i] for i in indexes], 'Wrong group membership'
-    assert options[0]['id'] < options[3]['id'], 'Wrong group order'
+    assert options[0]['id'] < options[4]['id'], 'Wrong group order'
     names = [display_text(r) for r in rows]
     if phase == 'search':
         assert search['value'] == 'system', 'Search did not receive query'

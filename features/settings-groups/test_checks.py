@@ -28,7 +28,7 @@ def tree(system='linux', locale='en', page='general', phase='page'):
     sidebar = add(c['sidebar'], roles[0])
     query = 'system' if phase == 'search' else 's44-nomatch-7291' if phase == 'empty' else ''
     add(c['search'], roles[1], sidebar, value=query)
-    for name, indexes in zip(c['groups'], ((0,1,2),(3,4))):
+    for name, indexes in zip(c['groups'], ((0,1,2,3),(4,5))):
         group = add(name, roles[2], sidebar)
         for i in indexes:
             add(c['pages'][i], roles[3], group, selected=KEYS[i]==page, focused=phase=='keyboard' and KEYS[i]==page)
@@ -100,7 +100,7 @@ class NativeEvidence(unittest.TestCase):
         for kind in ('order','group','selected','search','breadcrumb','description','heading'):
             rows = copy.deepcopy(good)
             if kind == 'order': rows[3]['name'], rows[4]['name'] = rows[4]['name'], rows[3]['name']
-            if kind == 'group': rows[4]['parent'] = 6
+            if kind == 'group': rows[4]['parent'] = 7
             if kind == 'selected': rows[4]['selected'] = True
             if kind == 'search': rows[1]['parent'] = None
             if kind == 'breadcrumb': rows[-3]['name'] = ''
@@ -209,6 +209,11 @@ class TraceEvidence(unittest.TestCase):
         self.assertIn('Assert-PointerTargetVisible $node $script:yardHandle $Name', ps)
         self.assertIn('Focused Advanced button not scrolled into view (settings-groups.md:70)', ps)
         self.assertIn('under the taskbar', ps)
+        self.assertIn("@('General','Appearance','Accessibility','Shortcuts','Network','Extensions')", ps)
+        self.assertIn("@('Chung','Giao diện','Trợ năng','Phím tắt','Mạng','Tiện ích mở rộng')", ps)
+        self.assertIn("@('general','appearance','accessibility','shortcuts','network','extensions')", ps)
+        self.assertIn('foreach ($i in 1..5)', ps)
+        self.assertIn('foreach ($i in 4..0)', ps)
 
 
 class DriverAndReport(unittest.TestCase):
@@ -260,7 +265,7 @@ class DriverAndReport(unittest.TestCase):
             self.assertEqual(code, 0)
             self.assertTrue((Path(tmp) / 'vi-0-page-appearance-atspi.json').is_file())
             self.assertTrue((Path(tmp) / 'vi-1-keyboard-general-atspi.json').is_file())
-            self.assertTrue((Path(tmp) / 'vi-11-tab-appearance-atspi.json').is_file())
+            self.assertTrue((Path(tmp) / 'vi-13-tab-appearance-atspi.json').is_file())
 
     def run_advanced(self, expanded_values=(None, None, None), advanced_bounds=(292, 500, 91, 22), win_size=(1280, 900)):
         driver = self.load_driver()

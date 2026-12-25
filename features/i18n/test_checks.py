@@ -114,6 +114,73 @@ class PaletteSearch(unittest.TestCase):
         self.assertIn('TextPattern', windows)
         self.assertIn('SelectionItemPattern', windows)
 
+    def test_verify_after_click_waits_for_post_click_trace_and_settings_file(self):
+        import json
+        import os
+        import sys
+        import tempfile
+        from unittest.mock import patch
+
+        linux = (ROOT / 'linux.sh').read_text(encoding='utf-8')
+        windows = (ROOT / 'windows.ps1').read_text(encoding='utf-8-sig')
+        self.assertIn('--after-line "$after"', linux)
+        self.assertIn('wait_until 8 i18n_check verify "$home" vi', linux)
+        self.assertIn('wait_until 8 i18n_check verify "$home" en', linux)
+        self.assertIn('wait_until 8 i18n_check verify "$home" system', linux)
+        self.assertNotIn('\n    i18n_check verify ', linux)
+        self.assertNotIn('\n        i18n_check verify ', linux)
+        self.assertNotIn('\n            i18n_check verify ', linux)
+        self.assertIn('i18n_locale en setting "$mark"', linux)
+        self.assertIn('i18n_locale en system "$mark"', linux)
+        self.assertIn('i18n_locale vi setting "$mark"', linux)
+        self.assertIn('trace settings-editor-change --after-line "$mark"', linux)
+
+        self.assertIn('--after-line $AfterLine', windows)
+        self.assertIn('Wait-I18nVerify $homePath vi', windows)
+        self.assertIn('Wait-I18nVerify $homePath en', windows)
+        self.assertIn('Wait-I18nVerify $homePath system', windows)
+        self.assertNotIn('Invoke-I18nCheck verify ', windows)
+        self.assertIn('Trace-I18nLocale en setting $mark', windows)
+        self.assertIn('Trace-I18nLocale en system $mark', windows)
+        self.assertIn('Trace-I18nLocale vi setting $mark', windows)
+        self.assertIn('Trace settings-editor-change --after-line $mark', windows)
+
+        scripts_dir = str(ROOT.parents[1] / 'scripts')
+        sys.path.insert(0, scripts_dir)
+        with tempfile.TemporaryDirectory() as tmp:
+            with patch.dict(os.environ, {'RESULTS': tmp}):
+                import importlib
+                results_mod = importlib.import_module('results')
+                home = Path(tmp) / 'home'
+                logs = home / 'logs'
+                logs.mkdir(parents=True)
+                lifecycle = logs / 'lifecycle.jsonl'
+                startup = [
+                    dict(kind='group-start', id=1, name='locale-apply', fields=dict(source='setting', status='matched')),
+                    dict(kind='line', group=1, level='DEBUG', message='applied', fields={}),
+                ]
+                lifecycle.write_text(''.join(json.dumps(r) + '\n' for r in startup), encoding='utf-8')
+                args = SimpleNamespace(
+                    directory=tmp, home=home, group='locale-apply',
+                    message='applied', level='DEBUG', minimum=1, after_line=2,
+                    timeout=0, field=['status=matched', 'source=setting'],
+                    event_field=[], path=[],
+                )
+                with self.assertRaisesRegex(SystemExit, 'found 0'):
+                    results_mod.check_trace(args)
+                after_click = startup + [
+                    dict(kind='group-start', id=2, name='locale-apply', fields=dict(source='setting', status='matched')),
+                    dict(kind='line', group=2, level='DEBUG', message='applied', fields={}),
+                ]
+                lifecycle.write_text(''.join(json.dumps(r) + '\n' for r in after_click), encoding='utf-8')
+                results_mod.check_trace(args)
+                # Event emitted after the mark inside a span started before the mark still counts.
+                late_line = startup + [
+                    dict(kind='line', group=1, level='DEBUG', message='applied', fields={}),
+                ]
+                lifecycle.write_text(''.join(json.dumps(r) + '\n' for r in late_line), encoding='utf-8')
+                results_mod.check_trace(args)
+
 
 if __name__ == '__main__':
     unittest.main()

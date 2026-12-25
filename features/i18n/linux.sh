@@ -45,8 +45,14 @@ i18n_key() {
     timeout 5s xdotool key --clearmodifiers "$@"
 }
 
+i18n_trace_mark() {
+    local log="$1/logs/lifecycle.jsonl"
+    if [[ -f $log ]]; then awk 'END{print NR}' "$log"; else printf '0\n'; fi
+}
+
 i18n_locale() {
-    trace locale-apply --field status=matched --field "source=${2:-setting}" --message applied
+    local after=${3:-0}
+    trace locale-apply --after-line "$after" --field status=matched --field "source=${2:-setting}" --message applied
 }
 
 i18n_exited() { ! kill -0 "$app_pid" 2>/dev/null; }
@@ -61,7 +67,7 @@ i18n_close_clean() {
 }
 
 i18n_case() {
-    local home="$case_dir/home" initial=en locale
+    local home="$case_dir/home" initial=en locale mark
     case "$case_name" in
         i18n-english) initial=en-US ;;
         i18n-system) initial="vi" ;;
@@ -83,21 +89,24 @@ i18n_case() {
         trace catalog-register --field namespace=i18n_tour --field "locale=$locale" --message registered
     done
     if [[ $case_name == i18n-english ]]; then
+        mark=$(i18n_trace_mark "$home")
         click 'Change language'
-        trace locale-apply --field status=matched --field source=setting --message applied
-        i18n_check verify "$home" en
+        i18n_locale en setting "$mark"
+        wait_until 8 i18n_check verify "$home" en
         wait_until 8 i18n_capture english greeting "$source_dir" en
         i18n_close_clean
         return
     fi
     if [[ $case_name == i18n-system ]]; then
+        mark=$(i18n_trace_mark "$home")
         click 'Đổi ngôn ngữ'
-        i18n_locale en system
-        i18n_check verify "$home" system
+        i18n_locale en system "$mark"
+        wait_until 8 i18n_check verify "$home" system
         wait_until 10 i18n_caption system 'Language: System (en)'
+        mark=$(i18n_trace_mark "$home")
         click 'Change language'
-        trace locale-apply --field status=matched --field source=setting --message applied
-        i18n_check verify "$home" en
+        i18n_locale en setting "$mark"
+        wait_until 8 i18n_check verify "$home" en
         wait_until 10 i18n_caption english 'Language: English (en)'
         i18n_close_clean
         return
@@ -108,9 +117,10 @@ i18n_case() {
         printf 'AT-SPI exposed Dismiss in English.\n'
         click Dismiss
     fi
+    mark=$(i18n_trace_mark "$home")
     click 'Change language'
-    i18n_locale vi
-    i18n_check verify "$home" vi
+    i18n_locale vi setting "$mark"
+    wait_until 8 i18n_check verify "$home" vi
 
     case "$case_name" in
         i18n-vietnamese)
@@ -145,10 +155,11 @@ i18n_case() {
             a11y select 'Chung' --pid "$app_pid" --role 'list item'
             wait_until 8 i18n_capture settings-vi phrase vie 'Cài đặt' 'Ngôn ngữ' 'Mã ngôn ngữ'
             a11y select 'Mã ngôn ngữ' --pid "$app_pid" --role 'combo box'
+            mark=$(i18n_trace_mark "$home")
             a11y select English --pid "$app_pid" --role 'check menu item'
-            trace settings-editor-change --field section=language --field field=locale
-            i18n_locale en
-            i18n_check verify "$home" en
+            trace settings-editor-change --after-line "$mark" --field section=language --field field=locale
+            i18n_locale en setting "$mark"
+            wait_until 8 i18n_check verify "$home" en
             wait_until 8 i18n_capture settings-en phrase eng Settings Language Locale
             a11y name File --pid "$app_pid" --role 'menu item'
             a11y name View --pid "$app_pid" --role 'menu item'

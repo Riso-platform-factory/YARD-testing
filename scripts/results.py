@@ -49,10 +49,13 @@ def check_trace(args):
     wanted_group = pairs(args.field)
     wanted_line = pairs(args.event_field)
     expected_paths = {os.path.normcase(p) for p in args.path}
+    after_line = getattr(args, "after_line", 0)
     while True:
         matches = []
         nearby = []
         for number, (start, group), line in trace_lines(path):
+            if number <= after_line:
+                continue
             if group["name"] != args.group:
                 continue
             if any(str(group["fields"].get(k)) != v for k, v in wanted_group.items()):
@@ -982,6 +985,7 @@ def main():
     trace.add_argument("--message")
     trace.add_argument("--level", default="DEBUG")
     trace.add_argument("--minimum", type=int, default=1)
+    trace.add_argument("--after-line", type=int, default=0)
     trace.add_argument("--timeout", type=int, default=15)
     trace.add_argument("--field", action="append", default=[])
     trace.add_argument("--event-field", action="append", default=[])

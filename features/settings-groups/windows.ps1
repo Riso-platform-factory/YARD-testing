@@ -77,16 +77,16 @@ function Set-GroupsLocale([string]$Locale) {
     if ($LASTEXITCODE -ne 0) { throw 'Locale fixture failed' }
 }
 function Invoke-GroupsKeyboard([string]$Locale, [string]$InitialPage='general') {
-    $titles = if ($Locale -eq 'en') { @('General','Appearance','Accessibility','Network','Extensions') } else { @('Chung','Giao diện','Trợ năng','Mạng','Tiện ích mở rộng') }
-    $keys = @('general','appearance','accessibility','network','extensions')
+    $titles = if ($Locale -eq 'en') { @('General','Appearance','Accessibility','Shortcuts','Network','Extensions') } else { @('Chung','Giao diện','Trợ năng','Phím tắt','Mạng','Tiện ích mở rộng') }
+    $keys = @('general','appearance','accessibility','shortcuts','network','extensions')
     Assert-Groups page $InitialPage $Locale
     Click-GroupsNode $titles[0] ([System.Windows.Automation.ControlType]::ListItem)
     Assert-Groups keyboard general $Locale
-    foreach ($i in 1..4) {
+    foreach ($i in 1..5) {
         [Windows.Forms.SendKeys]::SendWait('{DOWN}')
         Assert-Groups keyboard $keys[$i] $Locale
     }
-    foreach ($i in 3..0) {
+    foreach ($i in 4..0) {
         [Windows.Forms.SendKeys]::SendWait('{UP}')
         Assert-Groups keyboard $keys[$i] $Locale
     }

@@ -162,8 +162,41 @@ function Send-I18nKey([string]$Keys) {
     [System.Windows.Forms.Application]::DoEvents()
 }
 
-function Trace-I18nLocale([string]$Resolved, [string]$SourceKind = 'setting') {
-    Trace locale-apply --field status=matched --field "source=$SourceKind" --message applied
+function Get-I18nTraceMark([string]$HomePath) {
+    $log = Join-Path $HomePath 'logs/lifecycle.jsonl'
+    if (-not (Test-Path -LiteralPath $log)) { return 0 }
+    $stream = [IO.File]::Open($log, [IO.FileMode]::Open, [IO.FileAccess]::Read, [IO.FileShare]::ReadWrite -bor [IO.FileShare]::Delete)
+    try {
+        $reader = [IO.StreamReader]::new($stream, [Text.Encoding]::UTF8)
+        try {
+            $count = 0
+            while ($null -ne $reader.ReadLine()) { $count++ }
+            return $count
+        } finally { $reader.Dispose() }
+    } finally { $stream.Dispose() }
+}
+
+function Wait-I18nVerify([string]$HomePath, [string]$Locale) {
+    $state = @{ error = '' }
+    try {
+        $null = Wait-Observation "settings.json language choice $Locale" {
+            $ErrorActionPreference = 'Continue'
+            $output = & python -X utf8 $i18nChecks verify $HomePath $Locale 2>&1
+            if ($LASTEXITCODE -eq 0) {
+                Driver-Log ($output -join ' ')
+                return $true
+            }
+            $state.error = ($output -join ' ')
+            return $false
+        } 8
+    } catch {
+        if ($state.error) { throw "$($_.Exception.Message): $($state.error)" }
+        throw
+    }
+}
+
+function Trace-I18nLocale([string]$Resolved, [string]$SourceKind = 'setting', [int]$AfterLine = 0) {
+    Trace locale-apply --after-line $AfterLine --field status=matched --field "source=$SourceKind" --message applied
 }
 
 function Close-I18nClean {
@@ -195,21 +228,24 @@ function Run-I18nCase([string]$Name) {
     }
 
     if ($Name -eq 'i18n-english') {
+        $mark = Get-I18nTraceMark $homePath
         Click-I18nControl 'Change language'
-        Trace locale-apply --field status=matched --field source=setting --message applied
-        Invoke-I18nCheck verify $homePath en
+        Trace-I18nLocale en setting $mark
+        Wait-I18nVerify $homePath en
         Read-I18nCard english greeting @($source, 'en')
         Close-I18nClean
         return
     }
     if ($Name -eq 'i18n-system') {
+        $mark = Get-I18nTraceMark $homePath
         Click-I18nControl 'Đổi ngôn ngữ'
-        Trace-I18nLocale en system
-        Invoke-I18nCheck verify $homePath system
+        Trace-I18nLocale en system $mark
+        Wait-I18nVerify $homePath system
         Read-Card system @('Language: System (en)')
+        $mark = Get-I18nTraceMark $homePath
         Click-I18nControl 'Change language'
-        Trace locale-apply --field status=matched --field source=setting --message applied
-        Invoke-I18nCheck verify $homePath en
+        Trace-I18nLocale en setting $mark
+        Wait-I18nVerify $homePath en
         Read-Card english @('Language: English (en)')
         Close-I18nClean
         return
@@ -225,9 +261,10 @@ function Run-I18nCase([string]$Name) {
             -not (Find-YardButton $script:yardWindow Dismiss -AnyControlType)
         }
     }
+    $mark = Get-I18nTraceMark $homePath
     Click-I18nControl 'Change language'
-    Trace-I18nLocale vi
-    Invoke-I18nCheck verify $homePath vi
+    Trace-I18nLocale vi setting $mark
+    Wait-I18nVerify $homePath vi
 
     switch ($Name) {
         i18n-vietnamese { Read-I18nCard vietnamese greeting @($source, 'vi') }
@@ -262,10 +299,11 @@ function Run-I18nCase([string]$Name) {
             $null = Find-I18nControl 'Mã ngôn ngữ' ([System.Windows.Automation.ControlType]::ComboBox)
             Driver-Log 'UI Automation verified the Vietnamese locale field name.'
             Click-I18nControl 'Mã ngôn ngữ' ([System.Windows.Automation.ControlType]::ComboBox)
+            $mark = Get-I18nTraceMark $homePath
             Click-I18nControl English ([System.Windows.Automation.ControlType]::CheckBox)
-            Trace settings-editor-change --field section=language --field field=locale
-            Trace-I18nLocale en
-            Invoke-I18nCheck verify $homePath en
+            Trace settings-editor-change --after-line $mark --field section=language --field field=locale
+            Trace-I18nLocale en setting $mark
+            Wait-I18nVerify $homePath en
             Read-Card settings-en @('Settings', 'Language') -Phrase
             $null = Find-I18nControl Locale ([System.Windows.Automation.ControlType]::ComboBox)
             Driver-Log 'UI Automation verified the English locale field name.'
