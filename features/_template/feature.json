@@ -1,6 +1,6 @@
 {
   "_comment": "Replace the example commit, tour variable, lifecycle target, build log name, label, issue numbers, and case names.",
-  "commit": "c6250e768706b47befec1369730d6729aaa563d7",
+  "commit": "8da685c446421d3f8f19ee58c26accbd0d79d1a1",
   "tour": "EXAMPLE_TOUR",
   "lifecycle": "example_tour",
   "build_log": "example",

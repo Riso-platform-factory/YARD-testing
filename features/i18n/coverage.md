@@ -1,6 +1,6 @@
 # i18n runner coverage
 
-YARD `c6250e768706b47befec1369730d6729aaa563d7`.
+YARD `8da685c446421d3f8f19ee58c26accbd0d79d1a1`.
 
 Linux and Windows open the Settings page in Vietnamese and require the localized search to be focused. The locale control is a dropdown: select English by its endonym rather than typing a tag into the former text field. The open page, localized field names, saved locale, immediate language application and rebuilt menu-title traces remain checked. Existing toast, palette, fallback and catalog cases retain their checks.
 
@@ -10,7 +10,7 @@ A person still opens native product menus on installed systems, hears translated
 The Vietnamese editor selects Chung (General), where the Ngôn ngữ subgroup contains Mã ngôn ngữ. Ngôn ngữ is no longer a selectable sidebar section. Both runners keep their live language-switch and Locale name checks.
 
 
-S45 runner update, YARD `c6250e768706b47befec1369730d6729aaa563d7`:
+S45 runner update, YARD `8da685c446421d3f8f19ee58c26accbd0d79d1a1`:
 
 - INFO span fields are source/status; raw requested/resolved language tags are no longer logged.
 
