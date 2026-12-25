@@ -19,7 +19,7 @@ The Advanced case strictly requires the native expanded state on Windows (`Expan
 Screenshots retain the visual evidence for cards, row alignment and borders. The runner checks named subgroup containers; it does not claim a native property for a painted frame, icon shape or divider. Network dimming is measured on a dark palette with text-only crops and no selected-row fill. Other visual sizes, compact mode, app-specific pages, repair, and automatic Advanced expansion are outside these five cases.
 
 
-S45 runner update, YARD `23311b146e844be59b29bfb61fe529eec3e88eb7`:
+S45 runner update, YARD `c6250e768706b47befec1369730d6729aaa563d7`:
 
 - Linux unnamed breadcrumb labels expose text through Text.
 - PowerShell native argument quoting can strip JSON quotes; base64 preserves the dark palette fixture.
