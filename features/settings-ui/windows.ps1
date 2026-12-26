@@ -62,8 +62,21 @@ function Get-SettingsFocus {
     }
 }
 
-function Set-SettingsInput([string]$Label, [string]$Value, [switch]$Blur) {
+function Set-SettingsInput([string]$Label, [string]$Value, [switch]$Blur, [switch]$RequireFocus) {
     Click-SettingsControl $Label ([System.Windows.Automation.ControlType]::Edit)
+    if ($RequireFocus) {
+        $state = @{ focus = $null }
+        try {
+            $null = Wait-Observation "focus on in-YARD Edit '$Label'" {
+                $state.focus = Get-SettingsFocus
+                $state.focus.InsideYard -and $state.focus.ControlType -ceq 'ControlType.Edit' -and $state.focus.Name -ceq $Label
+            }
+        } catch {
+            $observed = if ($state.focus) { $state.focus | ConvertTo-Json -Compress } else { 'none' }
+            throw "Expected keyboard focus on in-YARD Edit '$Label' before sending keys; observed $observed. $($_.Exception.Message)"
+        }
+        Driver-Log "UI Automation focus on '$Label': $($state.focus | ConvertTo-Json -Compress)."
+    }
     Send-SettingsKey '^a{BACKSPACE}'
     if ($Value) { Send-SettingsKey $Value }
     if (-not $Blur) { Send-SettingsKey '{ENTER}' }
@@ -103,10 +116,15 @@ function Run-SettingsCase([string]$Name) {
             Click-SettingsControl Preview $btnType
             Click-SettingsControl Sort $comboBox
             Click-SettingsControl date $checkBox
-            Set-SettingsInput 'Page size' 25
+            $null = Wait-Observation 'Sort options close after choosing date' {
+                $script:yardWindow = [System.Windows.Automation.AutomationElement]::FromHandle($script:yardHandle)
+                -not (Find-YardButton $script:yardWindow name -AnyControlType)
+            }
+            Set-SettingsInput 'Page size' 25 -RequireFocus
+            Trace-SettingsChange page_size
             Set-SettingsInput Greeting 'Runner-fixture-greeting' -Blur
             Click-SettingsControl 'Page size' $editBox
-            foreach ($field in 'preview', 'sort', 'page_size', 'greeting') { Trace-SettingsChange $field }
+            foreach ($field in 'preview', 'sort', 'greeting') { Trace-SettingsChange $field }
             Test-SettingsFile edits
             foreach ($label in 'Preview', 'Sort', 'Page size', 'Greeting') {
                 $null = Find-SettingsControl "Reset $label" $btnType
