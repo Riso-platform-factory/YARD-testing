@@ -38,6 +38,6 @@ The following require publisher accounts, production signing infrastructure, or 
 The registration regression test expects `02b0d9430cff9acab245314a063e5435951af9a9`, matching every feature's current pin.
 
 
-S45 runner update, YARD `98156ec2270b4ee962910ddcae319c3f16d5b1db`:
+S45 runner update, YARD `5b73d8776d822ef584cca196b34e4d98c18eded7`:
 
 - Update hardcoded manifest pin assertions to S45.
