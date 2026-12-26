@@ -3,6 +3,7 @@ import importlib.util
 import json
 from pathlib import Path
 import tempfile
+import time
 import unittest
 from contextlib import redirect_stdout
 import io
@@ -33,6 +34,20 @@ class Checks(unittest.TestCase):
             self.assertLess(case.index(drag), case.index(move))
             self.assertLess(case.index(move), case.index('thumb-drag'))
 
+
+    def test_linux_radio_lookup_distinguishes_duplicate_view_options(self):
+        source = (HERE / 'linux-atspi.py').read_text()
+        find = next(n for n in ast.parse(source).body if isinstance(n, ast.FunctionDef) and n.name == 'find_node')
+        view, disabled = Mock(), Mock()
+        view.get_parent.return_value.get_name.return_value = 'View'
+        disabled.get_parent.return_value.get_name.return_value = 'Disabled view'
+        namespace = dict(time=time,
+                         iter_app_nodes=lambda pid: [(disabled, (0,)), (view, (1,))],
+                         describe=lambda node, path: dict(name='Grid', role='radio button'))
+        exec(compile(ast.Module(body=[find], type_ignores=[]), 'find_node', 'exec'), namespace)
+        for group, expected in (('View', view), ('Disabled view', disabled)):
+            _, actual = namespace['find_node'](1, 'Grid', 'radio button', parent_name=group, timeout=0.1)
+            self.assertIs(actual, expected)
 
     def test_linux_reveals_target_before_returning_pointer_bounds(self):
         source = (HERE / 'linux-atspi.py').read_text()

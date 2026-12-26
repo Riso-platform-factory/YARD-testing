@@ -203,15 +203,20 @@ function Invoke-FcCheck {
     Driver-Log ($output -join ' ')
 }
 
-function Find-FcNode([string]$Name, [string]$ControlType = '', [object]$NearY = $null) {
+function Find-FcNode([string]$Name, [string]$ControlType = '', [object]$NearY = $null,
+                     [string]$ParentName = '', [switch]$IncludeOffscreen) {
     $script:yardWindow = [System.Windows.Automation.AutomationElement]::FromHandle($script:yardHandle)
     $found = [System.Collections.Generic.List[object]]::new()
     foreach ($el in Get-RawUiaDescendants $script:yardWindow) {
         try {
             $c = $el.Current
-            if ($c.IsOffscreen) { continue }
+            if ($c.IsOffscreen -and -not $IncludeOffscreen) { continue }
             if ($c.Name -cne $Name) { continue }
             if ($ControlType -and $c.ControlType.ProgrammaticName -cne $ControlType) { continue }
+            if ($ParentName) {
+                $parent = [System.Windows.Automation.TreeWalker]::RawViewWalker.GetParent($el)
+                if (-not $parent -or $parent.Current.Name -cne $ParentName) { continue }
+            }
             $found.Add($el)
         } catch [System.Windows.Automation.ElementNotAvailableException] {}
     }
@@ -291,6 +296,16 @@ function Wait-FcRadioSelected([string]$Name, [bool]$Expected) {
         $el = Find-FcNode $Name 'ControlType.RadioButton'
         if (-not $el) { return $false }
         (Get-FcRadioSelected $el) -eq $Expected
+    } 6
+}
+
+function Wait-FcViewSelection([string]$Selected, [string]$Other) {
+    $null = Wait-Observation "View focus and selection on '$Selected', '$Other' unselected" {
+        $active = Find-FcNode $Selected 'ControlType.RadioButton' -ParentName 'View'
+        if (-not $active -or -not $active.Current.IsEnabled -or -not $active.Current.HasKeyboardFocus) { return $false }
+        if (-not (Get-FcRadioSelected $active)) { return $false }
+        $inactive = Find-FcNode $Other 'ControlType.RadioButton' -ParentName 'View'
+        $inactive -and $inactive.Current.IsEnabled -and -not (Get-FcRadioSelected $inactive)
     } 6
 }
 
@@ -501,7 +516,19 @@ function Run-FcCase([string]$Name) {
             Send-FcKey Up
             Wait-FcFocus 'Comfortable'
 
-            # Next Tab leaves Density and reaches Name.
+            # View is one Tab stop. Its arrows move both focus and selection.
+            Send-FcKey Tab
+            Wait-FcViewSelection 'List' 'Grid'
+            Send-FcKey Right
+            Wait-FcViewSelection 'Grid' 'List'
+            Send-FcKey Left
+            Wait-FcViewSelection 'List' 'Grid'
+
+            $null = Wait-Observation 'Disabled view Grid remains disabled and selected' {
+                $grid = Find-FcNode 'Grid' 'ControlType.RadioButton' -ParentName 'Disabled view' -IncludeOffscreen
+                $grid -and -not $grid.Current.IsEnabled -and (Get-FcRadioSelected $grid)
+            } 6
+
             Send-FcKey Tab
             Wait-FcFocus 'Name'
         }

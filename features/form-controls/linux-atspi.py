@@ -97,7 +97,7 @@ def describe(node, path):
     }
 
 
-def find_node(pid, name, role=None, near_y=None, timeout=6.0, identity=None):
+def find_node(pid, name, role=None, near_y=None, timeout=6.0, identity=None, parent_name=None):
     deadline = time.monotonic() + timeout
     seen = set()
     while time.monotonic() < deadline:
@@ -107,8 +107,15 @@ def find_node(pid, name, role=None, near_y=None, timeout=6.0, identity=None):
                 info = describe(node, path)
                 if info["name"]:
                     seen.add((info["role"], info["name"]))
-                if info["name"] == name and (role is None or info["role"] == role) and (identity is None or info["identity"] == identity):
-                    matches.append((info, node))
+                if info["name"] != name or (role is not None and info["role"] != role):
+                    continue
+                if identity is not None and info["identity"] != identity:
+                    continue
+                if parent_name is not None:
+                    parent = node.get_parent()
+                    if parent is None or parent.get_name() != parent_name:
+                        continue
+                matches.append((info, node))
             except GLib.Error:
                 continue
         if matches:
@@ -116,7 +123,7 @@ def find_node(pid, name, role=None, near_y=None, timeout=6.0, identity=None):
                 matches.sort(key=lambda pair: abs(((pair[0]["bounds"] or {}).get("y", 0)) - near_y))
             return matches[0]
         time.sleep(0.1)
-    raise SystemExit(f"AT-SPI node name={name!r} role={role!r} not found; seen={sorted(seen)[:50]}")
+    raise SystemExit(f"AT-SPI node name={name!r} role={role!r} parent={parent_name!r} not found; seen={sorted(seen)[:50]}")
 
 
 def wait_focus(pid, *, name=None, identity=None, timeout=5.0):
@@ -243,6 +250,7 @@ def main():
     parser.add_argument("--pid", type=int, required=True)
     parser.add_argument("--name")
     parser.add_argument("--role")
+    parser.add_argument("--parent-name", help="Require this immediate parent for find")
     parser.add_argument("--near-y", type=int)
     parser.add_argument("--identity")
     parser.add_argument("--expected", type=float)
@@ -284,9 +292,11 @@ def main():
                 return
             time.sleep(0.1)
         raise SystemExit("AT-SPI Increment button action unavailable or refused after redraw wait")
-    elif args.op in ("find", "visible"):
-        lookup = visible_node if args.op == "visible" else find_node
-        info, _ = lookup(args.pid, args.name, args.role, args.near_y, args.timeout)
+    elif args.op == "find":
+        info, _ = find_node(args.pid, args.name, args.role, args.near_y, args.timeout, parent_name=args.parent_name)
+        print(json.dumps(info))
+    elif args.op == "visible":
+        info, _ = visible_node(args.pid, args.name, args.role, args.near_y, args.timeout)
         print(json.dumps(info))
     elif args.op == "absent":
         deadline = time.monotonic() + args.timeout

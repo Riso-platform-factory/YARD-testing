@@ -53,9 +53,10 @@ if not eval(expr, {"__builtins__": {}}, {"d": d, "abs": abs}):
 
 fc_wait_node_expr() {
     local name=$1 expr=$2 info
+    shift 2
     local deadline=$((SECONDS + 6))
     while (( SECONDS < deadline )); do
-        info=$(fc_atspi find --name "$name")
+        info=$(fc_atspi find --name "$name" "$@")
         if "$python" -c 'import json, sys; d = json.loads(sys.argv[1])
 raise SystemExit(0 if eval(sys.argv[2], {"__builtins__": {}}, {"d": d, "abs": abs}) else 1)' "$info" "$expr"; then
             printf '%s\n' "$info"
@@ -65,6 +66,14 @@ raise SystemExit(0 if eval(sys.argv[2], {"__builtins__": {}}, {"d": d, "abs": ab
     done
     printf 'Timed out waiting for %s to satisfy %s; last=%s\n' "$name" "$expr" "$info" >&2
     return 1
+}
+
+fc_wait_view_selection() {
+    local selected=$1 other=$2
+    fc_wait_node_expr "$selected" 'd["enabled"] and d["sensitive"] and d["focused"] and (d["checked"] or d["selected"])' \
+        --role 'radio button' --parent-name View >/dev/null
+    fc_wait_node_expr "$other" 'd["enabled"] and d["sensitive"] and not (d["checked"] or d["selected"])' \
+        --role 'radio button' --parent-name View >/dev/null
 }
 
 fc_case() {
@@ -219,7 +228,17 @@ fc_case() {
             fc_key Up
             fc_atspi wait-focus --name Comfortable >/dev/null
 
-            # One more Tab leaves Density.
+            # View is one Tab stop. Its arrows move both focus and selection.
+            fc_key Tab
+            fc_wait_view_selection List Grid
+            fc_key Right
+            fc_wait_view_selection Grid List
+            fc_key Left
+            fc_wait_view_selection List Grid
+
+            fc_wait_node_expr Grid 'not d["enabled"] and not d["sensitive"] and (d["checked"] or d["selected"])' \
+                --role 'radio button' --parent-name 'Disabled view' >/dev/null
+
             fc_key Tab
             fc_atspi wait-focus --name Name >/dev/null
             ;;
