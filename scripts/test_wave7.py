@@ -309,7 +309,7 @@ if ($value -cne 'copied' -or $script:copies -ne 1 -or $script:reads -ne 2) { thr
 
     def test_all_manifests_and_readme_use_round22_pin(self):
         root = Path(__file__).resolve().parents[1]
-        pin = "5b73d8776d822ef584cca196b34e4d98c18eded7"
+        pin = "86ccc195b866f5d751b8ef8f689065503adbe0fd"
         manifests = list((root / "features").glob("*/feature.json"))
         self.assertGreater(len(manifests), 60)
         for path in manifests:
@@ -807,7 +807,8 @@ if ($value -cne 'copied' -or $script:copies -ne 1 -or $script:reads -ne 2) { thr
 
     def test_shell_tests_run_all_packages_on_both_platforms(self):
         shell = ['cargo', 'test', '--locked', '-p', 'yard_shell']
-        packages = ['cargo', 'test', '--locked', '--no-fail-fast', '-p', 'yard_data', '-p', 'yard_keymap', '-p', 'yard_ui']
+        packages = ['cargo', 'test', '--locked', '--no-fail-fast', '-p', 'yard_data', '-p', 'yard_keymap', '-p', 'yard_ui',
+                    '-p', 'yard_log', '-p', 'yard_settings']
         printing = shell + ['--test', 'printing_print_windows', '--', '--ignored', '--nocapture']
         for platform, expected, env in (
                 ('linux', [shell, packages], dict(os.environ, YARD_REQUIRE_DBUS='1')),
@@ -1419,7 +1420,7 @@ sample_find_second_window
 
     def test_tours_sidebar_manifest_scripts_and_s47_pin(self):
         repo = Path(__file__).parents[1]
-        pin = '5b73d8776d822ef584cca196b34e4d98c18eded7'
+        pin = '86ccc195b866f5d751b8ef8f689065503adbe0fd'
         plan = features.selected_features('tours-sidebar')
         self.assertEqual(len(plan), 1)
         manifest = plan[0]
@@ -1507,7 +1508,7 @@ sample_find_second_window
                 self.assertEqual(env_count, 1)
                 md = report.render_markdown(
                     'linux', 'ubuntu-24.04', 'sys', 'https://example.invalid', 'ref', 'sha',
-                    [dict(label='tours-sidebar', commit='5b73d877')],
+                    [dict(label='tours-sidebar', commit='86ccc195')],
                     [dict(case='tours-sidebar-fresh', status='PASS', detail='ok', evidence=[],
                           environment_error_count=env_count)],
                 )
@@ -1535,7 +1536,7 @@ sample_find_second_window
 
     def test_tabs_trailing_actions_manifest_scripts_and_pin(self):
         repo = Path(__file__).parents[1]
-        pin = '5b73d8776d822ef584cca196b34e4d98c18eded7'
+        pin = '86ccc195b866f5d751b8ef8f689065503adbe0fd'
         plan = features.selected_features('tabs-trailing-actions')
         self.assertEqual(len(plan), 1)
         manifest = plan[0]
@@ -1569,7 +1570,7 @@ sample_find_second_window
 
     def test_list_row_controls_manifest_scripts_and_pin(self):
         repo = Path(__file__).parents[1]
-        pin = '5b73d8776d822ef584cca196b34e4d98c18eded7'
+        pin = '86ccc195b866f5d751b8ef8f689065503adbe0fd'
         plan = features.selected_features('list-row-controls')
         self.assertEqual(len(plan), 1)
         manifest = plan[0]
@@ -1601,7 +1602,7 @@ sample_find_second_window
 
     def test_text_area_grow_manifest_scripts_and_pin(self):
         repo = Path(__file__).parents[1]
-        pin = '5b73d8776d822ef584cca196b34e4d98c18eded7'
+        pin = '86ccc195b866f5d751b8ef8f689065503adbe0fd'
         plan = features.selected_features('text-area-grow')
         self.assertEqual(len(plan), 1)
         manifest = plan[0]
@@ -1634,7 +1635,7 @@ sample_find_second_window
 
     def test_text_completion_manifest_scripts_and_pin(self):
         repo = Path(__file__).parents[1]
-        pin = '5b73d8776d822ef584cca196b34e4d98c18eded7'
+        pin = '86ccc195b866f5d751b8ef8f689065503adbe0fd'
         plan = features.selected_features('text-completion')
         self.assertEqual(len(plan), 1)
         manifest = plan[0]
@@ -1668,7 +1669,7 @@ sample_find_second_window
     def test_markdown_manifest_scripts_and_pin(self):
         repo = Path(__file__).parents[1]
         manifest = features.selected_features('markdown')[0]
-        self.assertEqual(manifest['commit'], '5b73d8776d822ef584cca196b34e4d98c18eded7')
+        self.assertEqual(manifest['commit'], '86ccc195b866f5d751b8ef8f689065503adbe0fd')
         self.assertEqual(manifest['tour'], 'MARKDOWN_TOUR')
         self.assertEqual(manifest['issues'], {'linux': 0, 'windows': 0})
         cases = ['markdown-render', 'markdown-select-copy', 'markdown-copy-code', 'markdown-stream', 'markdown-large']
