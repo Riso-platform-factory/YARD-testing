@@ -1,6 +1,6 @@
 # #84 `text-area-grow` runner coverage
 
-YARD pin: `86ccc195b866f5d751b8ef8f689065503adbe0fd`.
+YARD pin: `886ce863633fc4daa5c9f6d2945a80f69744fd21`.
 
 ## Cases (Linux and Windows)
 

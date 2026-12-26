@@ -52,8 +52,10 @@ def main():
             'build': [['cargo', 'build', '--locked', '-p', 'pocket_tasks']],
             'shell-tests': [
                 ['cargo', 'test', '--locked', '-p', 'yard_shell'],
-                ['cargo', 'test', '--locked', '--no-fail-fast', '-p', 'yard_data', '-p', 'yard_keymap', '-p', 'yard_ui',
-                 '-p', 'yard_log', '-p', 'yard_settings'],
+                ['cargo', 'test', '--locked', '--no-fail-fast', '-p', 'yard_data', '-p', 'yard_keymap', '-p', 'yard_ui'],
+                # Separate runs: dev-dependency features unify across one cargo invocation.
+                ['cargo', 'test', '--locked', '--no-fail-fast', '-p', 'yard_log'],
+                ['cargo', 'test', '--locked', '--no-fail-fast', '-p', 'yard_settings'],
             ],
             'sample-tests': [['cargo', 'test', '--locked', '-p', 'pocket_tasks', '-p', 'pocket_tasks_extension']],
         }

@@ -1,6 +1,6 @@
 # settings-ui runner coverage
 
-YARD `86ccc195b866f5d751b8ef8f689065503adbe0fd`.
+YARD `886ce863633fc4daa5c9f6d2945a80f69744fd21`.
 
 Both Linux and Windows open the Settings page with Ctrl+comma and require its native pane and focused search. The existing cases retain tour-section controls, switch/choice/text persistence, Sort keyboard acceptance and popup focus restoration, invalid-number refusal, reset isolation, external file reload, schema generation, schema-link preservation, and built-in theme/font/density/proxy checks. OCR reads the page rather than the former modal crop. Advanced now exposes its nested Flag control; file-reload writes a synthetic external file directly and verifies the rendered value and Reset.
 
@@ -10,7 +10,7 @@ A person still checks the associated desktop JSON editor and completion UI (comp
 The built-in Theme fields now live on Appearance, so both runners select that page. Application settings retain their titled page under the product group; their field selectors are unchanged. Shared open evidence requires the General breadcrumb before navigation.
 
 
-S45 runner update, YARD `86ccc195b866f5d751b8ef8f689065503adbe0fd`:
+S45 runner update, YARD `886ce863633fc4daa5c9f6d2945a80f69744fd21`:
 
 - Description registration may already exist; require its INFO span, then independently verify schema output.
 
