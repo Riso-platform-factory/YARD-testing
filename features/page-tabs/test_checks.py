@@ -181,7 +181,7 @@ class TraceEvidence(unittest.TestCase):
                  message='action handled', fields=dict(extension='tour_list', action='tour_list::OpenSettingsEditorTour')),
             dict(kind='line', level='DEBUG', target='yard_shell::shell',
                  message='action handled', fields=dict(extension='tour_list', action='tour_list::OpenSettingsTour')),
-            dict(kind='line', level='ERROR', target='gpui_linux::linux::x11::client',
+            dict(kind='line', level='ERROR', target='gpui_platform_linux::linux::x11::client',
                  message='Found no xinput mouse pointers.', fields={})]
         self.write(rows)
         (self.root / 'stderr.log').write_text(

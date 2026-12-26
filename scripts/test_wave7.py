@@ -309,7 +309,7 @@ if ($value -cne 'copied' -or $script:copies -ne 1 -or $script:reads -ne 2) { thr
 
     def test_all_manifests_and_readme_use_round22_pin(self):
         root = Path(__file__).resolve().parents[1]
-        pin = "081702a69f67813acb4f53441e7f854110b8d956"
+        pin = "b6ccf700e0e42c299bd1d0656d8c341d5d8c6cb9"
         manifests = list((root / "features").glob("*/feature.json"))
         self.assertGreater(len(manifests), 60)
         for path in manifests:
@@ -322,7 +322,7 @@ if ($value -cne 'copied' -or $script:copies -ne 1 -or $script:reads -ne 2) { thr
         report = module('results')
         logs = self.home / 'clipboard-exit' / 'home' / 'logs'
         logs.mkdir(parents=True)
-        target = 'gpui_linux::linux::x11::clipboard'
+        target = 'gpui_platform_linux::linux::x11::clipboard'
         message = ('Could not hand the clipboard contents over to the clipboard manager. '
                    'The request timed out.')
         variants = (
@@ -361,7 +361,7 @@ if ($value -cne 'copied' -or $script:copies -ne 1 -or $script:reads -ne 2) { thr
         report=module('results')
         logs=self.home/'client-close'/'home'/'logs';logs.mkdir(parents=True)
         for mutation in ('valid','before-close-end','another-window','no-shutdown','wrong-message'):
-            error=dict(kind='line',t=4_000_000,group=2,level='ERROR',target='gpui_linux::linux::x11::client',message='Unknown connection error',fields={})
+            error=dict(kind='line',t=4_000_000,group=2,level='ERROR',target='gpui_platform_linux::linux::x11::client',message='Unknown connection error',fields={})
             rows=[dict(kind='group-start',t=0,id=1,name='window-open',fields={}),
                   dict(kind='group-start',t=1_000_000,id=2,name='app-shutdown',fields={}),
                   dict(kind='group-start',t=2_000_000,id=3,name='window-close',fields={'window':4294967297}),
@@ -375,7 +375,7 @@ if ($value -cne 'copied' -or $script:copies -ne 1 -or $script:reads -ne 2) { thr
             if mutation=='wrong-message':error['message'] += ' extra'
             (logs/'lifecycle.jsonl').write_text(''.join(json.dumps(r)+'\n' for r in rows),encoding='utf-8')
             (logs/'yard.log').write_text('2026-12-18T00:00:00+00:00 INFO [yard_log::diagnostic_log] yard 0.1.0 starting\n'
-                +'2026-12-18T00:00:04+00:00 ERROR [crates/gpui_linux/src/linux/x11/client.rs:2077] '+error['message']+'\n',encoding='utf-8')
+                +'2026-12-18T00:00:04+00:00 ERROR [crates/gpui_platform_linux/src/linux/x11/client.rs:2114] '+error['message']+'\n',encoding='utf-8')
             with patch.object(report,'ROOT',self.home):
                 detail,failed,*_=report.diagnostic_check('client-close','linux',None,(),check_trace_errors=True)
             self.assertEqual(failed,mutation!='valid',detail)
@@ -387,7 +387,7 @@ if ($value -cne 'copied' -or $script:copies -ne 1 -or $script:reads -ne 2) { thr
         message = 'other error during loop operation: Unknown connection error'
         for mutation in ('valid','wrong-message','no-shutdown','too-early'):
             rows = [dict(kind='group-start',t=0,id=1,name='app-running',fields={}),
-                    dict(kind='line',t=2_000_000,group=1,level='ERROR',target='gpui_linux::linux::platform',message=message,fields={}),
+                    dict(kind='line',t=2_000_000,group=1,level='ERROR',target='gpui_platform_linux::linux::platform',message=message,fields={}),
                     dict(kind='group-start',t=2_000_100,id=2,name='app-shutdown',fields={}),
                     dict(kind='run-end',t=3_000_000)]
             if mutation=='wrong-message':rows[1]['message'] += ' unexpected'
@@ -395,7 +395,7 @@ if ($value -cne 'copied' -or $script:copies -ne 1 -or $script:reads -ne 2) { thr
             if mutation=='too-early':rows[1]['t']=1
             (case/'lifecycle.jsonl').write_text(''.join(json.dumps(r)+'\n' for r in rows),encoding='utf-8')
             (case/'yard.log').write_text('2026-12-18T00:00:00+00:00 INFO [yard_log::diagnostic_log] yard 0.1.0 starting\n'
-                +'2026-12-18T00:00:03+00:00 ERROR [crates/gpui_linux/src/linux/platform.rs:673] '+rows[1]['message']+'\n',encoding='utf-8')
+                +'2026-12-18T00:00:03+00:00 ERROR [crates/gpui_platform_linux/src/linux/platform.rs:654] '+rows[1]['message']+'\n',encoding='utf-8')
             with patch.object(report,'ROOT',self.home):
                 detail,failed,*_=report.diagnostic_check('close','linux',None,(),check_trace_errors=True)
             self.assertEqual(failed,mutation!='valid',detail)
@@ -643,7 +643,7 @@ if ($value -cne 'copied' -or $script:copies -ne 1 -or $script:reads -ne 2) { thr
                         dict(kind='line', group=1, level='DEBUG', target='yard_settings', message='',
                              fields=dict(accepted=1, refused=0, outcome='loaded'))]
                 linux = scenario in ('linux-environment', 'wrong-environment-message')
-                target = 'gpui_linux::linux::x11::client' if linux else 'gpui::window'
+                target = 'gpui_platform_linux::linux::x11::client' if linux else 'gpui::window'
                 message = ('Found no xinput mouse pointers.' if linux else
                            'handling active status change for window WindowId(1v1): window not found')
                 if scenario == 'wrong-environment-message': message += ' unexpected'
@@ -1073,8 +1073,8 @@ sample_find_second_window
         start_line = '2026-12-13T14:14:51+00:00 INFO  [yard_log::diagnostic_log] yard 0.1.0 (vn.risotech.yard) starting\n'
         info_line = '2026-12-13T14:14:52+00:00 INFO  [gpui::window] Accessibility activated\n'
         err_msg = 'handling active status change for window WindowId(1v1): window not found'
-        err_late = f'2026-12-13T14:15:04+00:00 ERROR [crates/gpui/src/window.rs:2205] {err_msg}\n'
-        err_mid = f'2026-12-13T14:14:53+00:00 ERROR [crates/gpui/src/window.rs:2205] {err_msg}\n'
+        err_late = f'2026-12-13T14:15:04+00:00 ERROR [crates/gpui/src/window.rs:2474] {err_msg}\n'
+        err_mid = f'2026-12-13T14:14:53+00:00 ERROR [crates/gpui/src/window.rs:2474] {err_msg}\n'
         base_rows = [
             dict(kind='run-start', t=32, name='yard', version='0.1.0', os='windows'),
             dict(kind='group-start', t=75, id=1, name='app-running', fields={}),
@@ -1136,9 +1136,9 @@ sample_find_second_window
         hover_msg = 'handling hover status change for window WindowId(1v1): window not found'
         active_msg = 'handling active status change for window WindowId(1v1): window not found'
         unrelated_msg = 'handling focus status change for window WindowId(1v1): window not found'
-        hover_log = f'2026-12-13T20:26:48+00:00 ERROR [crates/gpui/src/window.rs:2238] {hover_msg}\n'
-        active_log = f'2026-12-13T20:26:48+00:00 ERROR [crates/gpui/src/window.rs:2205] {active_msg}\n'
-        unrelated_log = f'2026-12-13T20:26:48+00:00 ERROR [crates/gpui/src/window.rs:2238] {unrelated_msg}\n'
+        hover_log = f'2026-12-13T20:26:48+00:00 ERROR [crates/gpui/src/window.rs:2507] {hover_msg}\n'
+        active_log = f'2026-12-13T20:26:48+00:00 ERROR [crates/gpui/src/window.rs:2474] {active_msg}\n'
+        unrelated_log = f'2026-12-13T20:26:48+00:00 ERROR [crates/gpui/src/window.rs:2507] {unrelated_msg}\n'
 
         for scenario in ('after-close', 'hover-and-active-after-close', 'unflushed-close',
                          'before-close-window-open', 'different-window-still-open',
@@ -1419,7 +1419,7 @@ sample_find_second_window
 
     def test_tours_sidebar_manifest_scripts_and_s47_pin(self):
         repo = Path(__file__).parents[1]
-        pin = '081702a69f67813acb4f53441e7f854110b8d956'
+        pin = 'b6ccf700e0e42c299bd1d0656d8c341d5d8c6cb9'
         plan = features.selected_features('tours-sidebar')
         self.assertEqual(len(plan), 1)
         manifest = plan[0]
@@ -1472,7 +1472,7 @@ sample_find_second_window
             logs.mkdir(parents=True)
             rows = [
                 dict(kind='group-start', id=1, name='app-startup', fields={}),
-                dict(kind='line', t=100, group=1, level='ERROR', target='gpui_linux::linux::x11::client',
+                dict(kind='line', t=100, group=1, level='ERROR', target='gpui_platform_linux::linux::x11::client',
                      message='Found no xinput mouse pointers.', known='gpui-x11-no-xinput-pointers', fields={}),
                 dict(kind='group-start', id=2, name='app-running', fields={}),
                 dict(kind='line', t=200, group=2, level='WARN', target='yard_shell::system_events',
@@ -1487,7 +1487,7 @@ sample_find_second_window
             (logs / 'lifecycle.jsonl').write_text(''.join(json.dumps(r) + '\n' for r in rows), encoding='utf-8')
             (logs / 'yard.log').write_text(
                 '2026-12-19T10:00:00+00:00 INFO  [yard_log::diagnostic_log] yard 0.1.0 (vn.risotech.yard) starting\n'
-                '2026-12-19T10:00:00+00:00 ERROR [gpui_linux::linux::x11::client] Found no xinput mouse pointers.\n'
+                '2026-12-19T10:00:00+00:00 ERROR [gpui_platform_linux::linux::x11::client] Found no xinput mouse pointers.\n'
                 '2026-12-19T10:00:00+00:00 WARN  [yard_shell::system_events] system events: power-source unavailable\n'
                 '2026-12-19T10:00:00+00:00 WARN  [yard_shell::system_events] system events: power-saver unavailable\n'
                 '2026-12-19T10:00:00+00:00 WARN  [yard_shell::system_events] system events: network unavailable\n'
@@ -1507,7 +1507,7 @@ sample_find_second_window
                 self.assertEqual(env_count, 1)
                 md = report.render_markdown(
                     'linux', 'ubuntu-24.04', 'sys', 'https://example.invalid', 'ref', 'sha',
-                    [dict(label='tours-sidebar', commit='081702a6')],
+                    [dict(label='tours-sidebar', commit='b6ccf700')],
                     [dict(case='tours-sidebar-fresh', status='PASS', detail='ok', evidence=[],
                           environment_error_count=env_count)],
                 )
@@ -1535,7 +1535,7 @@ sample_find_second_window
 
     def test_tabs_trailing_actions_manifest_scripts_and_pin(self):
         repo = Path(__file__).parents[1]
-        pin = '081702a69f67813acb4f53441e7f854110b8d956'
+        pin = 'b6ccf700e0e42c299bd1d0656d8c341d5d8c6cb9'
         plan = features.selected_features('tabs-trailing-actions')
         self.assertEqual(len(plan), 1)
         manifest = plan[0]
@@ -1569,7 +1569,7 @@ sample_find_second_window
 
     def test_list_row_controls_manifest_scripts_and_pin(self):
         repo = Path(__file__).parents[1]
-        pin = '081702a69f67813acb4f53441e7f854110b8d956'
+        pin = 'b6ccf700e0e42c299bd1d0656d8c341d5d8c6cb9'
         plan = features.selected_features('list-row-controls')
         self.assertEqual(len(plan), 1)
         manifest = plan[0]
@@ -1601,7 +1601,7 @@ sample_find_second_window
 
     def test_text_area_grow_manifest_scripts_and_pin(self):
         repo = Path(__file__).parents[1]
-        pin = '081702a69f67813acb4f53441e7f854110b8d956'
+        pin = 'b6ccf700e0e42c299bd1d0656d8c341d5d8c6cb9'
         plan = features.selected_features('text-area-grow')
         self.assertEqual(len(plan), 1)
         manifest = plan[0]
@@ -1634,7 +1634,7 @@ sample_find_second_window
 
     def test_text_completion_manifest_scripts_and_pin(self):
         repo = Path(__file__).parents[1]
-        pin = '081702a69f67813acb4f53441e7f854110b8d956'
+        pin = 'b6ccf700e0e42c299bd1d0656d8c341d5d8c6cb9'
         plan = features.selected_features('text-completion')
         self.assertEqual(len(plan), 1)
         manifest = plan[0]
@@ -1668,7 +1668,7 @@ sample_find_second_window
     def test_markdown_manifest_scripts_and_pin(self):
         repo = Path(__file__).parents[1]
         manifest = features.selected_features('markdown')[0]
-        self.assertEqual(manifest['commit'], '081702a69f67813acb4f53441e7f854110b8d956')
+        self.assertEqual(manifest['commit'], 'b6ccf700e0e42c299bd1d0656d8c341d5d8c6cb9')
         self.assertEqual(manifest['tour'], 'MARKDOWN_TOUR')
         self.assertEqual(manifest['issues'], {'linux': 0, 'windows': 0})
         cases = ['markdown-render', 'markdown-select-copy', 'markdown-copy-code', 'markdown-stream', 'markdown-large']

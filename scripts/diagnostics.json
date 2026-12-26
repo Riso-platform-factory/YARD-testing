@@ -56,13 +56,13 @@
         {
           "target": "gpui::window",
           "message": "dispatching input for window .+: window not found",
-          "source": "gpui/src/window\\.rs:2249$",
+          "source": "gpui/src/window\\.rs:2518$",
           "match_closed_window": true
         },
         {
-          "target": "gpui_windows::platform",
+          "target": "gpui_platform_windows::window::registry",
           "message": "Invalid window handle\\. \\(0x80070578\\)",
-          "source": "gpui_windows/src/platform\\.rs:480$"
+          "source": "gpui_platform_windows/src/window/registry\\.rs:153$"
         }
       ]
     },
@@ -94,24 +94,24 @@
       },
       "patterns": [
         {
-          "target": "gpui_linux::linux::platform",
+          "target": "gpui_platform_linux::linux::platform",
           "message": "other error during loop operation: Unknown connection error",
-          "source": "^(?:crates/)?gpui_linux/src/linux/platform\\.rs:\\d+$"
+          "source": "^(?:crates/)?gpui_platform_linux/src/linux/platform\\.rs:\\d+$"
         },
         {
-          "target": "gpui_linux::linux::x11::clipboard",
+          "target": "gpui_platform_linux::linux::x11::clipboard",
           "message": "Worker thread errored with: Unknown error while interacting with the clipboard: The X11 server closed the connection",
-          "source": "^gpui_linux::linux::x11::clipboard$"
+          "source": "^gpui_platform_linux::linux::x11::clipboard$"
         },
         {
-          "target": "gpui_linux::linux::x11::window",
+          "target": "gpui_platform_linux::linux::x11::window",
           "message": "X11 DestroyWindow failure\\.: X11 connection: IOError: Unknown connection error",
-          "source": "^(?:crates/)?gpui_linux/src/linux/x11/window\\.rs:\\d+$"
+          "source": "^(?:crates/)?gpui_platform_linux/src/linux/x11/window\\.rs:\\d+$"
         },
         {
-          "target": "gpui_linux::linux::x11::client",
+          "target": "gpui_platform_linux::linux::x11::client",
           "message": "Unknown connection error",
-          "source": "^(?:crates/)?gpui_linux/src/linux/x11/client\\.rs:(?:638|2077)$",
+          "source": "^(?:crates/)?gpui_platform_linux/src/linux/x11/client\\.rs:(?:672|2114)$",
           "after_last_window_closed": true
         }
       ]
@@ -120,7 +120,7 @@
   "environment": [
     {
       "os": "linux",
-      "target": "^gpui_linux::linux::x11::client$",
+      "target": "^gpui_platform_linux::linux::x11::client$",
       "message": "Found no xinput mouse pointers\\.",
       "summary": "`Found no xinput mouse pointers` line(s). The dummy X server has no pointer device."
     },
@@ -132,7 +132,7 @@
     },
     {
       "os": "windows",
-      "target": "gpui_windows/src/platform\\.rs:",
+      "target": "gpui_platform_windows/src/system_notifications\\.rs:167$",
       "message": "The notification platform is unavailable\\. \\(0x803E0105\\)",
       "requires_dnd_toggle": true,
       "blocked_detail": "runner notification platform unavailable (0x803E0105) after a Do not disturb toggle",

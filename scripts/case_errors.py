@@ -35,7 +35,7 @@ def linux_client_shutdown(records):
         elif (kind == 'line' and shutdown and last_close is not None
               and finished == opened and not closing
               and record.get('level') == 'ERROR'
-              and record.get('target') == 'gpui_linux::linux::x11::client'
+              and record.get('target') == 'gpui_platform_linux::linux::x11::client'
               and record.get('message') == 'Unknown connection error'):
             allowed.add(number)
     return allowed, last_close if shutdown and finished == opened and not closing else None

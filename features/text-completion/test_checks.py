@@ -38,7 +38,7 @@ from checks import (
 )
 
 REPO = Path(__file__).resolve().parents[2]
-PIN = '081702a69f67813acb4f53441e7f854110b8d956'
+PIN = 'b6ccf700e0e42c299bd1d0656d8c341d5d8c6cb9'
 
 
 def make_roles(system):
@@ -779,7 +779,7 @@ class CompleteTracePrivacyAndReportTests(unittest.TestCase):
     def test_windows_yard2_known_close_issue_allowed_and_unclosed_rejected(self):
         err_msg = 'handling active status change for window WindowId(1v1): window not found'
         yard2_log = (
-            '2026-12-21T03:00:05+00:00 ERROR [crates/gpui/src/window.rs:2205] '
+            '2026-12-21T03:00:05+00:00 ERROR [crates/gpui/src/window.rs:2474] '
             + err_msg + '\n'
         )
         base = [

@@ -423,7 +423,7 @@ def diagnostic_check(name, os_name, preflight, expected_errors, check_trace_erro
         # the headless runner: it has no clipboard manager for GPUI's exit offer.
         environment_rules.append({
             "level": "WARN",
-            "target": r"^gpui_linux::linux::x11::clipboard$",
+            "target": r"^gpui_platform_linux::linux::x11::clipboard$",
             "message": re.escape(
                 "Could not hand the clipboard contents over to the clipboard manager. "
                 "The request timed out."
@@ -479,9 +479,9 @@ def diagnostic_check(name, os_name, preflight, expected_errors, check_trace_erro
             except json.JSONDecodeError: continue
             if record.get('kind')=='line' and record.get('level')=='ERROR':
                 exact = (
-                    ('gpui_linux::linux::platform','other error during loop operation: Unknown connection error'),
-                    ('gpui_linux::linux::x11::clipboard','Worker thread errored with: Unknown error while interacting with the clipboard: The X11 server closed the connection'),
-                    ('gpui_linux::linux::x11::window','X11 DestroyWindow failure.: X11 connection: IOError: Unknown connection error'),
+                    ('gpui_platform_linux::linux::platform','other error during loop operation: Unknown connection error'),
+                    ('gpui_platform_linux::linux::x11::clipboard','Worker thread errored with: Unknown error while interacting with the clipboard: The X11 server closed the connection'),
+                    ('gpui_platform_linux::linux::x11::window','X11 DestroyWindow failure.: X11 connection: IOError: Unknown connection error'),
                 )
                 for index,(target,message) in enumerate(exact):
                     if record.get('target')==target and record.get('message')==message:
@@ -579,12 +579,12 @@ def diagnostic_check(name, os_name, preflight, expected_errors, check_trace_erro
             # Only the exact terminal X11 disconnect lines after confirmed shutdown.
             start_ts = parse_iso_timestamp(run_lines[0][1].split(None, 1)[0]) if run_lines else None
             patterns = (
-                (r'(?:crates/)?gpui_linux/src/linux/platform\.rs:\d+', 'other error during loop operation: Unknown connection error'),
-                (r'gpui_linux::linux::x11::clipboard', 'Worker thread errored with: Unknown error while interacting with the clipboard: The X11 server closed the connection'),
-                (r'(?:crates/)?gpui_linux/src/linux/x11/window\.rs:\d+', 'X11 DestroyWindow failure.: X11 connection: IOError: Unknown connection error'),
+                (r'(?:crates/)?gpui_platform_linux/src/linux/platform\.rs:\d+', 'other error during loop operation: Unknown connection error'),
+                (r'gpui_platform_linux::linux::x11::clipboard', 'Worker thread errored with: Unknown error while interacting with the clipboard: The X11 server closed the connection'),
+                (r'(?:crates/)?gpui_platform_linux/src/linux/x11/window\.rs:\d+', 'X11 DestroyWindow failure.: X11 connection: IOError: Unknown connection error'),
             )
             if linux_last_close_t is not None:
-                patterns += ((r'(?:crates/)?gpui_linux/src/linux/x11/client\.rs:(?:638|2077)', 'Unknown connection error'),)
+                patterns += ((r'(?:crates/)?gpui_platform_linux/src/linux/x11/client\.rs:(?:672|2114)', 'Unknown connection error'),)
             for index in range(len(run_lines)-1, -1, -1):
                 match = re.fullmatch(r'(\S+)\s+ERROR\s+\[([^]]+)\]\s+(.*)', run_lines[index][1])
                 if not match: break

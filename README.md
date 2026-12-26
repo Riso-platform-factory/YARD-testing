@@ -117,44 +117,44 @@ Wave 7's newest selection is in `features.txt`. Its new cases are explicitly nam
 
 ## How to run a feature's cases
 
-All executable feature manifests are pinned to YARD `081702a69f67813acb4f53441e7f854110b8d956`. This includes window-session bounds safety, theme derivation, a file-watch test timing fix, the layout fixes for tab drags, zoom reset, and lost focus, the data store's per-extension queue, one save queue for the session, window bounds, state file and extension stores (a failed write is written again later), `unbind` in keymap.json (all checked by `three-system-checks-shell-tests`), the form controls' disabled dropdown and accessibility Click on number field step buttons and tabs, and the same focus, field accessibility and tooltip hooks on every form control with the date pickers' test recording left out of release builds, and `yard_ui` tests that no longer depend on a Windows checkout's line endings or path separators, and Shift+Down in rendered Markdown that enters the next block once from a block separator (`three-system-checks-shell-tests` runs `yard_ui`'s tests), a desktop start test that no longer fails when a profile file is renamed during its snapshot, YARD moving the window from blank title bar space on macOS, date and time pickers that commit a valid draft when focus leaves, a broken keymap.json that keeps the last shortcuts with one keyed warning toast, form control setters with a slider drag that ends when its release was lost, the status bar showing the keys of a shortcut that waits for its next key, buttons that truncate, fill their column, and show a loading state, buttons whose callback gets the click event and that show their action's live shortcut, a toggle-button group that also draws the time picker's AM/PM, labels cut at their start or middle, a control the application writes that joins toolbars and list rows, the focus moving to the neighbour after Hide, a zoomed node drawn as a card with Zoom Out, shortcuts listed and changed in keymap.json by the app and on a Shortcuts page in Settings, Zed's patched calloop and khronos-egl, test loggers installed before `main` in every test binary (`three-system-checks-shell-tests` runs `yard_shell` and `yard_ui`'s converted tests), a markdown stress test with the default 30 s deadline (`three-system-checks-shell-tests` runs `yard_keymap` and `yard_ui`'s tests), and the move to the GPUI that Zed uses (`zed-industries/gpui` `ae352876`) with windows that open asynchronously (`three-system-checks-shell-tests` runs `yard_shell` and `yard_ui`'s tests). Runner evidence must be collected again at this pin.
+All executable feature manifests are pinned to YARD `b6ccf700e0e42c299bd1d0656d8c341d5d8c6cb9`. This includes window-session bounds safety, theme derivation, a file-watch test timing fix, the layout fixes for tab drags, zoom reset, and lost focus, the data store's per-extension queue, one save queue for the session, window bounds, state file and extension stores (a failed write is written again later), `unbind` in keymap.json (all checked by `three-system-checks-shell-tests`), the form controls' disabled dropdown and accessibility Click on number field step buttons and tabs, and the same focus, field accessibility and tooltip hooks on every form control with the date pickers' test recording left out of release builds, and `yard_ui` tests that no longer depend on a Windows checkout's line endings or path separators, and Shift+Down in rendered Markdown that enters the next block once from a block separator (`three-system-checks-shell-tests` runs `yard_ui`'s tests), a desktop start test that no longer fails when a profile file is renamed during its snapshot, YARD moving the window from blank title bar space on macOS, date and time pickers that commit a valid draft when focus leaves, a broken keymap.json that keeps the last shortcuts with one keyed warning toast, form control setters with a slider drag that ends when its release was lost, the status bar showing the keys of a shortcut that waits for its next key, buttons that truncate, fill their column, and show a loading state, buttons whose callback gets the click event and that show their action's live shortcut, a toggle-button group that also draws the time picker's AM/PM, labels cut at their start or middle, a control the application writes that joins toolbars and list rows, the focus moving to the neighbour after Hide, a zoomed node drawn as a card with Zoom Out, shortcuts listed and changed in keymap.json by the app and on a Shortcuts page in Settings, Zed's patched calloop and khronos-egl, test loggers installed before `main` in every test binary (`three-system-checks-shell-tests` runs `yard_shell` and `yard_ui`'s converted tests), a markdown stress test with the default 30 s deadline (`three-system-checks-shell-tests` runs `yard_keymap` and `yard_ui`'s tests), and the move to the GPUI that Zed uses (`zed-industries/gpui` `ae352876`) with windows that open asynchronously (`three-system-checks-shell-tests` runs `yard_shell` and `yard_ui`'s tests), and the Linux and Windows builds fixed after that move: the window icon, list and tab positions for screen readers counted from 1, and the cursor kept visible while typing on Windows (`three-system-checks-shell-tests` runs `yard_shell` and `yard_ui`'s tests). Runner evidence must be collected again at this pin.
 
 | Feature | Commit | Variable |
 |---|---|---|
-| `file-dialogs` | `081702a6` | `FILE_DIALOG_TOUR` |
-| `os-notifications` | `081702a6` | `NOTIFICATION_TOUR` |
-| `extension-toggle` | `081702a6` | `TOGGLE_TOUR` (`on`; the cases are settings, not values) |
-| `data-store` | `081702a6` | `DATA_TOUR` (`on`, `old`, `peek`) |
-| `close-guard` | `081702a6` | `CLOSE_TOUR` (`on`, `cancel`) |
-| `http-client` | `081702a6` | `HTTP_TOUR` (a URL) |
-| `external-open` | `081702a6` | `EXTERNAL_OPEN_TOUR` (`1`) |
-| `extension-test-kit` | `081702a6` | none: runs `cargo test -p yard_test -p command_palette` |
-| `secrets` | `081702a6` | `SECRETS_TOUR` (`1`) |
-| `tray` | `081702a6` | `TRAY_TOUR` (`1`) |
-| `settings-ui` | `081702a6` | `SETTINGS_EDITOR_TOUR` (`1`) |
-| `i18n` | `081702a6` | `I18N_TOUR` (`1`) |
-| `file-associations` | `081702a6` | `FILE_OPEN_TOUR` (`on`), with file paths after `dev` |
-| `app-lifecycle` | `081702a6` | `LIFECYCLE_TOUR` (`keep-alive`, `quit`) |
-| `data-migrations` | `081702a6` | `MIGRATE_TOUR` (`newer`, `corrupt`, `old`, `clean`) |
-| `cache-dir` | `081702a6` | `CACHE_TOUR` (`1`) |
-| `keyboard-navigation` | `081702a6` | `KEYBOARD_NAV_TOUR` (`controls`, `modal`, `composites`) |
-| `a11y-preferences` | `081702a6` | `A11Y_PREFS_TOUR` (`on`) |
-| `keyboard-layouts` | `081702a6` | `KEYBOARD_LAYOUT_TOUR` (`1`) |
-| `theme-color-registry` | `081702a6` | `COLORS_TOUR` (`on`) |
-| `vscode-themes` | `081702a6` | `THEMES_TOUR` (`on`) |
-| `icon-registry` | `081702a6` | `ICONS_TOUR` (`on`) |
-| `window-bars` | `081702a6` | `WINDOW_BARS_TOUR` (`plain`, `joined`) |
-| `text-area` | `081702a6` | `TEXT_AREA_TOUR` (`1`) |
-| `form-controls` | `081702a6` | `FORM_CONTROLS_TOUR` (`1`) |
-| `context-menu` | `081702a6` | `CONTEXT_MENU_TOUR` (`1`) |
-| `app-menu-bar` | `081702a6` | `APP_MENU_BAR_TOUR` (`1`) |
-| `ui-design-rules` | `081702a6` | `CONTEXT_MENU_TOUR`, `FORM_CONTROLS_TOUR`, `APP_MENU_BAR_TOUR`, `TEXT_AREA_TOUR` (`1`) |
+| `file-dialogs` | `b6ccf700` | `FILE_DIALOG_TOUR` |
+| `os-notifications` | `b6ccf700` | `NOTIFICATION_TOUR` |
+| `extension-toggle` | `b6ccf700` | `TOGGLE_TOUR` (`on`; the cases are settings, not values) |
+| `data-store` | `b6ccf700` | `DATA_TOUR` (`on`, `old`, `peek`) |
+| `close-guard` | `b6ccf700` | `CLOSE_TOUR` (`on`, `cancel`) |
+| `http-client` | `b6ccf700` | `HTTP_TOUR` (a URL) |
+| `external-open` | `b6ccf700` | `EXTERNAL_OPEN_TOUR` (`1`) |
+| `extension-test-kit` | `b6ccf700` | none: runs `cargo test -p yard_test -p command_palette` |
+| `secrets` | `b6ccf700` | `SECRETS_TOUR` (`1`) |
+| `tray` | `b6ccf700` | `TRAY_TOUR` (`1`) |
+| `settings-ui` | `b6ccf700` | `SETTINGS_EDITOR_TOUR` (`1`) |
+| `i18n` | `b6ccf700` | `I18N_TOUR` (`1`) |
+| `file-associations` | `b6ccf700` | `FILE_OPEN_TOUR` (`on`), with file paths after `dev` |
+| `app-lifecycle` | `b6ccf700` | `LIFECYCLE_TOUR` (`keep-alive`, `quit`) |
+| `data-migrations` | `b6ccf700` | `MIGRATE_TOUR` (`newer`, `corrupt`, `old`, `clean`) |
+| `cache-dir` | `b6ccf700` | `CACHE_TOUR` (`1`) |
+| `keyboard-navigation` | `b6ccf700` | `KEYBOARD_NAV_TOUR` (`controls`, `modal`, `composites`) |
+| `a11y-preferences` | `b6ccf700` | `A11Y_PREFS_TOUR` (`on`) |
+| `keyboard-layouts` | `b6ccf700` | `KEYBOARD_LAYOUT_TOUR` (`1`) |
+| `theme-color-registry` | `b6ccf700` | `COLORS_TOUR` (`on`) |
+| `vscode-themes` | `b6ccf700` | `THEMES_TOUR` (`on`) |
+| `icon-registry` | `b6ccf700` | `ICONS_TOUR` (`on`) |
+| `window-bars` | `b6ccf700` | `WINDOW_BARS_TOUR` (`plain`, `joined`) |
+| `text-area` | `b6ccf700` | `TEXT_AREA_TOUR` (`1`) |
+| `form-controls` | `b6ccf700` | `FORM_CONTROLS_TOUR` (`1`) |
+| `context-menu` | `b6ccf700` | `CONTEXT_MENU_TOUR` (`1`) |
+| `app-menu-bar` | `b6ccf700` | `APP_MENU_BAR_TOUR` (`1`) |
+| `ui-design-rules` | `b6ccf700` | `CONTEXT_MENU_TOUR`, `FORM_CONTROLS_TOUR`, `APP_MENU_BAR_TOUR`, `TEXT_AREA_TOUR` (`1`) |
 
 Linux (bash):
 
 ```sh
 git clone https://github.com/Riso-platform-factory/YARD.git && cd YARD
-git checkout 081702a69f67813acb4f53441e7f854110b8d956
+git checkout b6ccf700e0e42c299bd1d0656d8c341d5d8c6cb9
 NOTIFICATION_TOUR=simple cargo run dev
 ```
 
@@ -162,7 +162,7 @@ Windows (PowerShell):
 
 ```powershell
 git clone https://github.com/Riso-platform-factory/YARD.git; cd YARD
-git checkout 081702a69f67813acb4f53441e7f854110b8d956
+git checkout b6ccf700e0e42c299bd1d0656d8c341d5d8c6cb9
 $env:NOTIFICATION_TOUR = "simple"; cargo run dev
 ```
 

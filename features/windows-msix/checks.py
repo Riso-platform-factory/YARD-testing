@@ -96,14 +96,14 @@ KNOWN_CLOSE_TRACE_ERRORS = (
     ("gpui::window", re.compile(r"handling active status change for window .+: window not found")),
     ("gpui::window", re.compile(r"handling hover status change for window .+: window not found")),
     ("gpui::window", re.compile(r"dispatching input for window .+: window not found")),
-    ("gpui_windows::platform", re.compile(r"Invalid window handle\. \(0x80070578\)")),
+    ("gpui_platform_windows::window::registry", re.compile(r"Invalid window handle\. \(0x80070578\)")),
     ("gpui::app", re.compile(r"timed out waiting on app_will_quit")),
 )
 KNOWN_CLOSE_LOG_ERRORS = (
     (re.compile(r"gpui/src/window\.rs:"), re.compile(r"handling active status change for window .+: window not found")),
     (re.compile(r"gpui/src/window\.rs:"), re.compile(r"handling hover status change for window .+: window not found")),
-    (re.compile(r"gpui/src/window\.rs:2249$"), re.compile(r"dispatching input for window .+: window not found")),
-    (re.compile(r"gpui_windows/src/platform\.rs:480$"), re.compile(r"Invalid window handle\. \(0x80070578\)")),
+    (re.compile(r"gpui/src/window\.rs:2518$"), re.compile(r"dispatching input for window .+: window not found")),
+    (re.compile(r"gpui_platform_windows/src/window/registry\.rs:153$"), re.compile(r"Invalid window handle\. \(0x80070578\)")),
     (re.compile(r"^gpui::app$"), re.compile(r"timed out waiting on app_will_quit")),
 )
 DIAGNOSTIC_LOG_LINE_RE = re.compile(r"^\S+\s+(TRACE|DEBUG|INFO|WARN|ERROR)\s+\[([^\]]+)\]\s*(.*)$")

@@ -24,7 +24,7 @@ class Checks(unittest.TestCase):
   with tempfile.TemporaryDirectory() as temporary:
    logs=Path(temporary)/'home/logs';logs.mkdir(parents=True)
    (logs/'lifecycle.jsonl').write_text('')
-   (logs/'yard.log').write_text('2026-12-21T03:00:00+00:00 ERROR [gpui_windows::clipboard] Failed to open clipboard: Access is denied.\n')
+   (logs/'yard.log').write_text('2026-12-21T03:00:00+00:00 ERROR [gpui_platform_windows::clipboard] Failed to open clipboard: Access is denied.\n')
    with self.assertRaises(AssertionError): c.diagnostic_check(temporary,'windows')
  def test_code_exact(self):
   c.clipboard_check(c.CODE,'copy-code')
@@ -104,14 +104,14 @@ class Checks(unittest.TestCase):
    (logs/'lifecycle.jsonl').write_text('')
    log=logs/'yard.log'
    prefix='2026-12-21T03:00:00+00:00 '
-   log.write_text(prefix+'INFO [yard_log::diagnostic_log] yard starting\n'+prefix+'ERROR [gpui_linux::linux::x11::client] Found no xinput mouse pointers.\n')
+   log.write_text(prefix+'INFO [yard_log::diagnostic_log] yard starting\n'+prefix+'ERROR [gpui_platform_linux::linux::x11::client] Found no xinput mouse pointers.\n')
    c.diagnostic_check(d,'linux')
    log.write_text(prefix+'WARN [yard_shell::system_events] system events: network unavailable\n')
    c.diagnostic_check(d,'linux')
-   log.write_text(prefix+'WARN [gpui_linux::linux::x11::clipboard] Could not hand the clipboard contents over to the clipboard manager. The request timed out.\n')
+   log.write_text(prefix+'WARN [gpui_platform_linux::linux::x11::clipboard] Could not hand the clipboard contents over to the clipboard manager. The request timed out.\n')
    c.diagnostic_check(d,'linux')
    for message in ('unknown problem','Could not hand the clipboard contents over to the clipboard manager. The request timed out. unexpected'):
-    log.write_text(prefix+'WARN [gpui_linux::linux::x11::clipboard] '+message+'\n')
+    log.write_text(prefix+'WARN [gpui_platform_linux::linux::x11::clipboard] '+message+'\n')
     with self.assertRaises(AssertionError): c.diagnostic_check(d,'linux')
 
  def test_windows_uses_button_role_and_preserves_python_failure(self):

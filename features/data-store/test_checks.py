@@ -309,9 +309,9 @@ if data_capture missing missing; then exit 3; fi
         message = ("Could not hand the clipboard contents over to the clipboard manager. "
                    "The request timed out.")
         self.diagnostic += ("2026-12-22T00:00:01+00:00 WARN "
-                            "[gpui_linux::linux::x11::clipboard] " + message + "\n")
+                            "[gpui_platform_linux::linux::x11::clipboard] " + message + "\n")
         self.rows.insert(-1, dict(kind="line", group=1, level="WARN", fields={},
-                                  target="gpui_linux::linux::x11::clipboard", message=message))
+                                  target="gpui_platform_linux::linux::x11::clipboard", message=message))
         self.verify()
 
     def test_data_open_never_exposes_a_folder(self):

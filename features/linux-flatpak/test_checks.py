@@ -15,7 +15,7 @@ from unittest.mock import patch
 
 FEATURE_DIR = Path(__file__).resolve().parent
 REPO = FEATURE_DIR.parents[1]
-EXPECTED_COMMIT = "081702a69f67813acb4f53441e7f854110b8d956"
+EXPECTED_COMMIT = "b6ccf700e0e42c299bd1d0656d8c341d5d8c6cb9"
 
 
 def load_module(name, path):
@@ -1644,7 +1644,7 @@ class LinuxFlatpakTests(unittest.TestCase):
             {"kind": "group-end", "t": 4, "id": 1, "outcome": "success"},
             {"kind": "group-start", "t": 5, "id": 2, "name": "window-open", "fields": {}},
             {"kind": "line", "t": 6, "group": 2, "level": "ERROR",
-             "target": "gpui_linux::linux::x11::client",
+             "target": "gpui_platform_linux::linux::x11::client",
              "message": "Found no xinput mouse pointers.", "fields": {}},
             {"kind": "group-end", "t": 7, "id": 2, "outcome": "success"},
             {"kind": "group-start", "t": 8, "id": 3, "name": "update-check", "fields": {"current": "0.1.0"}},
@@ -1655,7 +1655,7 @@ class LinuxFlatpakTests(unittest.TestCase):
         ]
         ok_diag = (
             "2026-12-14T16:00:00Z INFO  [yard_log::diagnostic_log] yard 0.1.0 (vn.risotech.yard) starting\n"
-            "2026-12-14T16:00:01Z ERROR [gpui_linux::linux::x11::client] Found no xinput mouse pointers.\n"
+            "2026-12-14T16:00:01Z ERROR [gpui_platform_linux::linux::x11::client] Found no xinput mouse pointers.\n"
         )
         summary = checks.verify_flatpak_run_trace(
             jsonl(base_records), ok_diag, product=product, expected_logs_dir=logs_dir,

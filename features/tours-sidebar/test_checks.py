@@ -262,7 +262,7 @@ class TraceTests(unittest.TestCase):
         # Linux: known xinput ERROR + runner-only system_events unavailable WARNs pass.
         linux_entries = [
             dict(kind='group-start', id=1, name='app-startup', fields={}),
-            dict(kind='line', t=100, group=1, level='ERROR', target='gpui_linux::linux::x11::client',
+            dict(kind='line', t=100, group=1, level='ERROR', target='gpui_platform_linux::linux::x11::client',
                  message='Found no xinput mouse pointers.', known='gpui-x11-no-xinput-pointers', fields={}),
             dict(kind='group-start', id=2, name='tour-list-view', fields={}),
             dict(kind='group-start', id=3, name='app-running', fields={}),
@@ -277,7 +277,7 @@ class TraceTests(unittest.TestCase):
         ]
         linux_log = (
             '2026-12-19T10:00:00+00:00 INFO  [yard_log::diagnostic_log] yard 0.1.0 (vn.risotech.yard) starting\n'
-            '2026-12-19T10:00:00+00:00 ERROR [gpui_linux::linux::x11::client] Found no xinput mouse pointers.\n'
+            '2026-12-19T10:00:00+00:00 ERROR [gpui_platform_linux::linux::x11::client] Found no xinput mouse pointers.\n'
             '2026-12-19T10:00:00+00:00 WARN  [yard_shell::system_events] system events: power-source unavailable\n'
             '2026-12-19T10:00:00+00:00 WARN  [yard_shell::system_events] system events: power-saver unavailable\n'
             '2026-12-19T10:00:00+00:00 WARN  [yard_shell::system_events] system events: network unavailable\n'
@@ -305,7 +305,7 @@ class TraceTests(unittest.TestCase):
         ]
         win_log = (
             '2026-12-19T10:00:00+00:00 INFO  [yard_log::diagnostic_log] yard 0.1.0 (vn.risotech.yard) starting\n'
-            '2026-12-19T10:00:01+00:00 ERROR [crates/gpui/src/window.rs:2205] '
+            '2026-12-19T10:00:01+00:00 ERROR [crates/gpui/src/window.rs:2474] '
             'handling active status change for window WindowId(1v1): window not found\n'
         )
         with tempfile.TemporaryDirectory() as tmp:

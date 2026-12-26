@@ -97,7 +97,7 @@ EXPECTED_NON_FLATHUB_LINT_ERRORS = {
     ),
 }
 LINUX_ENV_ERROR_RULES = (
-    ("gpui_linux::linux::x11::client", "Found no xinput mouse pointers."),
+    ("gpui_platform_linux::linux::x11::client", "Found no xinput mouse pointers."),
 )
 
 DIAGNOSTIC_ERROR_RE = re.compile(r"^\S+\s+ERROR\s+\[", re.MULTILINE)
