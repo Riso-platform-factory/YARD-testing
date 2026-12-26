@@ -97,17 +97,47 @@ function Invoke-GroupsKeyboard([string]$Locale, [string]$InitialPage='general') 
     Capture "$Locale-keyboard" $script:yardWindow
     [Windows.Forms.SendKeys]::SendWait('^w')
 }
+function Invoke-GroupsShortcuts([string]$Locale) {
+    $page, $search, $change, $restore = if ($Locale -eq 'vi') {
+        'Phím tắt', 'Tìm cài đặt', 'Thay đổi phím tắt cho', 'Khôi phục phím tắt cho'
+    } else {
+        'Shortcuts', 'Search settings', 'Change shortcut for', 'Restore shortcut for'
+    }
+    Assert-Groups page general $Locale
+    Click-GroupsNode $page ([System.Windows.Automation.ControlType]::ListItem)
+    Assert-Groups page shortcuts $Locale
+    Click-GroupsNode $search ([System.Windows.Automation.ControlType]::Edit)
+    [Windows.Forms.SendKeys]::SendWait('focus')
+    Assert-Groups shortcut-list shortcuts $Locale
+    Capture "$Locale-shortcuts" $script:yardWindow
+    [Windows.Forms.SendKeys]::SendWait('down')
+    Assert-Groups shortcut-ready shortcuts $Locale
+    Click-GroupsNode "$change yard: focus down" ([System.Windows.Automation.ControlType]::Button)
+    Assert-Groups shortcut-capture shortcuts $Locale
+    [Windows.Forms.SendKeys]::SendWait('^j^g{ENTER}')
+    Assert-Groups shortcut-saved shortcuts $Locale
+    Invoke-GroupsCheck keymap $caseDir saved
+    Capture "$Locale-shortcut-saved" $script:yardWindow
+    Click-GroupsNode "$restore yard: focus down" ([System.Windows.Automation.ControlType]::Button)
+    Assert-Groups shortcut-restored shortcuts $Locale
+    Invoke-GroupsCheck keymap $caseDir restored
+    [Windows.Forms.SendKeys]::SendWait('^w')
+}
 function Run-FeatureCase([string]$Name) {
     [void](Run-Case $Name {
         Set-GroupsLocale en
         & python (Join-Path $PSScriptRoot '../theme-color-registry/checks.py') write-settings (Join-Path $caseDir home) 'base64:eyJsYW5ndWFnZSI6eyJsb2NhbGUiOiJlbiJ9LCJ0aGVtZSI6eyJtb2RlIjoiZGFyayJ9fQ=='
         if ($LASTEXITCODE -ne 0) { throw 'Dark palette fixture failed' }
         try {
+            $locale = if ($Name -eq 'settings-groups-shortcuts-vi') { 'vi' } else { 'en' }
+            if ($locale -eq 'vi') { Set-GroupsLocale vi }
             Start-Yard $feature.tour 1
             Trace a11y-tour-init
             Focus-Window $script:yardHandle
             [Windows.Forms.SendKeys]::SendWait('^,')
-            if ($Name -eq 'settings-groups-keyboard-a11y') {
+            if ($Name -like 'settings-groups-shortcuts*') {
+                Invoke-GroupsShortcuts $locale
+            } elseif ($Name -eq 'settings-groups-keyboard-a11y') {
                 Invoke-GroupsKeyboard en
                 Set-GroupsLocale vi
                 [Windows.Forms.SendKeys]::SendWait('^,')

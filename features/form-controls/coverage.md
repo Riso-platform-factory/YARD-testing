@@ -1,6 +1,14 @@
-# NumberField typed stepping
+# Form controls
 
 Pin: `ea969f8109282ce34607d32e2a6db1edf9299cfb`.
+
+## Slider input on Linux and Windows
+
+| Case | What the runner checks | Outside coverage |
+|---|---|---|
+| `fc-sliders` | After keyboard stepping returns Volume to 50, drag its centred thumb right to 80% with xdotool or Win32 SendInput and SetCursorPos. AT-SPI Value or UIA RangeValue must increase by more than 10 and stay unchanged after an unpressed move back to 20%. Also check keyboard limits, endpoint crops, track dragging, clamping and the disabled slider. | Exact pixel-to-value mapping, intermediate events, touch input and commit counts. |
+
+## NumberField typed stepping
 
 `fc-number-typed-stepping` runs on Linux and Windows with fresh tour state.
 It types without Enter and verifies these transitions in Font size (6–72):

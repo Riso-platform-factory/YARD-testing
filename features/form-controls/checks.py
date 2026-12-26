@@ -316,9 +316,20 @@ def check_trace(args):
     raise SystemExit(f"Unknown trace check mode {mode!r}")
 
 
+def check_thumb_drag(before, released, moved):
+    # At 50 the thumb is centred even with the track's symmetric padding.
+    if before != 50 or not before + 10 < released <= 100:
+        raise SystemExit(f"Rightward Volume thumb drag failed: {before} -> {released}")
+    if moved != released:
+        raise SystemExit(f"Volume followed the pointer after release: {released} -> {moved}")
+    print(f"Volume thumb drag: {before} -> {released}, after unpressed move: {moved}")
+
+
 def main():
     cmd = sys.argv[1]
-    if cmd == "ring":
+    if cmd == "thumb-drag":
+        check_thumb_drag(*map(float, sys.argv[2:]))
+    elif cmd == "ring":
         check_ring(sys.argv[2:])
     elif cmd == "diff-images":
         check_diff_images(sys.argv[2:])

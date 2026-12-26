@@ -271,6 +271,27 @@ function Invoke-TabActionsDropStep([string]$TreeJsonPath, [int]$Step) {
     [System.Windows.Forms.Application]::DoEvents()
 }
 
+function Invoke-TabActionsZoom {
+    $initial = Assert-TabActions zoom-initial
+    $point = (Invoke-TabActionsPython zoom-tab $initial.path) | ConvertFrom-Json
+    Focus-Window $script:yardHandle
+    [void](Assert-PointInWindowAndWorkArea $point.x $point.y $script:yardHandle 'Tab c')
+    [DesktopInput]::ClickWithSendInput($point.x, $point.y)
+    [void](Assert-TabActions zoom-selected)
+    # Click in the body below c so Shift+Escape targets the leaf, not its tab bar.
+    $window = $script:yardWindow.Current.BoundingRectangle
+    $y = [int]($window.Top + $window.Height / 2)
+    [void](Assert-PointInWindowAndWorkArea $point.x $y $script:yardHandle 'Card c')
+    [DesktopInput]::ClickWithSendInput($point.x, $y)
+    Send-TabActionsKey Escape @('Shift')
+    [void](Assert-TabActions zoom-card)
+    $button = Get-TabActionsNode 'Zoom Out' 'ControlType.Button'
+    $invoke = Get-Pattern $button ([System.Windows.Automation.InvokePattern]::Pattern)
+    if (-not $invoke) { throw 'Zoom Out lacks InvokePattern' }
+    $invoke.Invoke()
+    [void](Assert-TabActions zoom-restored)
+}
+
 function Set-TabActionsLocale([string]$Locale) {
     & python -X utf8 (Join-Path $tabActionsRoot '../i18n/checks.py') seed (Join-Path $caseDir home) $Locale
     if ($LASTEXITCODE -ne 0) { throw "Locale fixture failed for '$Locale'" }
@@ -292,8 +313,10 @@ function Run-FeatureCase([string]$Name) {
     [void](Run-Case $Name {
         $slug = $Name.Substring('tab-actions-'.Length)
         Set-TabActionsLocale en
-        Start-Yard $feature.tour 'tab-actions'
+        $tourValue = if ($slug -eq 'zoom') { 'zoom' } else { 'tab-actions' }
+        Start-Yard $feature.tour $tourValue
         switch ($Name) {
+            tab-actions-zoom { Invoke-TabActionsZoom }
             tab-actions-layout {
                 [void](Assert-TabActions layout)
             }

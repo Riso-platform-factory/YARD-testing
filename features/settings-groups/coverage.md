@@ -1,8 +1,8 @@
 # settings-groups (S44)
 
-Pinned YARD: `02b0d9430cff9acab245314a063e5435951af9a9` (S44 `1b07f4b` plus the coordinator-requested menu_bar headless test fix; no production change).
+Pinned YARD `ea969f8109282ce34607d32e2a6db1edf9299cfb`.
 
-Both Linux and Windows run five cases using real keys and pointer clicks inside the YARD window. AT-SPI/UIA only observe the tree. Each case uses an isolated home, restores the English fixture and default theme, and closes the Settings tab and every YARD window. No external system settings change.
+Both Linux and Windows run seven cases using real keys and pointer clicks inside the YARD window. AT-SPI/UIA only observe the tree. Each case uses an isolated home, restores the English fixture and default theme, and closes the Settings tab and every YARD window. No external system settings change.
 
 | Case | Evidence |
 | --- | --- |
@@ -11,12 +11,16 @@ Both Linux and Windows run five cases using real keys and pointer clicks inside 
 | settings-groups-advanced | Initially collapsed native expanded state; keyboard Tab/Enter expands, pointer click collapses; screenshots and native expanded state in both adapters. |
 | settings-groups-keyboard-a11y | Down and Up traverse all six pages, selection follows focus, group headings skipped, Enter selection, Tab enters a page control; exact English and Vietnamese names, breadcrumb and descriptions. |
 | settings-groups-trace | Appearance and Network `settings-page-select` groups with only `page`; all finished JSONL, diagnostic rotations, stdout and stderr scanned for query/value sentinels, all line fields checked for value/search text keys, and `settings-*` / `settings_editor` trace events checked for `system`. |
+| settings-groups-shortcuts | Open Shortcuts and filter by `focus`. Verify Focus Down and Focus Left keys within their list rows and capture the page. Narrow to `focusdown`, click Change, wait for capture, type Ctrl+J then Ctrl+G and press Enter. Check the new row label, Restore button, Shell binding and default unbind for `yard::FocusDown` in `home/config/keymap.json`. Restore must clear both entries and bring back the default keys. Keep before-restore and after-restore keymap snapshots. |
+| settings-groups-shortcuts-vi | Repeat the full edit and restore in an isolated Vietnamese home using Phím tắt, Thay đổi, the Vietnamese capture prompt and Khôi phục. The action title uses the editor’s fallback `yard: focus down` in both languages. |
+
+The shortcut cases exclude conflict handling, Remove, cancellation, malformed keymaps, persistence across restarts and dispatching the edited shortcut.
 
 The lifecycle GroupStart schema has no level member at this pin. The pinned editor source uses `tracing::info_span!("settings-page-select", page = key)`; runtime evidence proves group identity and fields but cannot independently distinguish INFO from another span level. An explicit level is checked if a future recorder supplies it. Neither synthetic unit evidence nor source inspection claims a native Linux/Windows run.
 
 The Advanced case strictly requires the native expanded state on Windows (`ExpandCollapsePattern`). On Linux, the pinned AccessKit AT-SPI adapter (`accesskit_atspi_common` 0.19.1) never maps `Expandable`/`Expanded`; this is tracked as [YARD#85](https://github.com/Riso-platform-factory/YARD/issues/85). Linux `settings-groups-advanced` checks keyboard Tab reach, verifies the focused Advanced button lies within window bounds per `docs/src/development/settings-groups.md:70`, verifies `Color customizations` appears on Enter and disappears on pointer click, records the missing AT-SPI states in `settings-groups-advanced-result.json` and `checks.txt`, and ends `BLOCKED` (not `FAIL`) when all other checks pass. Both Linux and Windows fail before clicking with `"Focused Advanced button not scrolled into view (settings-groups.md:70)"` if the focused Advanced button lies outside the visible area (window bounds, and on Windows also the screen work area clear of the taskbar) after Tab; Windows `Start-Yard` fits the YARD window into the screen work area before driving it, and pointer clicks fail naming `"under the taskbar"` if a target centre lies outside the work area. In `settings-groups-keyboard-a11y`, the Vietnamese phase expects the `Appearance` (`Giao diện`) page left selected by the English phase before clicking `General` (`Chung`) and walking all six Vietnamese pages.
 
-Screenshots retain the visual evidence for cards, row alignment and borders. The runner checks named subgroup containers; it does not claim a native property for a painted frame, icon shape or divider. Network dimming is measured on a dark palette with text-only crops and no selected-row fill. Other visual sizes, compact mode, app-specific pages, repair, and automatic Advanced expansion are outside these five cases.
+Screenshots retain the visual evidence for cards, row alignment and borders. The runner checks named subgroup containers; it does not claim a native property for a painted frame, icon shape or divider. Network dimming is measured on a dark palette with text-only crops and no selected-row fill. Other visual sizes, compact mode, app-specific pages, repair, and automatic Advanced expansion are outside these cases.
 
 
 S45 runner update, YARD `ea969f8109282ce34607d32e2a6db1edf9299cfb`:

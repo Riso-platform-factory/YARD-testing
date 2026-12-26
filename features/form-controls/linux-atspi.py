@@ -238,7 +238,7 @@ def main():
     parser = argparse.ArgumentParser()
     parser.add_argument(
         "op",
-        choices=("find", "absent", "click", "click-right", "focus", "wait-focus", "wait-value", "crop", "crop-below", "step"),
+        choices=("find", "visible", "absent", "click", "click-right", "focus", "wait-focus", "wait-value", "crop", "crop-below", "step"),
     )
     parser.add_argument("--pid", type=int, required=True)
     parser.add_argument("--name")
@@ -284,8 +284,9 @@ def main():
                 return
             time.sleep(0.1)
         raise SystemExit("AT-SPI Increment button action unavailable or refused after redraw wait")
-    elif args.op == "find":
-        info, _ = find_node(args.pid, args.name, args.role, args.near_y, args.timeout)
+    elif args.op in ("find", "visible"):
+        lookup = visible_node if args.op == "visible" else find_node
+        info, _ = lookup(args.pid, args.name, args.role, args.near_y, args.timeout)
         print(json.dumps(info))
     elif args.op == "absent":
         deadline = time.monotonic() + args.timeout

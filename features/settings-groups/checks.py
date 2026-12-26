@@ -96,6 +96,79 @@ def check(rows, phase, locale='en', page='general'):
                                          'ControlType.Edit', 'ControlType.ComboBox', 'ControlType.Button', 'ControlType.CheckBox'), 'Tab missed page control'
 
 
+        if phase.startswith('shortcut-'):
+            assert page == 'shortcuts', 'Shortcut evidence outside Shortcuts page'
+            check_shortcuts(rows, sidebar, search, phase, locale)
+
+
+# The editor looks up yard.action.focus_down, then humanizes yard::FocusDown
+# in both locales. The command palette uses a different translation namespace.
+SHORTCUT = 'yard: focus down'
+DEFAULT_KEYS = 'ctrl-k ctrl-down'
+NEW_KEYS = 'ctrl-j ctrl-g'
+SHORTCUT_LABELS = {
+    'en': ('Change shortcut for ', 'Restore shortcut for ', 'Press the new shortcut'),
+    'vi': ('Thay đổi phím tắt cho ', 'Khôi phục phím tắt cho ', 'Nhấn phím tắt mới'),
+}
+BUTTONS = ('push button', 'ControlType.Button')
+
+
+def check_shortcuts(rows, sidebar, search, phase, locale):
+    change, restore, prompt = SHORTCUT_LABELS[locale]
+    assert phase in ('shortcut-list', 'shortcut-ready', 'shortcut-capture', 'shortcut-saved', 'shortcut-restored')
+    query = 'focus' if phase == 'shortcut-list' else 'focusdown'
+    assert search['value'] == query, 'Waiting for shortcut search ' + query
+    lists = [r for r in rows if r['role'] in ('list', 'list box', 'ControlType.List')
+             and r != sidebar and not below(rows, r, sidebar)]
+
+    def action_row(title, keys):
+        row = one(rows, title, OPTIONS)
+        assert any(below(rows, row, owner) for owner in lists), 'Action outside shortcut list'
+        children = [r for r in rows if below(rows, r, row)]
+        labels = [display_text(r).casefold() for r in children if r['role'] in ('label', 'ControlType.Text')]
+        assert keys in labels, f'Missing {keys} in {title}'
+        return children, labels
+
+    saved = phase == 'shortcut-saved'
+    children, labels = action_row(SHORTCUT, NEW_KEYS if saved else DEFAULT_KEYS)
+    assert (DEFAULT_KEYS if saved else NEW_KEYS) not in labels, 'Stale shortcut on row'
+    one(children, change + SHORTCUT, BUTTONS)
+    if phase == 'shortcut-list':
+        action_row('yard: focus left', 'ctrl-k ctrl-left')
+    if phase == 'shortcut-capture':
+        one(children, prompt, ('status bar', 'ControlType.StatusBar'))
+    if saved:
+        one(children, restore + SHORTCUT, BUTTONS)
+    else:
+        assert not any(r['name'] == restore + SHORTCUT for r in children), 'Unexpected Restore button'
+
+
+def check_keymap(directory, phase):
+    directory = Path(directory)
+    path = directory / 'home/config/keymap.json'
+    sections = json.loads(path.read_text(encoding='utf-8-sig'))
+    assert isinstance(sections, list), 'Expected a keymap section array'
+    action = 'yard::FocusDown'
+    entries = []
+    for section in sections:
+        assert isinstance(section, dict), 'Invalid keymap section'
+        for field in ('bindings', 'unbind'):
+            bindings = section.get(field, {})
+            assert isinstance(bindings, dict), 'Invalid keymap ' + field
+            for keys, value in bindings.items():
+                if value == action or (isinstance(value, list) and action in value) or keys == NEW_KEYS:
+                    entries.append((section.get('context'), field, keys, value))
+    if phase == 'saved':
+        expected = [('Shell', 'bindings', NEW_KEYS, action), ('Shell', 'unbind', DEFAULT_KEYS, action)]
+        assert len(entries) == len(expected) and all(entry in entries for entry in expected), (
+            'Missing or incorrect FocusDown override'
+        )
+    else:
+        assert phase == 'restored' and not entries, 'Restore left shortcut overrides'
+    # Preserve the saved evidence before Restore overwrites the live file.
+    (directory / f'keymap-{phase}.json').write_text(json.dumps(sections, indent=2), encoding='utf-8')
+
+
 def _is_settings_identifier(text):
     return isinstance(text, str) and text.startswith(('settings-', 'settings_editor'))
 
@@ -174,6 +247,7 @@ def dim_check(before, after):
 if __name__ == '__main__':
     op, *args = sys.argv[1:]
     if op == 'tree': check(json.loads(Path(args[0]).read_text(encoding='utf-8-sig')), *args[1:])
+    elif op == 'keymap': check_keymap(*args)
     elif op == 'trace': trace_check(*args)
     elif op == 'dim': dim_check(*args)
     else: raise SystemExit('Unknown check: ' + op)

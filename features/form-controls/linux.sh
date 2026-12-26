@@ -470,6 +470,21 @@ fc_case() {
             fc_atspi wait-value --name Volume --expected 60 >/dev/null
             fc_key Page_Down
             fc_atspi wait-value --name Volume --expected 50 >/dev/null
+
+            # Drag from the centred thumb, then move left with the button up.
+            local before released moved
+            info=$(fc_atspi visible --name Volume)
+            read -r before bx bw cy < <("$python" -c 'import json,sys
+d=json.loads(sys.argv[1]); b=d["bounds"]
+print(d["value"], b["x"], b["w"], b["y"] + b["h"] // 2)' "$info")
+            fc_drag $((bx + bw / 2)) "$cy" $((bx + bw * 4 / 5)) "$cy"
+            sleep 0.2
+            released=$(fc_atspi find --name Volume | "$python" -c 'import json,sys; print(json.load(sys.stdin)["value"])')
+            timeout 5s xdotool mousemove $((bx + bw / 5)) "$cy"
+            sleep 0.3
+            moved=$(fc_atspi find --name Volume | "$python" -c 'import json,sys; print(json.load(sys.stdin)["value"])')
+            fc_check thumb-drag "$before" "$released" "$moved"
+
             fc_key Home
             fc_atspi wait-value --name Volume --expected 0 >/dev/null
             sleep 0.15

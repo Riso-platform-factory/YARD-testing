@@ -10,7 +10,7 @@ def rows(report, feature, os_name):
         "fc-text-fields-and-privacy": "TextField error toggle, Password masking and copy refusal, Code 6-grapheme max_length limit, read-only/disabled modes, and log privacy verified.",
         "fc-number-fields": "NumberField Up/Down/PageUp/PageDown stepping, min/max clamping with disabled stepper buttons, wheel ignore, commit/revert/clamp rules, decimal precision (1.3), and log privacy verified.",
         "fc-number-typed-stepping": "Uncommitted typed-number stepping via native increment and Up verified numeric and shown values, rounding/clamping, typed-number button availability, exact Changed counts and no step commit groups.",
-        "fc-sliders": "Slider Right/Left/PageUp/PageDown/Home/End/Space keys, track drag past end, visual thumb change, and Disabled slider verified.",
+        "fc-sliders": "Slider Right/Left/PageUp/PageDown/Home/End/Space keys, rightward thumb drag and stable value after release, track drag past end, visual thumb change, and Disabled slider verified.",
     }
     for row in cases:
         if row["status"] == "PASS" and row["case"] in observations:

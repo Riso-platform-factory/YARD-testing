@@ -20,7 +20,8 @@
       "tab-actions-popup",
       "tab-actions-keys",
       "tab-actions-narrow",
-      "tab-actions-drop"
+      "tab-actions-drop",
+      "tab-actions-zoom"
     ],
     "windows": [
       "tab-actions-layout",
@@ -28,7 +29,8 @@
       "tab-actions-popup",
       "tab-actions-keys",
       "tab-actions-narrow",
-      "tab-actions-drop"
+      "tab-actions-drop",
+      "tab-actions-zoom"
     ]
   },
   "check_trace_errors": true

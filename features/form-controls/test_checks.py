@@ -16,6 +16,24 @@ c = importlib.util.module_from_spec(spec); spec.loader.exec_module(c)
 
 
 class Checks(unittest.TestCase):
+    def test_thumb_drag_requires_direction_and_release(self):
+        with redirect_stdout(io.StringIO()):
+            c.check_thumb_drag(50, 81, 81)
+        for samples in ((100, 80, 80), (50, 50, 50), (50, 20, 20), (50, 51, 51),
+                        (50, 80, 20), (50, 80, 81), (50, 101, 101)):
+            with self.subTest(samples=samples), self.assertRaises(SystemExit):
+                c.check_thumb_drag(*samples)
+        manifest = json.loads((HERE / 'feature.json').read_text())
+        for system, filename, drag, move in (
+            ('windows', 'windows.ps1', '[DesktopInput]::Drag(', '[DesktopInput]::SetCursorPos('),
+            ('linux', 'linux.sh', 'fc_drag ', 'xdotool mousemove '),
+        ):
+            self.assertIn('fc-sliders', manifest['cases'][system])
+            case = (HERE / filename).read_text().split('        fc-sliders', 1)[1]
+            self.assertLess(case.index(drag), case.index(move))
+            self.assertLess(case.index(move), case.index('thumb-drag'))
+
+
     def test_linux_reveals_target_before_returning_pointer_bounds(self):
         source = (HERE / 'linux-atspi.py').read_text()
         node = next(n for n in ast.parse(source).body if isinstance(n, ast.FunctionDef) and n.name == 'visible_node')

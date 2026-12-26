@@ -742,7 +742,27 @@ function Run-FcCase([string]$Name) {
             Send-FcKey PageUp
             [void](Wait-FcRangeValue 'Volume' 60)
             Send-FcKey PageDown
-            [void](Wait-FcRangeValue 'Volume' 50)
+            $before = Wait-FcRangeValue 'Volume' 50
+
+            # Grab the centred thumb. DesktopInput.Drag uses SetCursorPos and
+            # SendInput with twelve moves and releases the button in finally.
+            Ensure-FcVisible (Wait-FcNode 'Volume')
+            $vb = (Wait-FcNode 'Volume').Current.BoundingRectangle
+            $cy = [int]($vb.Y + $vb.Height / 2)
+            $start = [int]($vb.X + $vb.Width / 2)
+            $right = [int]($vb.X + $vb.Width * 0.8)
+            $left = [int]($vb.X + $vb.Width * 0.2)
+            foreach ($x in @($start, $right, $left)) {
+                [void](Assert-PointInWindowAndWorkArea $x $cy $script:yardHandle 'Volume')
+            }
+            [DesktopInput]::Drag($start, $cy, $right, $cy)
+            Start-Sleep -Milliseconds 200
+            $released = Get-FcRangeValue (Wait-FcNode 'Volume')
+            if (-not [DesktopInput]::SetCursorPos($left, $cy)) { throw 'Unpressed pointer move failed' }
+            Start-Sleep -Milliseconds 300
+            $moved = Get-FcRangeValue (Wait-FcNode 'Volume')
+            Invoke-FcCheck thumb-drag $before.Value $released.Value $moved.Value
+
             Send-FcKey Home
             [void](Wait-FcRangeValue 'Volume' 0)
             Start-Sleep -Milliseconds 150

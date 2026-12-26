@@ -1549,6 +1549,7 @@ sample_find_second_window
             'tab-actions-keys',
             'tab-actions-narrow',
             'tab-actions-drop',
+            'tab-actions-zoom',
         ]
         self.assertEqual(manifest['cases']['linux'], expected_cases)
         self.assertEqual(manifest['cases']['windows'], expected_cases)

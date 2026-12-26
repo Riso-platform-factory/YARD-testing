@@ -12,7 +12,7 @@ import tempfile
 from types import SimpleNamespace
 import unittest
 from unittest.mock import patch
-from checks import CATALOG, KEYS, check, trace_check, dim_check
+from checks import CATALOG, KEYS, check, check_keymap, trace_check, dim_check
 
 
 def tree(system='linux', locale='en', page='general', phase='page'):
@@ -49,6 +49,91 @@ def tree(system='linux', locale='en', page='general', phase='page'):
             body = add(c['settings'], 'ControlType.Pane' if system == 'windows' else 'panel')
             add('Mode', roles[1], body, focused=True)
     return rows
+
+
+def shortcut_tree(system, locale, phase):
+    rows = tree(system, locale, page='shortcuts')
+    rows[1]['value'] = 'focus' if phase == 'shortcut-list' else 'focusdown'
+    linux = system == 'linux'
+    def add(parent, name, role, windows, text=''):
+        rows.append(dict(id=len(rows), parent=parent, name=name,
+                         role=role if linux else 'ControlType.' + windows,
+                         text=text, value='', selected=False, focused=False))
+        return len(rows) - 1
+
+    owner = add(None, '', 'list', 'List')
+    title = 'yard: focus down'
+    row = add(owner, title, 'list item', 'ListItem')
+    keys = 'ctrl-J ctrl-G' if phase == 'shortcut-saved' else 'ctrl-K ctrl-down'
+    add(row, '' if linux else keys, 'label', 'Text', keys)
+    change, restore, capture = (
+        ('Change shortcut for ', 'Restore shortcut for ', 'Press the new shortcut')
+        if locale == 'en' else ('Thay đổi phím tắt cho ', 'Khôi phục phím tắt cho ', 'Nhấn phím tắt mới')
+    )
+    add(row, change + title, 'push button', 'Button')
+    if phase == 'shortcut-list':
+        other = add(owner, 'yard: focus left', 'list item', 'ListItem')
+        add(other, 'ctrl-K ctrl-left', 'label', 'Text')
+    if phase == 'shortcut-capture':
+        add(row, capture, 'status bar', 'StatusBar')
+    if phase == 'shortcut-saved':
+        add(row, restore + title, 'push button', 'Button')
+    return rows
+
+
+class ShortcutEvidence(unittest.TestCase):
+    def test_native_rows_and_translated_controls(self):
+        manifest = json.loads(Path(__file__).with_name('feature.json').read_text())
+        for system in ('linux', 'windows'):
+            for locale in ('en', 'vi'):
+                case = 'settings-groups-shortcuts' + ('-vi' if locale == 'vi' else '')
+                self.assertIn(case, manifest['cases'][system])
+                self.assertEqual(manifest['runner'][case]['value'], '1')
+                for phase in ('shortcut-list', 'shortcut-ready', 'shortcut-capture',
+                              'shortcut-saved', 'shortcut-restored'):
+                    with self.subTest(system=system, locale=locale, phase=phase):
+                        rows = shortcut_tree(system, locale, phase)
+                        check(rows, phase, locale, 'shortcuts')
+                        # A matching label, prompt or button elsewhere is insufficient.
+                        rows[-1]['parent'] = None
+                        with self.assertRaises(AssertionError):
+                            check(rows, phase, locale, 'shortcuts')
+                rows = shortcut_tree(system, locale, 'shortcut-saved')
+                rows[-3]['parent'] = None
+                with self.assertRaises(AssertionError):
+                    check(rows, 'shortcut-saved', locale, 'shortcuts')
+                rows = shortcut_tree(system, locale, 'shortcut-restored')
+                rows[-2].update(name='ctrl-J ctrl-G', text='ctrl-J ctrl-G')
+                with self.assertRaises(AssertionError):
+                    check(rows, 'shortcut-restored', locale, 'shortcuts')
+
+    def test_keymap_requires_exact_context_action_chord_and_cleanup(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            directory = Path(tmp)
+            path = directory / 'home/config/keymap.json'
+            path.parent.mkdir(parents=True)
+            binding = dict(context='Shell', bindings={'ctrl-j ctrl-g': 'yard::FocusDown'})
+            mask = dict(context='Shell', unbind={'ctrl-k ctrl-down': 'yard::FocusDown'})
+            saved = [mask, binding]
+            path.write_text(json.dumps(saved))
+            check_keymap(directory, 'saved')
+            for wrong in ([], [mask], [binding], [mask, dict(binding, context='Other')],
+                          [mask, dict(binding, bindings={'ctrl-j': 'yard::FocusDown'})],
+                          [mask, dict(binding, bindings={'ctrl-j ctrl-g': 'yard::FocusLeft'})]):
+                path.write_text(json.dumps(wrong))
+                with self.assertRaises(AssertionError):
+                    check_keymap(directory, 'saved')
+            for wrong in (saved, [mask], [binding], {}, [dict(bindings=None)]):
+                path.write_text(json.dumps(wrong))
+                with self.assertRaises(AssertionError):
+                    check_keymap(directory, 'restored')
+            path.write_text('[]')
+            check_keymap(directory, 'restored')
+            self.assertEqual(json.loads((directory / 'keymap-saved.json').read_text()), saved)
+            self.assertEqual(json.loads((directory / 'keymap-restored.json').read_text()), [])
+            path.unlink()
+            with self.assertRaises(FileNotFoundError):
+                check_keymap(directory, 'restored')
 
 
 class NativeEvidence(unittest.TestCase):

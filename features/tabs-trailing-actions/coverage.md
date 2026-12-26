@@ -4,7 +4,7 @@ YARD pin: `ea969f8109282ce34607d32e2a6db1edf9299cfb`.
 
 ## Cases (Linux and Windows)
 
-All six cases launch `yard dev` with `LAYOUT_TOUR=tab-actions` against an isolated English `YARD_HOME`, capture native AT-SPI (Linux) or UIA (Windows) tree snapshots and 1x screenshots, close the window cleanly with `Ctrl+Shift+W`, and run shared diagnostic and trace checks (`scripts/results.py::diagnostic_check` with `check_trace_errors=True` and `check_warnings=True`).
+The six tab bar cases use `LAYOUT_TOUR=tab-actions` and the zoom case uses `LAYOUT_TOUR=zoom`. All launch `yard dev` against an isolated English `YARD_HOME`, capture native AT-SPI (Linux) or UIA (Windows) tree snapshots and 1x screenshots, close the window cleanly with `Ctrl+Shift+W`, and run shared diagnostic and trace checks (`scripts/results.py::diagnostic_check` with `check_trace_errors=True` and `check_warnings=True`).
 
 | Case | Action | What the runner verifies |
 |---|---|---|
@@ -14,6 +14,7 @@ All six cases launch `yard dev` with `LAYOUT_TOUR=tab-actions` against an isolat
 | `tab-actions-keys` | Reach tab `a` with `Tab`, press `Tab`, `Enter`, `Tab`, `Space` | From focused tab `a`, `Tab` moves directly to **Count**; `Enter` increments card `a` to `Count: 1` while keeping focus on **Count**; `Tab` moves directly to **Options**; `Space` opens the **Options** popup with **Hide Count**. Trace records one `item-click` for **Count** and one `item-popup{open=true}` for **Options**. |
 | `tab-actions-narrow` | Narrow the window until the three tabs no longer fit | The narrowed tab bar cannot fit the wide combined tab width left of **Count** (and tab `c` overflows past **Count** or clips), while **Count** and **Options** preserve their sizes, order, gap, bar-height placement, and trailing right-end offset as they move left with the window edge. |
 | `tab-actions-drop` | Drag tab `a` onto the centre of **Count**, then drag tab `b` onto the gap between **Count** and **Options** | First drop reorders tabs to `b`, `c`, `a` (verified by accessibility tree order, horizontal x-order, and `layout-op{op=move, node=a, extension=yard}` with `node moved {parent=tabs, slot=children, index=2}`); second drop on the positive gap midpoint between **Count** and **Options** reorders tabs to `c`, `a`, `b` (`layout-op{op=move, node=b, extension=yard}` with `index=2`). Dropping onto **Count** triggers zero `item-click` groups; on Windows this directly exercises non-occluded body bar items receiving drops. |
+| `tab-actions-zoom` | Select tab `c` in the right split, focus its card, press Shift+Escape, then activate **Zoom Out** by AT-SPI Action or UIA InvokePattern. | Require the named button with bounds and no tabs, capture `zoom-card.png`, then require tabs `b` and `c` back with `c` selected and the button gone. The trace must show leaf `c` zoomed and restored in order. The screenshot leaves the title strip, margin, border and shadow for visual review. This case excludes zoomed tab containers and Vietnamese labels. |
 
 ## What only a person can see
 

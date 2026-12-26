@@ -24,11 +24,16 @@ tab_actions_case() {
     local home="$case_dir/home"
     local slug="${case_name#tab-actions-}"
     tab_actions_seed "$home" en
-    export "$tour_variable=tab-actions"
+    local tour=tab-actions
+    if [[ $slug == zoom ]]; then tour=zoom; fi
+    export "$tour_variable=$tour"
     start_app
     unset "$tour_variable"
 
     case "$case_name" in
+        tab-actions-zoom)
+            tab_actions_atspi zoom-card "$app_pid" "$case_dir"
+            ;;
         tab-actions-layout)
             tab_actions_atspi observe "$app_pid" "$case_dir" layout
             ;;

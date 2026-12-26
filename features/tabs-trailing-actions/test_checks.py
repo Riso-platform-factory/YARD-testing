@@ -218,6 +218,15 @@ def paint_window_png(
 
 
 def base_trace_rows(case_slug):
+    if case_slug == 'zoom':
+        return [
+            dict(kind='group-start', t=1, id=1, name='layout-tour', fields=dict(case='zoom')),
+            dict(kind='group-start', t=2, id=2, name='zoom', fields=dict(node='c')),
+            dict(kind='line', t=3, group=2, level='DEBUG', message='zoomed', fields=dict(node='c')),
+            dict(kind='group-start', t=4, id=3, name='zoom-out', fields=dict(extension='yard')),
+            dict(kind='line', t=5, group=3, level='DEBUG', message='zoomed out', fields=dict(node='c')),
+            dict(kind='run-end', t=6),
+        ]
     rows = [
         dict(kind='group-start', t=10, id=1, name='app-startup', fields={}),
         dict(kind='group-start', t=20, id=2, parent=1, name='layout-tour', fields=dict(case='tab-actions')),
@@ -331,6 +340,24 @@ def write_trace_case(root, slug, rows, yard_log_extra=''):
 
 
 class TabsTrailingActionsTreeTests(unittest.TestCase):
+    def test_zoom_requires_leaf_button_and_restored_selection(self):
+        for system in ('linux', 'windows'):
+            roles = make_roles(system)
+            before = make_tree(system, tab_names=['b', 'c'], selected='b')
+            after = make_tree(system, tab_names=['b', 'c'], selected='c')
+            button = dict(id=0, name='Zoom Out', role=roles['button'], bounds=[930, 40, 24, 24])
+            check_tree(before, 'zoom-initial')
+            check_tree(after, 'zoom-selected')
+            check_tree([button], 'zoom-card')
+            check_tree(after, 'zoom-restored')
+            for bad in ([], [dict(button, name='zoom out')], [dict(button, role=roles['label'])],
+                        [dict(button, bounds=None)], [button, button], after + [button]):
+                with self.assertRaises(AssertionError):
+                    check_tree(bad, 'zoom-card')
+            for bad in (before, [], after + [button]):
+                with self.assertRaises(AssertionError):
+                    check_tree(bad, 'zoom-restored')
+
     def test_all_phases_pass_for_linux_and_windows(self):
         for system in ('linux', 'windows'):
             with self.subTest(system=system):
@@ -522,7 +549,7 @@ class TabsTrailingActionsTraceAndManifestTests(unittest.TestCase):
         with tempfile.TemporaryDirectory() as tmp:
             root = Path(tmp)
             with patch.dict(os.environ, RESULTS=str(root)):
-                for slug in ('layout', 'count', 'popup', 'keys', 'narrow', 'drop'):
+                for slug in ('layout', 'count', 'popup', 'keys', 'narrow', 'drop', 'zoom'):
                     with self.subTest(slug=slug):
                         case_dir = write_trace_case(root, slug, base_trace_rows(slug))
                         trace_check(case_dir, slug, os_name='linux')
@@ -582,6 +609,19 @@ class TabsTrailingActionsTraceAndManifestTests(unittest.TestCase):
                 with self.assertRaises(AssertionError):
                     trace_check(case_dir, 'layout', os_name='windows')
 
+    def test_zoom_trace_rejects_wrong_leaf_and_missing_restore(self):
+        with tempfile.TemporaryDirectory() as tmp, patch.dict(os.environ, RESULTS=tmp):
+            for index in (2, 4):
+                events = base_trace_rows('zoom')
+                events[index]['fields']['node'] = 'right'
+                directory = write_trace_case(Path(tmp), 'zoom', events)
+                with self.assertRaisesRegex(AssertionError, 'leaf c'):
+                    trace_check(directory, 'zoom')
+            events = base_trace_rows('zoom')
+            del events[3:5]
+            with self.assertRaisesRegex(AssertionError, 'zoom and restore'):
+                trace_check(write_trace_case(Path(tmp), 'zoom', events), 'zoom')
+
     def test_manifest_docs_and_report_integration(self):
         manifest = json.loads((REPO / 'features/tabs-trailing-actions/feature.json').read_text(encoding='utf-8'))
         self.assertEqual(manifest['commit'], PIN)
@@ -594,6 +634,7 @@ class TabsTrailingActionsTraceAndManifestTests(unittest.TestCase):
             'tab-actions-keys',
             'tab-actions-narrow',
             'tab-actions-drop',
+            'tab-actions-zoom',
         ]
         self.assertEqual(manifest['cases']['linux'], expected_cases)
         self.assertEqual(manifest['cases']['windows'], expected_cases)
@@ -620,7 +661,7 @@ class TabsTrailingActionsTraceAndManifestTests(unittest.TestCase):
         spec.loader.exec_module(rep_mod)
         with tempfile.TemporaryDirectory() as tmp:
             root = Path(tmp)
-            for slug in ('layout', 'count', 'popup', 'keys', 'narrow', 'drop'):
+            for slug in ('layout', 'count', 'popup', 'keys', 'narrow', 'drop', 'zoom'):
                 cdir = write_trace_case(root, slug, base_trace_rows(slug))
                 (cdir / 'layout-atspi.json').write_text('[]', encoding='utf-8')
             fake_report = type(
@@ -635,7 +676,7 @@ class TabsTrailingActionsTraceAndManifestTests(unittest.TestCase):
             )()
             with patch.dict(os.environ, RESULTS=str(root)):
                 summarized = rep_mod.rows(fake_report, manifest, 'linux')
-            self.assertEqual([r['status'] for r in summarized], ['PASS'] * 6)
+            self.assertEqual([r['status'] for r in summarized], ['PASS'] * len(expected_cases))
             self.assertTrue(all(r['evidence'] for r in summarized))
 
 
@@ -652,6 +693,17 @@ class TabsTrailingActionsLinuxDriverTests(unittest.TestCase):
             mod = importlib.util.module_from_spec(spec)
             spec.loader.exec_module(mod)
         return mod
+
+    def test_zoom_out_uses_native_action_and_fails_on_refusal(self):
+        driver = self.load_driver()
+        calls = []
+        action = SimpleNamespace(get_n_actions=lambda: 1, do_action=lambda i: calls.append(i) or False)
+        def snapshot(pid, native):
+            native.append(SimpleNamespace(get_action_iface=lambda: action))
+            return [dict(id=0, name='Zoom Out', role='push button')]
+        with patch.object(driver, 'snapshot', snapshot), self.assertRaisesRegex(AssertionError, 'refused'):
+            driver.invoke_zoom_out(123)
+        self.assertEqual(calls, [0])
 
     def test_click_node_never_uses_mousemove_sync(self):
         driver = self.load_driver()

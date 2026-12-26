@@ -12,7 +12,8 @@ import time
 import gi
 gi.require_version('Atspi', '2.0')
 from gi.repository import Atspi, GLib
-from checks import CATALOG, KEYS, OPTIONS, check, one, dim_check
+from checks import (BUTTONS, CATALOG, KEYS, OPTIONS, SHORTCUT, SHORTCUT_LABELS,
+                    check, check_keymap, one, dim_check)
 sys.path.insert(0, str(Path(__file__).resolve().parents[2] / 'scripts'))
 from atspi_text import read_atspi_text, display_text
 
@@ -118,7 +119,26 @@ def run(pid, directory, case, locale):
     initial_page = 'appearance' if (case.endswith('keyboard-a11y') and locale == 'vi') else 'general'
     rows = observe('page', initial_page)
     shot(initial_page)
-    if case.endswith('keyboard-a11y'):
+    if case.startswith('settings-groups-shortcuts'):
+        change, restore, _ = SHORTCUT_LABELS[locale]
+        click(c['pages'][KEYS.index('shortcuts')], OPTIONS, rows)
+        rows = observe('page', 'shortcuts')
+        click(c['search'], ('entry', 'text'), rows)
+        command('xdotool', 'type', '--clearmodifiers', 'focus')
+        observe('shortcut-list', 'shortcuts')
+        shot('shortcuts')
+        command('xdotool', 'type', '--clearmodifiers', 'down')
+        rows = observe('shortcut-ready', 'shortcuts')
+        click(change + SHORTCUT, BUTTONS, rows)
+        observe('shortcut-capture', 'shortcuts')
+        key('ctrl+j', 'ctrl+g', 'Return')
+        rows = observe('shortcut-saved', 'shortcuts')
+        check_keymap(directory, 'saved')
+        shot('shortcut-saved')
+        click(restore + SHORTCUT, BUTTONS, rows)
+        observe('shortcut-restored', 'shortcuts')
+        check_keymap(directory, 'restored')
+    elif case.endswith('keyboard-a11y'):
         click(c['pages'][0], OPTIONS, rows)
         observe('keyboard')
         for page in KEYS[1:]:

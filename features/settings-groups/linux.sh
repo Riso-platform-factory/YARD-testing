@@ -7,11 +7,16 @@ settings_groups_case() {
     "$python" "$feature_root/i18n/checks.py" seed "$home" en
     # Pin a dark palette for the before/after dimming comparison.
     "$python" "$feature_root/theme-color-registry/checks.py" write-settings "$home" '{"language":{"locale":"en"},"theme":{"mode":"dark"}}'
+    local locale=en
+    if [[ $case_name == settings-groups-shortcuts-vi ]]; then
+        locale=vi
+        "$python" "$feature_root/i18n/checks.py" seed "$home" "$locale"
+    fi
     start_app
     trace a11y-tour-init
     timeout 5s xdotool key --clearmodifiers ctrl+comma
     local driver_status=0
-    if "$python" "$feature_root/settings-groups/linux-atspi.py" "$app_pid" "$case_dir" "$case_name" en; then
+    if "$python" "$feature_root/settings-groups/linux-atspi.py" "$app_pid" "$case_dir" "$case_name" "$locale"; then
         driver_status=0
     else
         driver_status=$?

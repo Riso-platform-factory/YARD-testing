@@ -25,6 +25,7 @@ from checks import (
     drop_plan,
     narrow_target,
     one,
+    safe_tab_grab_point,
     valid_bounds,
 )
 
@@ -76,7 +77,7 @@ def window_box(pid):
     return max(boxes, key=lambda item: item[3] * item[4])
 
 
-def snapshot(pid):
+def snapshot(pid, native=None):
     rows = []
 
     @skip_stale_node
@@ -99,6 +100,8 @@ def snapshot(pid):
             bounds=[b.x, b.y, b.width, b.height] if b and b.width > 0 and b.height > 0 else None,
         )
         rows.append(row)
+        if native is not None:
+            native.append(node)
         for i in range(node.get_child_count()):
             child = node.get_child_at_index(i)
             if child is not None:
@@ -139,9 +142,12 @@ def click_node(pid, node):
     bounds = valid_bounds(node)
     assert bounds, f'No valid bounds for node {node}'
     x, y, w, h = bounds
+    click_point(pid, int(x + w / 2), int(y + h / 2))
+
+
+def click_point(pid, tx, ty):
     wid, wx, wy, ww, wh = window_box(pid)
-    tx, ty = int(x + w / 2), int(y + h / 2)
-    assert 0 <= tx < ww and 0 <= ty < wh, f'Pointer target outside window: {bounds} vs {ww}x{wh}'
+    assert 0 <= tx < ww and 0 <= ty < wh, f'Pointer target outside window: ({tx}, {ty}) vs {ww}x{wh}'
     command('xdotool', 'windowactivate', '--sync', wid)
     command('xdotool', 'mousemove', str(wx + tx), str(wy + ty), 'click', '1')
 
@@ -165,6 +171,28 @@ def observe(pid, directory, phase, shot_name=None):
     capture_window(pid, directory / f'{shot_name or phase}.png')
     print(f'AT-SPI verified phase={phase} ({len(rows)} nodes).', flush=True)
     return rows
+
+
+def invoke_zoom_out(pid):
+    native = []
+    button = one(snapshot(pid, native), 'Zoom Out', BUTTONS)
+    action = native[button['id']].get_action_iface()
+    assert action and action.get_n_actions() > 0, 'Zoom Out lacks an AT-SPI action'
+    if not action.do_action(0):
+        raise AssertionError('AT-SPI refused Zoom Out')
+
+
+def zoom_card(pid, directory):
+    rows = observe(pid, directory, 'zoom-initial')
+    x, y = safe_tab_grab_point(rows, one(rows, 'c', TABS))
+    click_point(pid, x, y)
+    observe(pid, directory, 'zoom-selected')
+    # Focus the leaf below the tab strip before dispatching ToggleZoom.
+    click_point(pid, x, window_box(pid)[4] // 2)
+    send_key(pid, 'shift+Escape')
+    observe(pid, directory, 'zoom-card')
+    invoke_zoom_out(pid)
+    observe(pid, directory, 'zoom-restored')
 
 
 def focus_tab_a(pid):
@@ -263,6 +291,8 @@ def main():
         directory, phase = sys.argv[3], sys.argv[4]
         shot_name = sys.argv[5] if len(sys.argv) > 5 else None
         observe(pid, directory, phase, shot_name)
+    elif op == 'zoom-card':
+        zoom_card(pid, sys.argv[3])
     elif op == 'click-button':
         name = sys.argv[3]
         btn = wait_for(lambda: one(snapshot(pid), name, BUTTONS))

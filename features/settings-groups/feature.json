@@ -19,14 +19,18 @@
       "settings-groups-search",
       "settings-groups-advanced",
       "settings-groups-keyboard-a11y",
-      "settings-groups-trace"
+      "settings-groups-trace",
+      "settings-groups-shortcuts",
+      "settings-groups-shortcuts-vi"
     ],
     "windows": [
       "settings-groups-pages",
       "settings-groups-search",
       "settings-groups-advanced",
       "settings-groups-keyboard-a11y",
-      "settings-groups-trace"
+      "settings-groups-trace",
+      "settings-groups-shortcuts",
+      "settings-groups-shortcuts-vi"
     ]
   },
   "runner": {
@@ -43,6 +47,12 @@
       "value": "1"
     },
     "settings-groups-trace": {
+      "value": "1"
+    },
+    "settings-groups-shortcuts": {
+      "value": "1"
+    },
+    "settings-groups-shortcuts-vi": {
       "value": "1"
     }
   },

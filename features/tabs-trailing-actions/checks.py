@@ -252,7 +252,24 @@ def assert_bar_layout(
     return tab_bar, tabs, count_btn, options_btn
 
 
+def check_zoom(rows, phase):
+    if phase == 'zoom-card':
+        button = one(rows, 'Zoom Out', BUTTONS)
+        assert valid_bounds(button), 'Zoom Out has no visible bounds'
+        assert not any(r['role'] in TABLISTS + TABS for r in rows), 'Expected a zoomed leaf, not tabs'
+        return
+    assert phase in ('zoom-initial', 'zoom-selected', 'zoom-restored'), phase
+    assert not any(r['role'] in BUTTONS and r['name'] == 'Zoom Out' for r in rows), 'Still zoomed'
+    tabs = tabs_in_bar(rows, find_tab_bar(rows))
+    assert [t['name'] for t in tabs] == ['b', 'c'], 'Missing right-hand tabs b and c'
+    expected = 'b' if phase == 'zoom-initial' else 'c'
+    assert [t['name'] for t in tabs if t['selected']] == [expected], f'Expected selected tab {expected}'
+
+
 def check_tree(rows, phase):
+    if phase.startswith('zoom-'):
+        return check_zoom(rows, phase)
+
     if phase == 'layout':
         _, _, _, options_btn = assert_bar_layout(
             rows, expected_tabs=INITIAL_TABS, expect_count=True, expect_selected=TAB_A
@@ -744,6 +761,14 @@ def trace_check(directory, case_slug, os_name=None):
             and all(l.get('fields', {}).get(k) == v for k, v in fields.items())
         ]
 
+    if case_slug == 'zoom':
+        assert matching_groups('layout-tour', case='zoom'), 'Expected layout-tour zoom case'
+        operations = [g for g in groups if g['name'] in ('zoom', 'zoom-out')]
+        assert [g['name'] for g in operations] == ['zoom', 'zoom-out'], 'Expected one zoom and restore'
+        for group, message in zip(operations, ('zoomed', 'zoomed out')):
+            assert lines_in(group['id'], message=message, node='c'), f'No {message} event for leaf c'
+        return
+
     assert matching_groups('layout-tour', case='tab-actions'), (
         'Expected layout-tour{case=tab-actions} group'
     )
@@ -882,6 +907,10 @@ def main():
         narrow = json.loads(Path(sys.argv[3]).read_text(encoding='utf-8-sig'))
         check_narrow(wide, narrow)
         print(f'Verified tabs-trailing-actions narrow layout ({len(narrow)} nodes).')
+    elif cmd == 'zoom-tab':
+        rows = json.loads(Path(sys.argv[2]).read_text(encoding='utf-8-sig'))
+        x, y = safe_tab_grab_point(rows, one(rows, 'c', TABS))
+        print(json.dumps(dict(x=x, y=y)))
     elif cmd == 'drop-plan':
         rows = json.loads(Path(sys.argv[2]).read_text(encoding='utf-8-sig'))
         step = int(sys.argv[3])
