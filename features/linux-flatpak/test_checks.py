@@ -16,6 +16,8 @@ from unittest.mock import patch
 FEATURE_DIR = Path(__file__).resolve().parent
 REPO = FEATURE_DIR.parents[1]
 EXPECTED_COMMIT = "b6ccf700e0e42c299bd1d0656d8c341d5d8c6cb9"
+PORTAL_ERROR_TARGET = "gpui_platform_linux::linux::platform"
+PORTAL_ERROR_MESSAGE = "Failed to open with dbus: ZBus Error: I/O error: failed to read from socket"
 
 
 def load_module(name, path):
@@ -2448,7 +2450,7 @@ class LinuxFlatpakTests(unittest.TestCase):
             "linux-metadata-absent": ("PASS", "ok"),
             "flatpak-manifest": ("PASS", "ok"),
             "flatpak-build-run": ("PASS", "Built vn.risotech.yard offline (42.5s)"),
-            "flatpak-portals": ("PASS", "Verified Flatpak portals in 18.2s"),
+            "flatpak-portals": ("PASS", "Verified Flatpak portals in 18.2s using the OpenFile fallback (YARD#219)."),
             "linux-package-deb": ("PASS", "ok"),
             "linux-package-rpm": ("PASS", "ok"),
         }
@@ -2475,7 +2477,9 @@ class LinuxFlatpakTests(unittest.TestCase):
         self.assertIn("vendor.tar", linux_rows[3]["detail"])
         self.assertIn("flatpak-builder-lint manifest", linux_rows[3]["detail"])
         self.assertIn("42.5s", linux_rows[4]["detail"])
-        self.assertIn("org.freedesktop.portal.OpenURI.OpenDirectory", linux_rows[5]["detail"])
+        self.assertIn("OpenURI portal", linux_rows[5]["detail"])
+        self.assertIn("OpenFile fallback (YARD#219)", linux_rows[5]["detail"])
+        self.assertNotIn("OpenDirectory", linux_rows[5]["detail"])
         self.assertIn("18.2s", linux_rows[5]["detail"])
         self.assertIn("dpkg-deb", linux_rows[6]["detail"])
         self.assertIn("YARD finding: .deb Depends omits libvulkan", linux_rows[6]["detail"])
@@ -3111,9 +3115,48 @@ class LinuxFlatpakTests(unittest.TestCase):
             "         inode: 54321\n"
             "         type: directory\n"
         )
-        ou_note = checks.verify_flatpak_open_uri_evidence(ou_trace, "", ou_dbus, data_dir_inode=54321)
+        method, ou_note = checks.verify_flatpak_open_uri_evidence(ou_trace, "", ou_dbus, data_dir_inode=54321)
+        self.assertEqual(method, "OpenDirectory")
         self.assertIn("OpenDirectory", ou_note)
         self.assertIn("54321", ou_note)
+
+        error = PORTAL_ERROR_MESSAGE
+        target = PORTAL_ERROR_TARGET
+        error_line = jsonl([dict(kind="line", level="ERROR", target=target, message=error)])
+        trace = ou_trace + error_line
+        diag = f"time ERROR [{target}] {error}\n"
+        fallback = ou_dbus.replace("OpenDirectory", "OpenFile")
+        verify = checks.verify_flatpak_open_uri_evidence
+        method, note = verify(trace, diag, fallback, data_dir_inode=54321)
+        self.assertEqual(method, "OpenFile")
+        self.assertIn("OpenFile fallback", note)
+        self.assertIn("[YARD#219](https://github.com/Riso-platform-factory/YARD/issues/219)", note)
+        for traffic in (
+            ou_dbus, ou_dbus.replace("OpenDirectory", "OpenURI"), "",
+            fallback.replace("type: directory", "type: file"),
+            fallback.replace("type: directory", ""),
+            fallback.replace("54321", "12345"),
+            fallback.replace("inode: 54321", ""),
+        ):
+            with self.subTest(traffic=traffic), self.assertRaises(AssertionError):
+                verify(trace, diag, traffic, data_dir_inode=54321)
+        with self.assertRaisesRegex(AssertionError, "inode"):
+            verify(trace, diag, fallback)
+
+        for reason, lifecycle, diagnostic in (
+            ("missing trace error", ou_trace, diag),
+            ("missing diagnostic", trace, ""),
+            ("duplicate trace error", trace + error_line, diag),
+            ("duplicate diagnostic", trace, diag * 2),
+            ("before reveal", error_line + ou_trace, diag),
+            ("wrong handoff group", trace.replace('"group": 3', '"group": 2'), diag),
+            ("wrong target", trace.replace(target, "other"), diag.replace(target, "other")),
+            ("wrong message", trace.replace(error, error + "."), diag.replace(error, error + ".")),
+            ("extra trace error", trace + error_line.replace(target, "other"), diag),
+            ("extra diagnostic", trace, diag + diag.replace(target, "other")),
+        ):
+            with self.subTest(reason=reason), self.assertRaises(AssertionError):
+                verify(lifecycle, diagnostic, fallback, data_dir_inode=54321)
 
         # Reject wrong inode.
         with self.assertRaisesRegex(AssertionError, "inode"):
@@ -3568,7 +3611,7 @@ class LinuxFlatpakTests(unittest.TestCase):
                     self.assertTrue(any("windowclose" in cmd for cmd in cmds), cmds)
                     self.assertEqual(stopped, ["vn.risotech.yard"])
 
-    def test_flatpak_portals_uses_user_close_for_both_runs_and_fails_on_fallback(self):
+    def test_flatpak_portals_reports_method_and_fails_on_forced_close(self):
         perm_output = "[Context]\nshared=ipc;\nsockets=wayland;fallback-x11;\ndevices=dri;\n"
         portal_introspect = (
             "interface org.freedesktop.portal.FileChooser {}\n"
@@ -3602,7 +3645,7 @@ class LinuxFlatpakTests(unittest.TestCase):
             "</mime-info>\n"
         )
 
-        for mode in ("clean", "fa-fallback", "ou-fallback"):
+        for mode in ("clean", "open-file", "fa-fallback", "ou-fallback"):
             with self.subTest(mode=mode):
                 source = self.make_fake_fixture_source()
                 results = self.root / f"results-portals-close-{mode}"
@@ -3658,10 +3701,14 @@ class LinuxFlatpakTests(unittest.TestCase):
                     return proc
 
                 def fake_start_dbus_monitor(log_path, _rules):
-                    Path(log_path).write_text(
-                        doc_dbus_text if "file-assoc" in Path(log_path).name else ou_dbus_text,
-                        encoding="utf-8",
-                    )
+                    traffic = ou_dbus_text
+                    if "file-assoc" in Path(log_path).name:
+                        traffic = doc_dbus_text
+                    elif mode == "open-file":
+                        inode = checks.ctypes.c_int(logs_dir.parent.stat().st_ino).value
+                        traffic = ou_dbus_text.replace("OpenDirectory", "OpenFile")
+                        traffic += f"   file descriptor\n         inode: {inode}\n         type: directory\n"
+                    Path(log_path).write_text(traffic, encoding="utf-8")
                     return None, None, None
 
                 def fake_run(cmd, **_kw):
@@ -3703,6 +3750,12 @@ class LinuxFlatpakTests(unittest.TestCase):
                         should_hang = (idx == 1 and mode == "fa-fallback") or (idx == 2 and mode == "ou-fallback")
                         if not should_hang:
                             with lifecycle_file.open("a", encoding="utf-8") as fh:
+                                if idx == 2 and mode == "open-file":
+                                    fh.write(jsonl([dict(kind="line", level="ERROR", target=PORTAL_ERROR_TARGET,
+                                                         message=PORTAL_ERROR_MESSAGE)]))
+                                    (logs_dir / "yard.log").write_text(
+                                        f"time ERROR [{PORTAL_ERROR_TARGET}] {PORTAL_ERROR_MESSAGE}\n", encoding="utf-8",
+                                    )
                                 fh.write(json.dumps({"kind": "run-end", "t": 20}) + "\n")
                             current_proc[0].returncode = 0
                         return 0, "", ""
@@ -3744,8 +3797,24 @@ class LinuxFlatpakTests(unittest.TestCase):
                 res_text = (results / "flatpak-portals/result.txt").read_text(encoding="utf-8")
                 ctrl_q_cmds = [cmd for cmd in cmds if "ctrl+q" in cmd and "windowactivate" in cmd]
                 windowclose_cmds = [cmd for cmd in cmds if "windowclose" in cmd]
-                if mode == "clean":
+                if mode in ("clean", "open-file"):
                     self.assertTrue(res_text.startswith("PASS\n"), res_text)
+                    case_dir = results / "flatpak-portals"
+                    summary = json.loads((case_dir / "portal-summary.json").read_text(encoding="utf-8"))
+                    method = "OpenFile" if mode == "open-file" else "OpenDirectory"
+                    self.assertEqual(summary["open_uri_method"], method)
+                    self.assertEqual(summary["open_uri_open_directory_portal"], mode == "clean")
+                    self.assertIn(f"org.freedesktop.portal.OpenURI.{method}", res_text)
+                    self.assertEqual("YARD#219" in res_text, mode == "open-file")
+                    if mode == "open-file":
+                        report = SimpleNamespace(read_case=lambda name, _: dict(
+                            case=name, status="PASS", detail=res_text.split("\n", 1)[1],
+                        ))
+                        [row] = report_mod.rows(report, {"cases": {"linux": ["flatpak-portals"]}}, "linux")
+                        self.assertIn("OpenFile fallback", row["detail"][:800])
+                        self.assertIn("https://github.com/Riso-platform-factory/YARD/issues/219)", row["detail"][:800])
+                        for log in ("open-uri-lifecycle.jsonl", "open-uri-yard.log"):
+                            self.assertIn(PORTAL_ERROR_MESSAGE, (case_dir / log).read_text(encoding="utf-8"))
                     self.assertEqual(len(ctrl_q_cmds), 2, cmds)
                     self.assertEqual(windowclose_cmds, [])
                     self.assertEqual(stopped, [])

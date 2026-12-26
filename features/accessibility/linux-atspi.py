@@ -233,11 +233,23 @@ def text_editable(pid, phase='text-editable'):
              'GetSelection/GetCaretOffset did not round-trip')
     result.update(selection=list(text.getSelection(0)), selection_caret=text.caretOffset)
     if phase == 'text-editable' and editable is not None:
-        if not editable.insertText(3, 'X', 1):
-            raise ObservationError('InsertText returned false')
-        expected = 'yarXd'
-        wait_for(lambda: text.getText(0, -1) == expected, 'InsertText result differs')
-        result.update(inserted_text=text.getText(0, -1), insertion_verified=True)
+        try:
+            inserted = editable.insertText(3, 'X', 1)
+        except GLib.Error as error:
+            if str(error) != 'atspi_error: editing operation is not supported (1)':
+                raise
+            element.clearCache()
+            if text.getText(0, -1) != expected:
+                raise ObservationError('Unsupported InsertText changed the text')
+            print('Known issue YARD#83: EditableText.InsertText is unsupported. '
+                  'AT-SPI text stayed unchanged [text-editable].', flush=True)
+            result.update(unavailable_operations=['InsertText'], known_defects=['YARD#83'])
+        else:
+            if not inserted:
+                raise ObservationError('InsertText returned false')
+            expected = 'yarXd'
+            wait_for(lambda: text.getText(0, -1) == expected, 'InsertText result differs')
+            result.update(inserted_text=text.getText(0, -1), insertion_verified=True)
     result['final_text'] = expected
     # The keyboard copy path reads the application model, independently of AT-SPI.
     key('ctrl+a')

@@ -215,6 +215,14 @@ class TextProtocol(unittest.TestCase):
             return failure != 'selection-write'
         def insert(*args):
             calls.append(('insert', args))
+            if failure in ('unsupported', 'unsupported-changed'):
+                if failure == 'unsupported-changed':
+                    text.value = 'yarXd'
+                raise driver.GLib.Error('atspi_error: editing operation is not supported (1)')
+            if failure == 'other-error':
+                raise driver.GLib.Error('atspi_error: editing operation is not supported (2)')
+            if failure == 'wrong-insertion':
+                return True
             text.value = 'yarXd'
             return failure != 'insert'
         def set_contents(value):
@@ -285,6 +293,24 @@ class TextProtocol(unittest.TestCase):
         self.assertIn(('insert', (3, 'X', 1)), calls)
         self.assertLess(calls.index(('key', 'shift+Left')), calls.index(('selection', (0, 1, 3))))
         self.assertLess(calls.index(('selection', (0, 1, 3))), calls.index(('insert', (3, 'X', 1))))
+
+    def test_only_unsupported_insert_is_a_known_gap(self):
+        _, result = self.run_protocol(failure='unsupported')
+        self.assertTrue(result['editable_text_available'])
+        self.assertFalse(result['insertion_verified'])
+        self.assertEqual(result['known_defects'], ['YARD#83'])
+        self.assertEqual(result['unavailable_operations'], ['InsertText'])
+        self.assertNotIn('inserted_text', result)
+        self.assertEqual(result['final_text'], 'yard')
+        self.assertEqual(result['application_value'], 'yard')
+        with self.assertRaisesRegex(RuntimeError, r'not supported \(2\)'):
+            self.run_protocol(failure='other-error')
+        with self.assertRaisesRegex(ObservationError, 'Unsupported InsertText changed the text'):
+            self.run_protocol(failure='unsupported-changed', clipboard='yard')
+        with self.assertRaisesRegex(ObservationError, 'Application value differs'):
+            self.run_protocol(failure='unsupported', clipboard='yarXd')
+        with self.assertRaisesRegex(ObservationError, 'InsertText result differs'):
+            self.run_protocol(failure='wrong-insertion')
 
     def test_independent_application_value_mismatch_fails(self):
         with self.assertRaisesRegex(Exception, 'Application value differs'):

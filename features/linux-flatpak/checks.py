@@ -3775,8 +3775,6 @@ def verify_flatpak_open_uri_evidence(
     records = parse_lifecycle(lifecycle_text)
     if not records:
         raise AssertionError("Flatpak OpenURI lifecycle.jsonl is empty")
-    _check_flatpak_portal_trace_common(records, diag_log_text)
-
     toast_actions = [
         grp for grp in _find_groups(records, "toast-action")
         if (grp.get("fields") or {}).get("kind") == "warning"
@@ -3788,15 +3786,13 @@ def verify_flatpak_open_uri_evidence(
         grp for grp in _find_groups(records, "external-open")
         if (grp.get("fields") or {}).get("kind") == "reveal"
     ]
-    handed_off = False
-    for grp in ext_open_groups:
-        if any(
-            line.get("level") == "DEBUG" and line.get("message") == "handed off"
-            for line in _lines_for_group(records, grp["id"])
-        ):
-            handed_off = True
-            break
-    if not handed_off:
+    reveal_ids = {grp["id"] for grp in ext_open_groups}
+    handoff_index = next((
+        i for i, line in enumerate(records)
+        if line.get("kind") == "line" and line.get("group") in reveal_ids
+        and line.get("level") == "DEBUG" and line.get("message") == "handed off"
+    ), None)
+    if handoff_index is None:
         raise AssertionError(
             f"Flatpak OpenURI trace missing external-open (kind=reveal) DEBUG 'handed off': {ext_open_groups!r}"
         )
@@ -3813,19 +3809,51 @@ def verify_flatpak_open_uri_evidence(
 
     matched_member, matched_body = open_dir_calls[0]
     inode_note = ""
-    if data_dir_inode is not None:
+    inodes = re.findall(r"^[ \t]+inode:[ \t]+(\S+)[ \t]*$", matched_body, re.MULTILINE)
+    if data_dir_inode is not None and inodes:
         signed_inode = ctypes.c_int(data_dir_inode).value
-        if re.search(r"^\s+inode:\s+\d+", matched_body, re.MULTILINE):
-            if not re.search(rf"^\s+inode:\s+{signed_inode}\b", matched_body, re.MULTILINE):
-                raise AssertionError(
-                    f"org.freedesktop.portal.OpenURI.{matched_member} descriptor inode did not match "
-                    f"data_dir inode {signed_inode}:\n{matched_body}"
-                )
-            inode_note = f" (fd inode={signed_inode})"
+        if inodes != [str(signed_inode)]:
+            raise AssertionError(
+                f"org.freedesktop.portal.OpenURI.{matched_member} descriptor inode did not match "
+                f"data_dir inode {signed_inode}:\n{matched_body}"
+            )
+        inode_note = f" (fd inode={signed_inode})"
 
-    return (
-        f"App action reached org.freedesktop.portal.OpenURI.{matched_member}{inode_note} on session D-Bus "
-        "(external-open kind=reveal handed off, not a host command; zero update checks / unexpected errors)."
+    note = ""
+    if matched_member == "OpenFile":
+        descriptor_types = re.findall(r"^[ \t]+type:[ \t]+(.+?)\s*$", matched_body, re.MULTILINE)
+        if data_dir_inode is None or not inodes or descriptor_types != ["directory"]:
+            raise AssertionError("OpenFile fallback requires the data directory descriptor and matching inode")
+        note = " OpenFile fallback used the data directory descriptor."
+
+        # YARD#219. Only the lifecycle trace includes the DEBUG reveal handoff.
+        # Match the subsequent error in both logs before excluding it from the shared checks.
+        error = (
+            "gpui_platform_linux::linux::platform",
+            "Failed to open with dbus: ZBus Error: I/O error: failed to read from socket",
+        )
+        trace_hits = [
+            i for i, record in enumerate(records)
+            if record.get("kind") == "line" and record.get("level") == "ERROR"
+            and (record.get("target"), record.get("message")) == error
+        ]
+        lines = diag_log_text.splitlines()
+        diag_hits = [
+            i for i, line in enumerate(lines)
+            if (match := DIAGNOSTIC_ERROR_LINE_RE.match(line)) and match.groups() == error
+        ]
+        if len(trace_hits) == len(diag_hits) == 1 and handoff_index < trace_hits[0]:
+            records.pop(trace_hits[0])
+            lines.pop(diag_hits[0])
+            diag_log_text = "\n".join(lines)
+            note += (
+                " The direct OpenDirectory request failed with the known D-Bus error "
+                "([YARD#219](https://github.com/Riso-platform-factory/YARD/issues/219))."
+            )
+    _check_flatpak_portal_trace_common(records, diag_log_text)
+    return matched_member, (
+        f"App action reached org.freedesktop.portal.OpenURI.{matched_member}{inode_note} on session D-Bus."
+        f"{note}"
     )
 
 
@@ -4113,7 +4141,7 @@ def run_flatpak_portals_case(source, results, work_dir, build_info=None):
             )
         )
 
-        # 5. OpenURI portal (OpenDirectory) via real app action ("Show folder" toast button).
+        # 5. OpenURI portal via real app action ("Show folder" toast button).
         shutil.rmtree(data_root, ignore_errors=True)
         app_data_dir = data_root / "data" / file_name
         app_data_dir.mkdir(parents=True, exist_ok=True)
@@ -4203,14 +4231,10 @@ def run_flatpak_portals_case(source, results, work_dir, build_info=None):
         if not ou_close_ok:
             raise AssertionError(f"OpenURI Flatpak run: {ou_close_note}")
         checks_lines.append(f"OpenURI close: {ou_close_note}")
-        checks_lines.append(
-            verify_flatpak_open_uri_evidence(
-                ou_lifecycle,
-                ou_diag,
-                ou_dbus,
-                data_dir_inode=data_dir_inode,
-            )
+        ou_method, ou_note = verify_flatpak_open_uri_evidence(
+            ou_lifecycle, ou_diag, ou_dbus, data_dir_inode=data_dir_inode,
         )
+        checks_lines.append(ou_note)
 
         # Record hand-test gaps transparently (app/yard --no-default-features has no file-dialog or web-link UI).
         checks_lines.append(
@@ -4230,7 +4254,8 @@ def run_flatpak_portals_case(source, results, work_dir, build_info=None):
             "gio_mime_resolved": gio_mime_resolved,
             "file_association_method": assoc_method,
             "file_association_document_portal": True,
-            "open_uri_open_directory_portal": True,
+            "open_uri_open_directory_portal": ou_method == "OpenDirectory",
+            "open_uri_method": ou_method,
             "hand_tests": [
                 "file_chooser (prompt_for_paths/prompt_for_new_path not wired in app/yard --no-default-features)",
                 "open_uri_web_link (Extension::open_url not wired in app/yard --no-default-features)",
@@ -4243,8 +4268,8 @@ def run_flatpak_portals_case(source, results, work_dir, build_info=None):
             f"Verified Flatpak sandbox portals in {elapsed:.1f}s: minimal permissions, exported "
             f"{FIXTURE_FILE_TYPE_MIME} desktop/MIME entry, .yardnote delivery via {assoc_method} "
             "through org.freedesktop.portal.Documents (host path absent from YARD logs), and "
-            "in-app 'Show folder' reaching org.freedesktop.portal.OpenURI.OpenDirectory via xdotool; "
-            "in-app FileChooser and web-link OpenURI stay hand tests (not exposed in app/yard --no-default-features)."
+            f"in-app 'Show folder' via xdotool. {ou_note} "
+            "In-app FileChooser and web-link OpenURI stay hand tests (not exposed in app/yard --no-default-features)."
         )
     except Exception as error:
         elapsed = time.monotonic() - case_started

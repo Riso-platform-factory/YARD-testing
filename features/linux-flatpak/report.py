@@ -84,19 +84,16 @@ def rows(report, feature, os_name):
             else:
                 row["detail"] = summary
         elif case_name == "flatpak-portals":
-            summary = (
-                "Verified sandboxed Flatpak portals on X11 with the GTK portal: minimal permissions "
-                "(`flatpak info --show-permissions`), exported desktop entry `MimeType` including "
-                "`application/x-yard-fixture-note` with `--file-forwarding`, `.yardnote` file "
-                "association delivered via `org.freedesktop.portal.Documents` into the running app "
-                "(`instance-request` + `files-open`, host path absent from YARD logs), and in-app "
-                "`Show folder` driven by `xdotool` reaching `org.freedesktop.portal.OpenURI.OpenDirectory` "
-                "(not a host command); in-app `FileChooser` and web-link `OpenURI` remain hand tests."
-            )
+            # Leave room for the observed method and issue link in the 800-character case summary.
+            summary = "The GTK backend exposed the FileChooser and OpenURI portals on X11."
             if original_detail and original_detail.lower() != "ok":
-                row["detail"] = f"{summary} ({original_detail})"
+                row["detail"] = f"{summary} {original_detail}"
             else:
-                row["detail"] = summary
+                row["detail"] = (
+                    f"{summary} The sandbox received a `.yardnote` file through the document portal "
+                    "and the in-app `Show folder` action reached the OpenURI portal. "
+                    "In-app `FileChooser` and web-link `OpenURI` remain hand tests."
+                )
         elif case_name == "linux-package-deb":
             summary = (
                 "Bundled fixture `.deb` (`0.1.0` from `examples/linux_packaging_fixture/product.toml` "
