@@ -79,32 +79,83 @@ class BundleSymbols(unittest.TestCase):
             with patch.object(report, "read_case", create=True, side_effect=lambda name, os: name):
                 self.assertEqual(report.rows(report, feature, system), names)
         workflow = (REPO / ".github/workflows/runner-tests.yml").read_text()
+        standalone = workflow.split('elif [[ ",$YARD_FEATURES," == *,bundle-symbols,* ]]; then')[1].split("fi", 1)[0]
+        self.assertIn("libarchive-tools", standalone)
         for step in ("Cache Linux packaging tools", "Provision Linux packaging tools"):
             self.assertIn("',bundle-symbols,'", workflow.split(step + "\n")[1].splitlines()[0])
 
     def test_linux_checks_extracted_binary_in_every_format(self):
-        for fmt, commands, path in [("tarball", ["tar"], "yard.app/bin/yard"),
-                                    ("deb", ["dpkg-deb"], "usr/bin/yard"),
-                                    ("rpm", ["rpm2cpio", "cpio"], "usr/bin/yard")]:
+        for fmt, tool, path in [("tarball", "tar", "yard.app/bin/yard"),
+                                ("deb", "dpkg-deb", "usr/bin/yard"),
+                                ("rpm", "bsdtar", "usr/bin/yard")]:
             with self.subTest(fmt=fmt):
                 work = self.root / fmt
                 work.mkdir()
                 binary = work / "extracted" / path
+                evidence = []
 
                 def run(args, **kwargs):
-                    if args[0] == commands[-1]:
+                    if args[0] == tool:
                         binary.parent.mkdir(parents=True)
                         binary.touch(mode=0o755)
-                    if args[0] == "readelf":
-                        return HEADERS if "-SW" in args else NOTES
+                    output = HEADERS if "-SW" in args else NOTES
+                    return subprocess.CompletedProcess(args, 0, output, "")
 
-                with patch.object(checks, "run", side_effect=run) as invoked:
-                    detail = checks.check_linux(fmt, self.out, self.release, work)
+                with patch.object(subprocess, "run", side_effect=run) as invoked, \
+                        patch.object(checks.shutil, "which", side_effect=lambda name: name):
+                    detail = checks.check_linux(fmt, self.out, self.release, work, evidence)
                 self.assertIn("12345678abcdef", detail)
                 calls = [c.args[0] for c in invoked.call_args_list]
-                self.assertEqual([a[0] for a in calls[:-3]], commands)
-                self.assertEqual(calls[-3:], [["readelf", "-SW", binary], ["readelf", "-n", binary],
-                                              ["readelf", "-n", self.release / "yard"]])
+                self.assertEqual(calls[0][0], tool)
+                if fmt == "rpm":
+                    self.assertEqual(calls[0], ["bsdtar", "-xf", str(self.out / "yard-0.1.0-1.x86_64.rpm"),
+                                                "-C", str(work / "extracted")])
+                    self.assertIn("Extracted RPM payload with bsdtar.", evidence)
+                self.assertEqual(calls[1:], [["readelf", "-SW", binary], ["readelf", "-n", binary],
+                                             ["readelf", "-n", self.release / "yard"]])
+
+    def test_failed_extraction_keeps_sanitized_stderr_only_in_checks(self):
+        def fail(args, **kwargs):
+            message = f"{args[0]}: unsupported compression in /home/private/build.rpm TOKEN=secret (Input/output error)"
+            return subprocess.CompletedProcess(args, 1, None, message)
+
+        results = self.root / "results"
+        with patch.object(checks, "bundle", return_value=""), \
+                patch.object(checks.shutil, "which", side_effect=lambda name: name if name == "bsdtar" else None), \
+                patch.object(subprocess, "run", side_effect=fail):
+            checks.main(self.root, results, "linux")
+        for fmt, tool in (("rpm", "bsdtar"), ("deb", "dpkg-deb"), ("tarball", "tar")):
+            directory = results / f"symbols-{fmt}"
+            evidence = (directory / "checks.txt").read_text()
+            result = (directory / "result.txt").read_text()
+            self.assertIn(f"{tool}: unsupported compression", evidence)
+            self.assertNotRegex(evidence, "private|secret")
+            self.assertIn("Input/output error", evidence)
+            self.assertTrue(result.startswith("FAIL\n"))
+            self.assertNotIn("unsupported compression", result)
+
+    def test_rpm_fallback_keeps_failed_tool_diagnostic_and_checks_elf(self):
+        def extract(args, **kwargs):
+            if args[0] == "bsdtar":
+                return subprocess.CompletedProcess(args, 1, "", "compression error")
+            if args[0] == "rpm2archive":
+                kwargs["stdout"].write(b"payload")
+            elif args[0] == "tar":
+                binary = Path(args[-1]) / "usr/bin/yard"
+                binary.parent.mkdir(parents=True)
+                binary.touch(mode=0o755)
+            else:
+                self.fail(f"unexpected tool {args[0]}")
+            return subprocess.CompletedProcess(args, 0, "", "")
+
+        evidence = []
+        with patch.object(checks.shutil, "which", side_effect=lambda name: name), \
+                patch.object(subprocess, "run", side_effect=extract), \
+                patch.object(checks, "run", side_effect=[HEADERS, NOTES, NOTES]):
+            detail = checks.check_linux("rpm", self.out, self.release, self.root, evidence)
+        self.assertIn("bsdtar exited 1: compression error", evidence)
+        self.assertIn("Extracted RPM payload with rpm2archive+tar.", evidence)
+        self.assertIn("12345678abcdef", detail)
 
     def test_rejects_stripped_empty_and_mismatched_elf(self):
         binary = self.root / "binary"
@@ -203,7 +254,7 @@ class BundleSymbols(unittest.TestCase):
     def test_private_paths_and_tool_output_never_reach_results(self):
         results = self.root / "results"
         failed = subprocess.CompletedProcess([], 1, b"secret", b"private")
-        with patch.object(checks.subprocess, "run", side_effect=[failed, OSError("secret"), failed]), \
+        with patch.object(subprocess, "run", side_effect=[failed, OSError("secret"), failed]), \
                 patch.dict(checks.os.environ, {"CARGO_TARGET_DIR": str(self.root)}):
             checks.main(self.root, results, "linux")
         files = list(results.glob("*/result.txt"))

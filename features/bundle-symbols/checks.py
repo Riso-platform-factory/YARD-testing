@@ -8,24 +8,36 @@ from pathlib import Path, PureWindowsPath
 import re
 import shutil
 import struct
-import subprocess
 import sys
 import tempfile
 import uuid
 import zipfile
+
+sys.path.insert(0, str(Path(__file__).resolve().parents[2] / "scripts"))
+from linux_packaging import extract_rpm_archive, run_command
 
 
 class CheckFailed(Exception):
     """Only fixed text and verified identifiers are safe to publish."""
 
 
-def run(args, *, cwd=None, stdin=None, stdout=subprocess.PIPE, timeout=120):
-    process = subprocess.run(args, cwd=cwd, stdin=stdin, stdout=stdout, stderr=subprocess.PIPE,
-                             env={**os.environ, "LC_ALL": "C", "XTASK_LIFECYCLE": "info,xtask=debug"},
-                             timeout=timeout)
-    if process.returncode:
-        raise CheckFailed(f"{Path(args[0]).name} exited {process.returncode}")
-    return (process.stdout or b"").decode("utf-8", errors="replace")
+def extraction_error(message):
+    # Keep tool diagnostics in checks.txt without exposing the checkout or runner account.
+    message = re.sub(r"(?<![\w.])(?:[A-Za-z]:)?[/\\][^\s\"']+", "<path>", message)
+    message = re.sub(r"(?i)\b(\w*(?:token|password|secret|key))\s*[:=]\s*\S+", r"\1=<redacted>", message)
+    return " ".join(message.split())[:1000]
+
+
+def run(args, *, cwd=None, timeout=120, extraction_evidence=None):
+    code, stdout, stderr = run_command(
+        args, cwd=cwd, timeout=timeout,
+        env={**os.environ, "LC_ALL": "C", "XTASK_LIFECYCLE": "info,xtask=debug"},
+    )
+    if code:
+        if extraction_evidence is not None and stderr:
+            extraction_evidence.append(extraction_error(stderr))
+        raise CheckFailed(f"{Path(args[0]).name} exited {code}")
+    return stdout
 
 
 def bundle(source, target, system, fmt, config, out, evidence):
@@ -70,22 +82,26 @@ def verify_elf(binary, cargo_binary):
     return f".debug_line ({int(section[1], 16)} bytes), matching Cargo build ID {identity}"
 
 
-def check_linux(fmt, out, release, work):
+def check_linux(fmt, out, release, work, evidence):
     root = work / "extracted"
     root.mkdir()
     if fmt == "tarball":
-        run(["tar", "-xzf", out / "yard-0.1.0-linux-x86_64.tar.gz", "-C", root])
+        run(["tar", "-xzf", out / "yard-0.1.0-linux-x86_64.tar.gz", "-C", root],
+            extraction_evidence=evidence)
         binary = root / "yard.app/bin/yard"
     else:
         binary = root / "usr/bin/yard"
         if fmt == "deb":
-            run(["dpkg-deb", "-x", out / "yard_0.1.0_amd64.deb", root])
+            run(["dpkg-deb", "-x", out / "yard_0.1.0_amd64.deb", root], extraction_evidence=evidence)
         else:
-            # A direct pipe can give rpm2cpio EPIPE when cpio stops at the trailer.
-            with tempfile.TemporaryFile(dir=work) as payload:
-                run(["rpm2cpio", out / "yard-0.1.0-1.x86_64.rpm"], stdout=payload)
-                payload.seek(0)
-                run(["cpio", "-id", "--no-absolute-filenames"], cwd=root, stdin=payload)
+            errors = []
+            try:
+                tool = extract_rpm_archive(out / "yard-0.1.0-1.x86_64.rpm", root, errors=errors)
+            except AssertionError:
+                raise CheckFailed("RPM extraction failed" if errors else "No RPM extraction tool found") from None
+            finally:
+                evidence.extend(extraction_error(error) for error in errors)
+            evidence.append(f"Extracted RPM payload with {tool}.")
     return f"{binary.relative_to(root)} has " + verify_elf(binary, release / "yard")
 
 
@@ -196,7 +212,7 @@ def main(source, results, system):
                           else windows_config(source, work))
                 stdout = bundle(source, target, system, fmt, config, out, evidence)
                 if system == "linux":
-                    detail = check_linux(fmt, out, target / "release", work)
+                    detail = check_linux(fmt, out, target / "release", work, evidence)
                 else:
                     detail = check_inno(out, target / "release", work, stdout)
             status = "PASS"

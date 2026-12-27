@@ -20,6 +20,9 @@ import time
 import tomllib
 import xml.etree.ElementTree as ET
 
+sys.path.insert(0, str(Path(__file__).resolve().parents[2] / "scripts"))
+from linux_packaging import FEDORA_CONTAINER_IMAGE, extract_rpm_archive, run_command as _run_cmd
+
 
 LINUX_CASES = (
     "linux-metadata-bundle",
@@ -134,7 +137,6 @@ PACKAGE_FILE_TYPE_EXT = "yardnote"
 PACKAGE_FILE_TYPE_MIME = "application/x-yard-runner-note"
 PACKAGE_UPGRADE_VERSION = "0.1.1"
 DEBIAN_CONTAINER_IMAGE = "debian:stable-slim"
-FEDORA_CONTAINER_IMAGE = "fedora:latest"
 
 FIXTURE_REL_DIR = "examples/linux_packaging_fixture"
 FIXTURE_REL_CONFIG = f"{FIXTURE_REL_DIR}/product.toml"
@@ -1687,20 +1689,6 @@ def flatpak_state_dir(work_dir, *, env=None):
     path = Path(work_dir).resolve() / ".flatpak-builder"
     path.mkdir(parents=True, exist_ok=True)
     return path
-
-
-def _run_cmd(cmd, *, cwd=None, env=None, timeout=None):
-    proc = subprocess.run(
-        cmd,
-        cwd=cwd,
-        env=env,
-        stdout=subprocess.PIPE,
-        stderr=subprocess.PIPE,
-        encoding="utf-8",
-        errors="replace",
-        timeout=timeout,
-    )
-    return proc.returncode, proc.stdout, proc.stderr
 
 
 def verify_git_clean_at_pin(source, *, runner=_run_cmd):
@@ -4993,84 +4981,6 @@ def verify_deb_package(
         "dependency-analysis.json": json.dumps(dep_analysis, indent=2) + "\n",
     }
     return evidence, dep_analysis, artifacts
-
-
-def extract_rpm_archive(rpm_path, extract_dir, *, runner=_run_cmd, which=shutil.which):
-    extract_path = Path(extract_dir).resolve()
-    extract_path.mkdir(parents=True, exist_ok=True)
-    rpm_file = Path(rpm_path).resolve()
-    errors = []
-
-    # 1. Preferred: bsdtar (libarchive) reads RPM headers and zstd/gzip/xz payloads natively
-    # without an rpm2cpio|cpio pipe (avoiding Ubuntu 24.04 rpm2cpio EPIPE/payload exit 1).
-    bsdtar = which("bsdtar")
-    if bsdtar:
-        code, _out, err = runner([bsdtar, "-xf", str(rpm_file), "-C", str(extract_path)], timeout=120)
-        if code == 0 and any(extract_path.iterdir()):
-            return "bsdtar"
-        errors.append(f"bsdtar exited {code}: {err.strip()}")
-        shutil.rmtree(extract_path, ignore_errors=True)
-        extract_path.mkdir(parents=True, exist_ok=True)
-
-    # 2. Fallback: rpm2archive -n writing to a temporary tar file (no pipe EPIPE), then tar -xf.
-    rpm2archive = which("rpm2archive")
-    tar_bin = which("tar")
-    if rpm2archive and tar_bin:
-        with tempfile.TemporaryDirectory(prefix="yard-rpm2archive-") as tmp_dir:
-            tar_file = Path(tmp_dir) / "payload.tar"
-            with tar_file.open("wb") as handle:
-                proc = subprocess.run(
-                    [rpm2archive, "-n", str(rpm_file)],
-                    stdout=handle,
-                    stderr=subprocess.PIPE,
-                    timeout=120,
-                )
-            if proc.returncode == 0 and tar_file.stat().st_size > 0:
-                t_code, _t_out, t_err = runner(
-                    [tar_bin, "-xf", str(tar_file), "-C", str(extract_path)], timeout=120,
-                )
-                if t_code == 0 and any(extract_path.iterdir()):
-                    return "rpm2archive+tar"
-                errors.append(f"tar -xf after rpm2archive exited {t_code}: {t_err.strip()}")
-            else:
-                errors.append(
-                    f"rpm2archive -n exited {proc.returncode}: "
-                    f"{proc.stderr.decode('utf-8', 'replace').strip()}"
-                )
-        shutil.rmtree(extract_path, ignore_errors=True)
-        extract_path.mkdir(parents=True, exist_ok=True)
-
-    # 3. Fallback: extract inside fedora:latest container via rpm2cpio to file + cpio.
-    docker_bin = which("docker")
-    if docker_bin:
-        uid = os.getuid() if hasattr(os, "getuid") else 0
-        gid = os.getgid() if hasattr(os, "getgid") else 0
-        if os.name != "nt":
-            os.chmod(extract_path, 0o777)
-        script = (
-            "set -eu; "
-            f'trap \'chown -R "{uid}:{gid}" /out 2>/dev/null || true\' EXIT; '
-            "rpm2cpio /pkg.rpm > /tmp/pkg.cpio; "
-            "(cd /out && cpio -idmu --quiet < /tmp/pkg.cpio)"
-        )
-        d_code, _d_out, d_err = runner(
-            [
-                docker_bin, "run", "--rm",
-                "-v", f"{rpm_file}:/pkg.rpm:ro",
-                "-v", f"{extract_path}:/out:rw",
-                FEDORA_CONTAINER_IMAGE, "sh", "-c", script,
-            ],
-            timeout=180,
-        )
-        if d_code == 0 and any(extract_path.iterdir()):
-            return f"docker:{FEDORA_CONTAINER_IMAGE}"
-        errors.append(f"docker {FEDORA_CONTAINER_IMAGE} extract exited {d_code}: {d_err.strip()}")
-
-    if not errors:
-        raise AssertionError(
-            "No RPM extraction tool found on PATH (`bsdtar`, `rpm2archive`+`tar`, or `docker`)"
-        )
-    raise AssertionError(f"Failed to extract RPM {rpm_file.name}: {'; '.join(errors)}")
 
 
 def verify_rpm_package(
