@@ -34,6 +34,7 @@ def rows(report, feature, os_name):
             )
         elif row["case"] == "msix-pack-sideload":
             row["detail"] = (
+                "Published `yard-0.1.0-windows-x86_64-symbols/yard.pdb` separately with no PDB in the MSIX. "
                 "Packed and signed x64 sideload MSIX with throwaway runner certificate: exited 0, "
                 "published one `<Name>-<version>-x64.msix` matching printed SHA-256, "
                 "`Get-AuthenticodeSignature` is `Valid` with matching thumbprint, ZIP `AppxManifest.xml` "
@@ -44,6 +45,7 @@ def rows(report, feature, os_name):
             )
         elif row["case"] == "msix-pack-store":
             row["detail"] = (
+                "Published `yard-0.1.0-windows-x86_64-symbols/yard.pdb` separately with no PDB in the MSIX. "
                 "Packed x64 Store MSIX with signing secrets unset: exited 0, published one unsigned "
                 "(`NotSigned`) `<Name>-<version>-x64.msix` matching printed SHA-256, ZIP "
                 "`AppxManifest.xml` holds identity, `x64`, and an x64 PE `Executable`, trace logged "

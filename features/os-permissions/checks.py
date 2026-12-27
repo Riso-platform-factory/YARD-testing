@@ -566,7 +566,11 @@ def verify_ignored(
         installer = out_path / f"yard-0.1.0-{arch}-setup.exe"
         zip_path = out_path / f"yard-0.1.0-windows-{arch}.zip"
         actual_out = sorted(p.name for p in out_path.iterdir())
-        expected_out = sorted([installer.name, zip_path.name])
+        symbols = out_path / f"yard-0.1.0-windows-{arch}-symbols"
+        expected_out = sorted([installer.name, zip_path.name, symbols.name])
+        pdb = symbols / "yard.pdb"
+        if not symbols.is_dir() or [p.name for p in symbols.iterdir()] != [pdb.name] or not pdb.is_file():
+            raise AssertionError("Expected only yard.pdb in the Windows symbols folder")
         if actual_out != expected_out:
             raise AssertionError(f"Unexpected entries in {out_path}: {actual_out!r} != {expected_out!r}")
         if not installer.is_file() or not zip_path.is_file():

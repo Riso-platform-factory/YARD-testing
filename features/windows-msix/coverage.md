@@ -1,6 +1,6 @@
 # windows-msix (#38, parts A–D) runner coverage
 
-YARD `c228c4fe5236872093029b5725b2b757853c1fbb`; `cargo xtask bundle windows --format msix` (`no_app_cases`, no desktop tour).
+YARD `0002a86bddd52e206a3ba191ebdd35cf5d779cb9`. `cargo xtask bundle windows --format msix` (`no_app_cases`, no desktop tour).
 No Linux or Windows hand-test issues are opened yet (`issues: {"linux": 0, "windows": 0}`).
 
 Part A adds `[release.windows.msix]` to `product.toml` and manifest-only preview output (`AppxManifest.xml` and the 50, 150, and 44 px PNG logos) on any host without compiling the application. Part B adds real x64 MSIX packing (`MakeAppx.exe` with validation) and Authenticode signing/verification (`signtool.exe`) on Windows. Part C adds the packaged run-time behavior (`PRODUCT_PACKAGING=msix` empties `PRODUCT_UPDATE_URL`, package identity detection turns off the updater, skips YARD's explicit AppUserModelID, reports autostart as not supported, and logs `packaged` and `updates` in `app-init`). Part D proves real installation, packaged launch, cold/warm URL and file opens, redirected storage, and clean uninstall on the Windows runner.
@@ -15,6 +15,8 @@ Part A adds `[release.windows.msix]` to `product.toml` and manifest-only preview
 | `msix-refused` | Runs six invalid MSIX requests against temporary configs: `--format msix` without `[release.windows.msix]`, `--dev`, `--arch arm64`, `--msix-profile` without `--format msix`, a `store` version with major 0 (`0.1.0.0`), and (on Linux) a full MSIX build without `--manifest-only` or (on Windows) full `sideload` without `WINDOWS_CERTIFICATE`/`WINDOWS_CERTIFICATE_PASSWORD`. Requires non-zero exit before any compile (no `Compiling` line, no bundle/preview step printed), `--out` untouched (never created), `bundle-windows` logged with an `INFO` `refused: ...` line and zero `ERROR` lines in `lifecycle.jsonl` or `xtask.log`, no disallowed path in logs, and no planted publisher or manifest content leaked into stdout, stderr, or logs. |
 
 ## Windows only (parts B–D)
+
+Both pack cases also cover YARD #200. The only other output beside the package is `yard-0.1.0-windows-x86_64-symbols/yard.pdb`. The CLI prints the symbols directory immediately after the package path. Neither package contains a PDB.
 
 | Case | Required observations |
 |---|---|
@@ -38,6 +40,6 @@ The following require publisher accounts, production signing infrastructure, or 
 The registration regression test expects `02b0d9430cff9acab245314a063e5435951af9a9`, matching every feature's current pin.
 
 
-S45 runner update, YARD `197ce0f6565b9e0597aba5cc53c88dc0c8350b22`:
+S45 runner update, YARD `0002a86bddd52e206a3ba191ebdd35cf5d779cb9`:
 
 - Update hardcoded manifest pin assertions to S45.

@@ -140,6 +140,9 @@ class OsPermissionsTests(unittest.TestCase):
         installer = out_dir / f"yard-0.1.0-{arch}-setup.exe"
         installer.write_bytes(b"MZ\x90\x00inno-installer-stub" if installer_bytes is None else installer_bytes)
         zip_path = out_dir / f"yard-0.1.0-windows-{arch}.zip"
+        symbols = out_dir / f"yard-0.1.0-windows-{arch}-symbols"
+        symbols.mkdir()
+        (symbols / "yard.pdb").write_bytes(b"test pdb")
         entries = {
             "yard/yard.exe": b"MZ\x90\x00yard-exe-stub" if exe_bytes is None else exe_bytes,
             **{f"yard/{name}": f"notice {name}\n".encode("utf-8") for name in checks.NOTICES},
@@ -391,6 +394,7 @@ class OsPermissionsTests(unittest.TestCase):
             str(installer),
             f"sha256 {zip_sha}",
             str(zip_path),
+            str(out_dir / "yard-0.1.0-windows-x86_64-symbols"),
         ]) + "\n"
         run = {
             "returncode": 0,

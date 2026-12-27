@@ -632,7 +632,7 @@ class WindowsMsixTests(unittest.TestCase):
         plan = features_mod.selected_features("windows-msix")
         self.assertEqual(len(plan), 1)
         feature = plan[0]
-        self.assertEqual(feature["commit"], "197ce0f6565b9e0597aba5cc53c88dc0c8350b22")
+        self.assertEqual(feature["commit"], "0002a86bddd52e206a3ba191ebdd35cf5d779cb9")
         self.assertIsNone(feature["tour"])
         self.assertEqual(feature["cases"]["linux"], list(checks.LINUX_CASES))
         self.assertEqual(feature["cases"]["windows"], list(checks.WINDOWS_CASES))
@@ -851,13 +851,19 @@ class WindowsMsixTests(unittest.TestCase):
             ("certificate thumbprint (lower)", thumbprint.lower()),
         )
 
+        def pack_stdout(steps, package, digest):
+            symbols = package.parent / "yard-0.1.0-windows-x86_64-symbols"
+            symbols.mkdir()
+            (symbols / "yard.pdb").write_bytes(b"test pdb")
+            return "\n".join(["stages", *steps, f"sha256 {digest}", str(package), str(symbols)]) + "\n"
+
         # Sideload pass
         out_side = temp_root / "out-sideload"
         msix_side = self.make_msix_zip(out_side / "yard-0.1.0-x64.msix", include_signature=True)
         sha_side = hashlib.sha256(msix_side.read_bytes()).hexdigest()
         side_run = {
             "returncode": 0,
-            "stdout": "\n".join(["stages", *checks.PACK_SIDELOAD_STEPS, f"sha256 {sha_side}", str(msix_side)]) + "\n",
+            "stdout": pack_stdout(checks.PACK_SIDELOAD_STEPS, msix_side, sha_side),
             "stderr": "   Compiling yard v0.1.0\n    Finished `release` profile\n",
             "lifecycle": self.pack_lifecycle(config, profile="sideload"),
             "xtask_log": "2026-12-14T00:00:00Z INFO  [yard_log::diagnostic_log] xtask 0.1.0 (dev.yard.xtask) starting\n",
@@ -885,7 +891,7 @@ class WindowsMsixTests(unittest.TestCase):
         sha_store = hashlib.sha256(msix_store.read_bytes()).hexdigest()
         store_run = {
             "returncode": 0,
-            "stdout": "\n".join(["stages", *checks.PACK_STORE_STEPS, f"sha256 {sha_store}", str(msix_store)]) + "\n",
+            "stdout": pack_stdout(checks.PACK_STORE_STEPS, msix_store, sha_store),
             "stderr": "    Finished `release` profile\n",
             "lifecycle": self.pack_lifecycle(config, profile="store"),
             "xtask_log": "2026-12-14T00:00:00Z INFO  [yard_log::diagnostic_log] xtask 0.1.0 (dev.yard.xtask) starting\n",
@@ -907,6 +913,10 @@ class WindowsMsixTests(unittest.TestCase):
             "nonzero-exit",
             "sha-mismatch",
             "extra-out-file",
+            "missing-pdb",
+            "extra-symbol",
+            "pdb-in-msix",
+            "wrong-symbols-line",
             "missing-verify-step",
             "reordered-steps",
             "trace-warn",
@@ -922,10 +932,13 @@ class WindowsMsixTests(unittest.TestCase):
             with self.subTest(scenario=scenario):
                 case_out = self.root / f"pack-neg-{scenario}"
                 c_msix = self.make_msix_zip(case_out / "yard-0.1.0-x64.msix", include_signature=True)
+                if scenario == "pdb-in-msix":
+                    with zipfile.ZipFile(c_msix, "a") as archive:
+                        archive.writestr("private/symbols.PDB", b"forbidden")
                 c_sha = hashlib.sha256(c_msix.read_bytes()).hexdigest()
                 run = {
                     **side_run,
-                    "stdout": "\n".join(["stages", *checks.PACK_SIDELOAD_STEPS, f"sha256 {c_sha}", str(c_msix)]) + "\n",
+                    "stdout": pack_stdout(checks.PACK_SIDELOAD_STEPS, c_msix, c_sha),
                 }
                 sig = {"status": "Valid", "type": "Authenticode", "signer": thumbprint}
                 s_tmp = clean_tmp
@@ -933,6 +946,12 @@ class WindowsMsixTests(unittest.TestCase):
                     run["returncode"] = 1
                 elif scenario == "sha-mismatch":
                     run["stdout"] = run["stdout"].replace(c_sha, "0" * 64)
+                elif scenario == "missing-pdb":
+                    (case_out / "yard-0.1.0-windows-x86_64-symbols/yard.pdb").unlink()
+                elif scenario == "extra-symbol":
+                    (case_out / "yard-0.1.0-windows-x86_64-symbols/extra.pdb").touch()
+                elif scenario == "wrong-symbols-line":
+                    run["stdout"] += "unexpected\n"
                 elif scenario == "extra-out-file":
                     (case_out / "extra.txt").write_text("stray", encoding="utf-8")
                 elif scenario == "missing-verify-step":

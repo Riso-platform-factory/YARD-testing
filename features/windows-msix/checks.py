@@ -1395,6 +1395,8 @@ def verify_msix_archive(
     try:
         with zipfile.ZipFile(msix_path, "r") as zf:
             norm_map = {name.replace("\\", "/"): name for name in zf.namelist()}
+            if any(name.lower().endswith(".pdb") for name in norm_map):
+                raise AssertionError("MSIX payload contains a PDB")
             if "AppxManifest.xml" not in norm_map:
                 raise AssertionError("MSIX archive is missing AppxManifest.xml")
 
@@ -1528,11 +1530,13 @@ def verify_packed_msix(
     if not out_path.is_dir():
         raise AssertionError(f"[{profile}] Missing MSIX output directory {out_path}")
     expected_msix_name = f"{expected_name}-{expected_product_version}-x64.msix"
-    actual_entries = sorted(p.name for p in out_path.iterdir())
-    if actual_entries != [expected_msix_name]:
-        raise AssertionError(
-            f"[{profile}] Expected only [{expected_msix_name!r}] in {out_path}; saw {actual_entries!r}"
-        )
+    symbols = out_path / f"{expected_name}-{expected_product_version}-windows-x86_64-symbols"
+    if {p.name for p in out_path.iterdir()} != {expected_msix_name, symbols.name}:
+        raise AssertionError(f"[{profile}] Expected only the x64 MSIX and x86_64 symbols folder")
+    pdb = symbols / "yard.pdb"
+    if (not symbols.is_dir() or [p.name for p in symbols.iterdir()] != [pdb.name]
+            or not pdb.is_file() or not pdb.stat().st_size):
+        raise AssertionError(f"[{profile}] Expected only a nonempty yard.pdb in the symbols folder")
     msix_path = out_path / expected_msix_name
 
     stdout_lines = [line.strip() for line in stdout.splitlines() if line.strip()]
@@ -1545,20 +1549,14 @@ def verify_packed_msix(
                     f"[store] Unexpected step {forbidden_step!r} in stdout: {stdout_lines!r}"
                 )
 
-    if len(stdout_lines) < 2:
-        raise AssertionError(
-            f"[{profile}] Expected sha256 and package path at end of stdout; saw {stdout_lines!r}"
-        )
-    sha_match = SHA256_LINE_RE.fullmatch(stdout_lines[-2])
+    if len(stdout_lines) < 3 or norm_path(stdout_lines[-1]) != norm_path(symbols):
+        raise AssertionError(f"[{profile}] Expected the symbols folder last in stdout")
+    sha_match = SHA256_LINE_RE.fullmatch(stdout_lines[-3])
     if not sha_match:
-        raise AssertionError(
-            f"[{profile}] Expected `sha256 <64-hex>` before package path; saw {stdout_lines[-2]!r}"
-        )
+        raise AssertionError(f"[{profile}] Expected `sha256 <64-hex>` before package path")
     printed_sha = sha_match.group(1)
-    if norm_path(stdout_lines[-1]) != norm_path(msix_path):
-        raise AssertionError(
-            f"[{profile}] Printed package path {stdout_lines[-1]!r} != {msix_path}"
-        )
+    if norm_path(stdout_lines[-2]) != norm_path(msix_path):
+        raise AssertionError(f"[{profile}] Incorrect printed package path")
     actual_sha = hashlib.sha256(msix_path.read_bytes()).hexdigest()
     if printed_sha != actual_sha:
         raise AssertionError(
@@ -1661,6 +1659,7 @@ def verify_packed_msix(
 
     summary = (
         f"exit=0; published {expected_msix_name} ({msix_path.stat().st_size} bytes); "
+        f"{symbols.name}/yard.pdb published separately, no PDB in MSIX; "
         f"sha256 verified; {sig_note}; ZIP manifest + x64 PE {executable} + 50/150/44 px logos verified; "
         f"bundle-windows{{format=msix}} steps {list(expected_steps)} logged; "
         "zero secret/path/publisher leaks; no xtask-signing-* temp folder left."
