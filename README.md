@@ -22,6 +22,7 @@ YARD is developed and run by hand on macOS. On Linux and Windows, YARD's runner 
 | #19 `accessibility`: roles and names for screen readers on the UI kit, shell, and command palette (GPUI's AccessKit) | `a11y_tour` | [#21](../../issues/21) | [#22](../../issues/22) |
 | #20 `settings-ui`: a settings editor built from each extension's schema, writing `settings.json` | `settings_editor_tour` | [#23](../../issues/23) | [#24](../../issues/24) |
 | #186 `settings-broken-file` checks warnings and recovery for a broken `settings.json` | `settings_tour` | runner only, hand items in [coverage.md](features/settings-broken-file/coverage.md) | runner only, hand items in [coverage.md](features/settings-broken-file/coverage.md) |
+| #199 `zed-pin-procedure`: a saved window from before the GPUI pin moved, opened after it | `yard` at `6824d32d`, then at `9c1719ff` | runner only (`window-options` restart cases) | [#117](../../issues/117) |
 | #21 `i18n`: English and Vietnamese strings, chosen in settings or from the system | `i18n_tour` | [#25](../../issues/25) | [#26](../../issues/26) |
 | #29 `file-associations`: opening YARD with files, from the command line or the system's file types | `file_open_tour` | [#27](../../issues/27) | [#28](../../issues/28) |
 | #30 `app-lifecycle`: what quitting and closing the last window do on each system | `lifecycle_tour` | [#29](../../issues/29) | [#30](../../issues/30) |
