@@ -4,6 +4,7 @@ import json
 import re
 import subprocess
 import sys
+import time
 
 
 MAXIMIZED = ('_NET_WM_STATE_MAXIMIZED_HORZ', '_NET_WM_STATE_MAXIMIZED_VERT')
@@ -40,19 +41,61 @@ def maximize(window):
         x.XCloseDisplay(display)
 
 
-def observe(window):
-    def read(*args):
-        return subprocess.check_output(args, text=True, timeout=5)
-    info = read('xwininfo', '-id', window, '-stats')
+def read(*args):
+    return subprocess.check_output(args, text=True, timeout=5)
+
+
+def geometry(*selector):
+    info = read('xwininfo', *selector, '-stats')
     fields = dict(re.findall(r'^\s*([\w -]+):\s*(-?\d+)\s*$', info, re.M))
-    rect = [int(fields[key]) for key in ('Absolute upper-left X', 'Absolute upper-left Y',
-                                         'Width', 'Height')]
-    flags = read('xprop', '-id', window, '_NET_WM_STATE')
+    return [int(fields[key]) for key in ('Absolute upper-left X', 'Absolute upper-left Y',
+                                        'Width', 'Height')]
+
+
+def extents(properties, name):
+    match = re.search(rf'^{name}\(CARDINAL\) = (\d+), (\d+), (\d+), (\d+)$', properties, re.M)
+    return list(map(int, match.groups())) if match else None
+
+
+def observe(window):
+    # The PID search gives us the X client, not xfwm4's reparenting frame.
+    # Wait for the WM to publish its extents (four zeros are valid), and
+    # sample again to avoid combining a configure event with stale insets.
+    deadline = time.monotonic() + 5
+    previous = None
+    while True:
+        props = read('xprop', '-id', window, '_NET_FRAME_EXTENTS', '_GTK_FRAME_EXTENTS', '_NET_WM_STATE')
+        frame = extents(props, '_NET_FRAME_EXTENTS')
+        gtk = extents(props, '_GTK_FRAME_EXTENTS')
+        if frame is not None:
+            rect = geometry('-id', window)
+            if previous == (props, rect):
+                break
+            previous = (props, rect)
+        else:
+            previous = None
+        if time.monotonic() >= deadline:
+            raise RuntimeError(f'X11 geometry did not settle for {window}: {props}')
+        time.sleep(0.1)
+
+    x, y, width, height = rect
+    left, right, top, bottom = frame
+    outer = [x - left, y - top, width + left + right, height + top + bottom]
+    # GPUI's client-side shadows are inside the X window. YARD saves the
+    # logical content rectangle after removing these insets.
+    left, right, top, bottom = gtk or (0, 0, 0, 0)
+    client = [x + left, y + top, width - left - right, height - top - bottom]
+    flags = next((line for line in props.splitlines() if line.startswith('_NET_WM_STATE(ATOM)')), None)
+    if flags is None:
+        raise RuntimeError(f'Missing X11 window state for {window}: {props}')
     axes = sum(flag in flags for flag in MAXIMIZED)
     state = ('windowed', 'partial', 'maximized')[axes]
     if '_NET_WM_STATE_FULLSCREEN' in flags:
         state = 'fullscreen'
-    return dict(outer=rect, scale=1, state=state, wm_state=flags.strip())
+    if '_NET_WM_STATE_HIDDEN' in flags:
+        state = 'hidden'
+    return dict(outer=outer, x_window=rect, client=client, frame_extents=frame,
+                gtk_extents=gtk, screen=geometry('-root'), scale=1, state=state, wm_state=flags)
 
 
 if __name__ == '__main__':

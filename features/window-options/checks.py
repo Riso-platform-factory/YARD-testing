@@ -27,12 +27,47 @@ AXES = ('x', 'y', 'width', 'height')
 TARGET = (80, 64, 860, 560)
 
 
-def stable(label, rects, tolerance=1):
+def stable(label, rects, tolerance=1, *, size_only=False):
     for rect in rects:
         assert len(rect) == 4 and all(map(math.isfinite, rect)) and min(rect[2:]) > 0, (
             f'Invalid {label} rectangle: {rect}')
     for axis, values in zip(AXES, zip(*rects)):
+        if size_only and axis in ('x', 'y'):
+            continue
         assert max(values) - min(values) <= tolerance, f'{label} {axis} drift: {values}'
+
+
+def linux_finding(runs, state):
+    """Recognize the two native symptoms independently of the size verdict."""
+    first, second, third = (runs[key]['native'] for key in 'ABC')
+    if first['state'] != state or not all(
+            n['state'] == 'windowed' and n['x_window'][:2] == [0, 0] for n in (second, third)):
+        return None
+    if state == 'maximized':
+        return 'The maximized window reopened windowed at (0, 0) on both restarts.'
+    return f"The X11 window moved from {tuple(first['x_window'][:2])} to (0, 0) on both restarts."
+
+
+def saved_rect(run):
+    return [run['saved']['bounds'][axis] for axis in AXES]
+
+
+def check_x11(launches, normal, lost_position, lost_maximize):
+    native = [run['native'] for run in launches]
+    clients = [item['client'] for item in native]
+    stable('X11 display', [normal['native']['screen']] + [item['screen'] for item in native])
+    stable('initial client vs window.json', [normal['native']['client'], saved_rect(normal)])
+    # Check sizes across all launches even when xfwm4 ignored the position.
+    stable('X11 client', clients, size_only=lost_position)
+    if lost_position:
+        stable('reopened X11 client', clients[1:])
+    if lost_maximize:
+        # The only allowed unmaximized reopen is a screen-sized window.
+        stable('X11 maximized screen', [native[0]['screen'], *clients, *map(saved_rect, launches)])
+    elif native[0]['state'] == 'windowed':
+        for name, run in zip('ABC', launches):
+            stable(f'{name} client vs window.json', [run['native']['client'], saved_rect(run)],
+                   size_only=lost_position)
 
 
 def check_restarts(runs, state, platform):
@@ -44,11 +79,15 @@ def check_restarts(runs, state, platform):
     scale = native[0]['scale']
     assert scale > 0 and all(run['native']['scale'] == scale for run in runs.values()), 'Display scale changed'
     assert normal['native']['state'] == 'windowed', 'Expected a windowed starting rectangle'
-    stable('initial OS placement', [TARGET, normal['native']['outer']], scale)
+    target = 'x_window' if platform == 'linux' else 'outer'
+    stable('initial OS placement', [TARGET, normal['native'][target]], scale)
+    known = platform == 'linux' and linux_finding(runs, state) is not None
+    lost_maximize = known and maximized
     for name, item in zip('ABC', native):
-        assert item['state'] == state, f'{name} OS state: {item["state"]}, expected {state}'
-    stable('OS outer', [item['outer'] for item in native], scale)
+        expected = 'windowed' if lost_maximize and name != 'A' else state
+        assert item['state'] == expected, f'{name} OS state: {item["state"]}, expected {expected}'
     if platform == 'windows':
+        stable('OS outer', [item['outer'] for item in native], scale)
         stable('OS client', [item['client'] for item in native], scale)
         stable('OS restore', [normal['native']['restore']] + [item['restore'] for item in native], scale)
 
@@ -61,6 +100,8 @@ def check_restarts(runs, state, platform):
     for name, run in zip('ABC', launches):
         saved = run['saved']
         assert saved['display'] == display, f'{name} saved display changed'
+        if 'session' in run:
+            assert run['session']['display'] == display, f'{name} session display changed'
         assert saved['bounds']['state'] == state, f'{name} saved state: {saved["bounds"]["state"]}'
         if name != 'A':
             restored = [line['fields'] for line in run['restore']
@@ -69,8 +110,10 @@ def check_restarts(runs, state, platform):
                 restored[0].get('display') == display), f'{name} window-bounds-restore: {restored}'
     # A maximized desktop rectangle can repeat perfectly while losing the original
     # restore rectangle. Include the saved normal bounds in that comparison.
-    saved_runs = [normal] + launches if maximized else launches
-    stable('window.json', [[run['saved']['bounds'][axis] for axis in AXES] for run in saved_runs])
+    saved_runs = [normal] + launches if maximized and not lost_maximize else launches
+    stable('window.json', list(map(saved_rect, saved_runs)))
+    if platform == 'linux':
+        check_x11(launches, normal, known and not maximized, lost_maximize)
 
 
 def record(action, directory, phase, platform):
@@ -80,12 +123,18 @@ def record(action, directory, phase, platform):
     runs = json.loads(path.read_bytes()) if path.exists() else {}
     run = runs.setdefault(phase, {})
     if action == 'observe':
-        run['native'] = json.load(sys.stdin)
+        # json.loads accepts the optional UTF-8 BOM on Windows PowerShell's
+        # byte stream, while json.load on an already decoded stream rejects it.
+        run['native'] = json.loads(sys.stdin.buffer.read())
     else:
         # Extract the fields from this launch before the next one truncates the log.
         sys.path.insert(0, str(Path(__file__).resolve().parents[2] / 'scripts'))
         from results import trace_lines
         trace = home / 'logs/lifecycle.jsonl'
+        session = home / 'data/session.json'
+        if platform == 'linux' and session.exists():
+            window, = json.loads(session.read_bytes())['windows']
+            run['session'] = {key: window[key] for key in ('bounds', 'display')}
         run['restore'] = [line or group for _, (_, group), line in trace_lines(trace)
                           if group['name'] == 'window-bounds-restore']
         if phase != 'C':
@@ -97,11 +146,18 @@ def record(action, directory, phase, platform):
         run['saved'] = json.loads(saved.read_bytes()) if saved.exists() else None
     path.write_text(json.dumps(runs, indent=2) + '\n', encoding='utf-8')
     if action == 'quit' and phase == 'C':
+        state = directory.name.removeprefix('window-restart-')
+        finding = linux_finding(runs, state) if platform == 'linux' else None
+        if finding:
+            (directory / 'known-yard-227.txt').write_text(finding + '\n', encoding='utf-8')
+            print(f'Known: YARD#227 {finding}')
+        if platform == 'linux':
+            print('X11 client sizes (A/B/C):', [runs[p]['native']['client'][2:] for p in 'ABC'])
         try:
-            check_restarts(runs, directory.name.removeprefix('window-restart-'), platform)
+            check_restarts(runs, state, platform)
         except AssertionError as error:
             raise SystemExit(f'{error}. See window-restart.json.') from error
-        print('Stable saved and native bounds through two restarts. See window-restart.json.')
+        print('Saved and native size checks passed. See window-restart.json.')
 
 
 if __name__ == '__main__':

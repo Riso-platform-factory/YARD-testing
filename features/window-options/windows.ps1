@@ -61,8 +61,14 @@ function Save-PlacementObservation([string]$Phase) {
         client = Get-PlacementRect ([DesktopInput]::GetClientBounds($handle))
         restore = Get-PlacementRect ([SessionResize]::RestoreBounds($handle))
     }
-    $native | ConvertTo-Json -Compress | & python (Join-Path $PSScriptRoot checks.py) observe $caseDir $Phase windows
-    if ($LASTEXITCODE -ne 0) { throw "Failed to record native bounds for $Phase." }
+    $json = $native | ConvertTo-Json -Compress
+    # PowerShell 5.1 turns redirected stderr into error records. Collect the
+    # complete traceback before deciding whether to fail this observation.
+    $ErrorActionPreference = 'Continue'
+    $output = $json | & python (Join-Path $PSScriptRoot checks.py) observe $caseDir $Phase windows 2>&1
+    $exitCode = $LASTEXITCODE
+    if ($output) { Driver-Log ($output -join [Environment]::NewLine) }
+    if ($exitCode -ne 0) { throw "Failed to record native bounds for $Phase (exit $exitCode). Input $json" }
 }
 
 function Quit-WindowSession {

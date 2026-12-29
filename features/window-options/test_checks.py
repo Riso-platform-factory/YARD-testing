@@ -5,10 +5,12 @@ from pathlib import Path
 import subprocess
 import sys
 import tempfile
+from types import SimpleNamespace
 import unittest
 from unittest.mock import patch
 
 import x11
+import report
 
 ROOT = Path(__file__).resolve().parent
 spec = importlib.util.spec_from_file_location('session_checks', ROOT / 'checks.py')
@@ -91,7 +93,8 @@ class RestartBounds(unittest.TestCase):
     def snapshot(state='windowed'):
         normal = list(checks.TARGET)
         outer = normal[:] if state == 'windowed' else [-8, -8, 1936, 1056]
-        native = dict(state=state, scale=1, outer=outer, client=[outer[0] + 8, outer[1] + 1,
+        native = dict(state=state, scale=1, outer=outer, x_window=outer[:], screen=[0, 0, 1920, 1080],
+                      client=[outer[0] + 8, outer[1] + 1,
                                                                outer[2] - 16, outer[3] - 9],
                       restore=normal)
         bounds = dict(state=state, x=88, y=65, width=844, height=551)
@@ -110,6 +113,85 @@ class RestartBounds(unittest.TestCase):
     def test_stable_windowed_and_maximized(self):
         for state in ('windowed', 'maximized'):
             checks.check_restarts(self.runs(state), state, 'windows')
+            runs = self.runs(state)
+            self.assertIsNone(checks.linux_finding(runs, state))
+            checks.check_restarts(runs, state, 'linux')
+
+    def test_powershell_utf8_bom_on_native_json(self):
+        with tempfile.TemporaryDirectory() as folder:
+            native = self.snapshot()['native']
+            subprocess.run([sys.executable, str(ROOT / 'checks.py'), 'observe', folder, 'A', 'windows'],
+                           input=(json.dumps(native) + '\r\n').encode('utf-8-sig'), check=True)
+            actual = json.loads((Path(folder) / 'window-restart.json').read_bytes())
+            self.assertEqual(actual['A']['native'], native)
+
+    def known_linux_runs(self, state):
+        runs = self.runs(state)
+        if state == 'maximized':
+            for key in 'ABC':
+                native = runs[key]['native']
+                for field in ('outer', 'x_window', 'client'):
+                    native[field] = native['screen'][:]
+                runs[key]['saved']['bounds'].update(x=0, y=0, width=1920, height=1080)
+        for key in 'BC':
+            native = runs[key]['native']
+            native['state'] = 'windowed'
+            if state == 'windowed':
+                native['outer'][:2] = native['x_window'][:2] = [0, 0]
+                native['client'][:2] = [8, 1]
+        return runs
+
+    def test_only_linux_accepts_exact_known_position_or_maximize_loss(self):
+        for state in ('windowed', 'maximized'):
+            with self.subTest(state=state):
+                runs = self.known_linux_runs(state)
+                self.assertTrue(checks.linux_finding(runs, state))
+                checks.check_restarts(runs, state, 'linux')
+                with self.assertRaises(AssertionError):
+                    checks.check_restarts(runs, state, 'windows')
+                runs['C']['native']['x_window'][0] = 30
+                runs['C']['native']['client'][0] += 30
+                with self.assertRaises(AssertionError):
+                    checks.check_restarts(runs, state, 'linux')
+
+    def test_known_position_or_maximize_loss_does_not_hide_other_regressions(self):
+        for state in ('windowed', 'maximized'):
+            for error in ('client width', 'client height', 'display', 'window.json', 'restore'):
+                runs = self.known_linux_runs(state)
+                last = runs['C']
+                if error.startswith('client'):
+                    last['native']['client'][2 if error == 'client width' else 3] -= 20
+                elif error == 'display':
+                    last['saved']['display'] = 'display-2'
+                elif error == 'window.json':
+                    last['saved']['bounds']['width'] -= 20
+                else:
+                    last['restore'] = []
+                with self.subTest(state=state, error=error), self.assertRaisesRegex(AssertionError, error):
+                    checks.check_restarts(runs, state, 'linux')
+
+    def test_client_must_match_saved_size_even_without_drift(self):
+        runs = self.known_linux_runs('windowed')
+        for key in 'ABC':
+            runs[key]['saved']['bounds']['width'] += 20
+        with self.assertRaisesRegex(AssertionError, 'client vs window.json width'):
+            checks.check_restarts(runs, 'windowed', 'linux')
+
+    def test_known_observation_in_report_preserves_independent_failure(self):
+        with tempfile.TemporaryDirectory() as folder:
+            name = 'window-restart-windowed'
+            case = Path(folder) / name
+            case.mkdir()
+            (case / 'known-yard-227.txt').write_text('Both restarts moved to (0, 0).')
+            for status in ('PASS', 'FAIL'):
+                frame = SimpleNamespace(ROOT=case.parent, read_case=lambda *args: dict(
+                    case=name, status=status, detail='Other checks', evidence=[]))
+                row, = report.rows(frame, {'cases': {'linux': [name]}}, 'linux')
+                self.assertEqual(row['status'], status)
+                self.assertIn('Known: YARD#227', row['detail'])
+                self.assertEqual('Behaviour passed' in row['detail'], status == 'PASS')
+                self.assertEqual(row['known_issues'][0]['issue'], 'YARD#227')
+                self.assertIn(name + '/known-yard-227.txt', row['evidence'])
 
     def test_one_pixel_rounding_passes(self):
         runs = self.runs()
@@ -174,9 +256,14 @@ class RestartBounds(unittest.TestCase):
                 '  Relative upper-left X:  0\n  Width: 1920\n  Height: 1080\n')
         for count, state in enumerate(('windowed', 'partial', 'maximized')):
             flags = '_NET_WM_STATE(ATOM) = ' + ', '.join(x11.MAXIMIZED[:count])
-            with patch.object(subprocess, 'check_output', side_effect=[info, flags]):
+            props = ('_NET_FRAME_EXTENTS(CARDINAL) = 4, 5, 25, 6\n'
+                     '_GTK_FRAME_EXTENTS(CARDINAL) = 10, 10, 10, 10\n' + flags)
+            responses = ['_NET_FRAME_EXTENTS: not found.', props, info, props, info, info]
+            with patch.object(subprocess, 'check_output', side_effect=responses), patch.object(x11.time, 'sleep'):
                 observed = x11.observe('42')
-            self.assertEqual(observed['outer'], [-4, 3, 1920, 1080])
+            self.assertEqual(observed['x_window'], [-4, 3, 1920, 1080])
+            self.assertEqual(observed['outer'], [-8, -22, 1929, 1111])
+            self.assertEqual(observed['client'], [6, 13, 1900, 1060])
             self.assertEqual(observed['state'], state)
 
     def test_failed_case_retains_all_three_saves_and_per_launch_restore_fields(self):

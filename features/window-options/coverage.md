@@ -44,24 +44,58 @@ with size 860 × 560 through X11 or Win32, then quits with Ctrl+Q. Runs B
 and C reopen the same home and quit without moving or resizing the window.
 The Windows launcher skips its usual adjustment to the work area.
 
-- `window-restart-windowed` checks the native window stays windowed at its
-  original position and size.
+- `window-restart-windowed` checks that the native window stays windowed
+  at its original position and size. On Linux it also compares the measured
+  client size with `window.json` at each exit.
 - `window-restart-maximized` records the normal placement before maximizing
   through the OS in A. It requires both X11 maximization flags or Win32
   `IsZoomed` on all three observations. The saved restore rectangle must
   stay equal to the pre-maximize rectangle. Windows also checks the native
   restore rectangle from `GetWindowPlacement`. X11 has no equivalent
-  standard property, so that check uses the saved normal bounds.
+  standard property, so that check uses the saved normal bounds. The
+  Linux exception below covers a window that reopens at screen size
+  without the maximize flags.
 
 `window-restart.json` records the OS state and rectangles before each Quit,
 the complete `data/window.json` after each exit, and each launch's
 `window-bounds-restore` group and events. B and C must report `restored`
 with the saved state and display UUID. The session file stays in place as
 on a normal restart, so session placement can take precedence over
-`window.json`. The case compares each source with its own baseline.
+`window.json`. Linux also records the session's main-window bounds and
+display at each exit to show which size the next launch can use.
 The range of each x, y, width and height across all runs may be at most
 one logical pixel. Native measurements use the X11 runner's 1× scale or
 the Windows DPI scale. Windows captures outer and client rectangles in
 screen coordinates and the restore rectangle in workspace coordinates.
+The Windows check reads piped JSON with or without a UTF-8 byte order mark
+and keeps Python's error output in `checks.txt`.
 These cases use files created at the current pin. They do not test migration
 from the previous GPUI version.
+
+### Linux geometry and [YARD#227](https://github.com/Riso-platform-factory/YARD/issues/227)
+
+The probe waits for `_NET_FRAME_EXTENTS` and two matching samples. It
+records the X window from `xwininfo` (`x_window`), the frame including
+xfwm4's decorations (`outer`), and the client area after removing GPUI's
+internal shadows using `_GTK_FRAME_EXTENTS` (`client`). The two sets of
+insets are recorded separately.
+
+Linux reports **PASS (known defects)** for either of these observations
+when all other checks pass.
+
+- A windowed X window moves from (80, 64) to (0, 0) on both restarts.
+- A maximized window saved at screen bounds opens windowed at (0, 0)
+  on both restarts. The measured client and saved bounds must still
+  match the screen on all three launches.
+
+The report names YARD#227 and links `known-yard-227.txt`. A different
+position, partial maximization, changed display, mismatched restore trace,
+or size drift beyond the rounding allowance still fails. If the known
+symptom and a size failure occur together, the report shows both.
+
+In [run 52447837367](https://github.com/Riso-platform-factory/YARD-testing/actions/runs/52447837367),
+the original probe measured the X window itself. Its size fell from
+840 × 540 in B to 820 × 520 in C, and the final session held 800 × 500
+while `window.json` still held 840 × 540. The maximized case also shrank
+from 1920 × 1080 in B to 1900 × 1060 in C, with 1880 × 1040 in the
+final session. That run did not record the decoration insets.
