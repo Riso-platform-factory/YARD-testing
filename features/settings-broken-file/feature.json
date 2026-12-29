@@ -1,0 +1,38 @@
+{
+  "commit": "caeae9ecd5883a9e8c49a4e39cd2376f634f46d4",
+  "tour": "SETTINGS_TOUR",
+  "lifecycle": "settings_tour",
+  "lifecycle_targets": ["yard_settings", "settings_editor"],
+  "case_lifecycle": "warn,yard_app=info,yard_shell::shell::pages=info,yard_ui::toast_layer=info,settings_tour=debug,yard_settings=debug,settings_editor=debug",
+  "build_log": "settings-broken-file",
+  "label": "settings-broken-file",
+  "issues": {"linux": 0, "windows": 0},
+  "cases": {
+    "linux": [
+      "broken-startup",
+      "broken-runtime",
+      "broken-refused-change",
+      "broken-reset",
+      "broken-reset-unchanged",
+      "broken-reset-refused"
+    ],
+    "windows": [
+      "broken-startup",
+      "broken-runtime",
+      "broken-refused-change",
+      "broken-reset",
+      "broken-reset-unchanged"
+    ]
+  },
+  "runner": {
+    "broken-startup": {"value": "broken"},
+    "broken-runtime": {"value": "broken"},
+    "broken-refused-change": {"value": "broken"},
+    "broken-reset": {"value": "broken"},
+    "broken-reset-unchanged": {"value": "broken"},
+    "broken-reset-refused": {"value": "broken"}
+  },
+  "privacy_groups": ["settings-editor", "settings-repair", "settings-write", "settings-tour", "toast-"],
+  "private_markers": ["not json", "Runner-private-broken-186", "Runner-private-fixed-186", "\"a\": ?"],
+  "check_trace_errors": true
+}
