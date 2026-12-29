@@ -7,6 +7,18 @@ using System.Runtime.InteropServices;
 using System.Text;
 public static class SessionResize {
  [DllImport("user32.dll")] public static extern bool MoveWindow(IntPtr h,int x,int y,int w,int hgt,bool repaint);
+ [DllImport("user32.dll")] public static extern bool SetWindowPos(IntPtr h, IntPtr after, int x, int y, int w, int height, uint flags);
+ [StructLayout(LayoutKind.Sequential)]
+ struct WindowPlacement {
+    public int length, flags, showCmd, minX, minY, maxX, maxY, left, top, right, bottom;
+ }
+ [DllImport("user32.dll", SetLastError=true)]
+ static extern bool GetWindowPlacement(IntPtr h, ref WindowPlacement placement);
+ public static int[] RestoreBounds(IntPtr h) {
+    var p = new WindowPlacement { length = Marshal.SizeOf(typeof(WindowPlacement)) };
+    if (!GetWindowPlacement(h, ref p)) throw new System.ComponentModel.Win32Exception();
+    return new int[] { p.left, p.top, p.right, p.bottom };
+ }
  [DllImport("user32.dll")] public static extern IntPtr GetForegroundWindow();
  [DllImport("user32.dll", CharSet=CharSet.Unicode)] static extern int GetClassName(IntPtr window, StringBuilder name, int size);
  [DllImport("user32.dll")] static extern uint GetWindowThreadProcessId(IntPtr window, out uint process);
@@ -34,6 +46,60 @@ function Test-SessionBounds([string]$Phase) {
     Driver-Log ($output -join ' ')
     return $true
 }
+function Get-PlacementRect([int[]]$Rect) {
+    if ($Rect.Count -ne 4) { throw 'Could not read window rectangle.' }
+    return @($Rect[0], $Rect[1], ($Rect[2] - $Rect[0]), ($Rect[3] - $Rect[1]))
+}
+
+function Save-PlacementObservation([string]$Phase) {
+    $handle = $script:yardHandle
+    $state = if ([DesktopInput]::IsZoomed($handle)) { 'maximized' } else { 'windowed' }
+    $native = @{
+        state = $state
+        scale = [DesktopInput]::GetDpiForWindow($handle) / 96.0
+        outer = Get-PlacementRect ([DesktopInput]::GetWindowBounds($handle))
+        client = Get-PlacementRect ([DesktopInput]::GetClientBounds($handle))
+        restore = Get-PlacementRect ([SessionResize]::RestoreBounds($handle))
+    }
+    $native | ConvertTo-Json -Compress | & python (Join-Path $PSScriptRoot checks.py) observe $caseDir $Phase windows
+    if ($LASTEXITCODE -ne 0) { throw "Failed to record native bounds for $Phase." }
+}
+
+function Quit-WindowSession {
+    [System.Windows.Forms.SendKeys]::SendWait('^q')
+    Trace app-quit
+    if (-not $script:app.WaitForExit(15000) -or $script:app.ExitCode -ne 0) { throw 'Normal Quit failed.' }
+    $script:app.Dispose()
+    $script:app = $null
+}
+
+function Test-WindowRestarts([string]$Name) {
+    New-Item -ItemType Directory -Path (Join-Path $caseDir home) | Out-Null
+    foreach ($phase in 'A','B','C') {
+        Start-Yard $feature.tour sizes -PreserveBounds
+        Trace window-options-tour-init
+        $handle = $script:yardHandle
+        if ($phase -eq 'A') {
+            $after = @(Get-Content (Join-Path $caseDir home/logs/lifecycle.jsonl)).Count
+            if (-not [SessionResize]::SetWindowPos($handle,[IntPtr]::Zero,80,64,860,560,4)) {
+                throw 'Initial SetWindowPos failed.'
+            }
+            Trace window-bounds-save --field state=windowed --message saved --after-line $after
+            if ($Name -eq 'window-restart-maximized') {
+                Save-PlacementObservation before_maximize
+                [void][DesktopInput]::ShowWindow($handle, 3) # SW_MAXIMIZE
+            }
+        }
+        Start-Sleep -Seconds 1
+        Save-PlacementObservation $phase
+        if ([DesktopInput]::GetForegroundWindow() -ne $handle) { throw 'Lost foreground before Quit.' }
+        Quit-WindowSession
+        $output = & python (Join-Path $PSScriptRoot checks.py) quit $caseDir $phase windows 2>&1
+        if ($LASTEXITCODE -ne 0) { throw ($output -join ' ') }
+        if ($output) { Driver-Log ($output -join ' ') }
+    }
+}
+
 function Confirm-SessionForeground([IntPtr]$Second, [string]$Stage) {
     if ([SessionResize]::GetForegroundWindow() -ne $Second) {
         try { Focus-Window $Second }
@@ -49,6 +115,10 @@ function Confirm-SessionForeground([IntPtr]$Second, [string]$Stage) {
     Driver-Log "Foreground before ${Stage}: $([SessionResize]::DescribeForeground($actual))"
 }
 function Run-FeatureCase([string]$Name) {
+    if ($Name -like 'window-restart-*') {
+        [void](Run-Case $Name { Test-WindowRestarts $Name })
+        return
+    }
     if ($Name -ne 'window-session-active-bounds') { & $originalWindowCase $Name; return }
     [void](Run-Case $Name {
         Start-Yard $feature.tour sizes
@@ -88,10 +158,7 @@ function Run-FeatureCase([string]$Name) {
         if (-not [SessionResize]::MoveWindow($second,100,80,1040,740,$true)) { throw 'Active resize failed.' }
         $null = Wait-Observation 'active resize saved' { Test-SessionBounds active }
         Confirm-SessionForeground $second 'normal Quit'
-        [System.Windows.Forms.SendKeys]::SendWait('^q')
-        Trace app-quit
-        if (-not $script:app.WaitForExit(15000) -or $script:app.ExitCode -ne 0) { throw 'Normal Quit failed.' }
+        Quit-WindowSession
         if (-not (Test-SessionBounds final)) { throw 'Quit changed session bounds.' }
-        $script:app.Dispose(); $script:app = $null
     })
 }

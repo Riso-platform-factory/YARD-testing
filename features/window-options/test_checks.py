@@ -1,8 +1,14 @@
 import importlib.util
 import json
+import os
 from pathlib import Path
+import subprocess
+import sys
 import tempfile
 import unittest
+from unittest.mock import patch
+
+import x11
 
 ROOT = Path(__file__).resolve().parent
 spec = importlib.util.spec_from_file_location('session_checks', ROOT / 'checks.py')
@@ -78,6 +84,131 @@ class SessionBounds(unittest.TestCase):
         self.assertIn('live.ProcessName',windows)
         self.assertIn("Confirm-SessionForeground $second 'active resize'",windows)
         self.assertIn("Confirm-SessionForeground $second 'normal Quit'",windows)
+
+
+class RestartBounds(unittest.TestCase):
+    @staticmethod
+    def snapshot(state='windowed'):
+        normal = list(checks.TARGET)
+        outer = normal[:] if state == 'windowed' else [-8, -8, 1936, 1056]
+        native = dict(state=state, scale=1, outer=outer, client=[outer[0] + 8, outer[1] + 1,
+                                                               outer[2] - 16, outer[3] - 9],
+                      restore=normal)
+        bounds = dict(state=state, x=88, y=65, width=844, height=551)
+        saved = dict(version=1, display='display-1', bounds=bounds)
+        restored = dict(kind='line', group=9, level='DEBUG', message='restored',
+                        fields=dict(display='display-1', state=state))
+        return dict(native=native, saved=saved, restore=[restored])
+
+    def runs(self, state='windowed'):
+        runs = {phase: self.snapshot(state) for phase in 'ABC'}
+        runs['A']['restore'] = []
+        if state == 'maximized':
+            runs['before_maximize'] = self.snapshot()
+        return runs
+
+    def test_stable_windowed_and_maximized(self):
+        for state in ('windowed', 'maximized'):
+            checks.check_restarts(self.runs(state), state, 'windows')
+
+    def test_one_pixel_rounding_passes(self):
+        runs = self.runs()
+        runs['B']['saved']['bounds']['x'] += 1
+        runs['C']['native']['outer'][3] -= 1
+        checks.check_restarts(runs, 'windowed', 'windows')
+
+    def test_dpi_scales_native_tolerance_only(self):
+        runs = self.runs()
+        for run in runs.values():
+            run['native']['scale'] = 2
+        runs['C']['native']['client'][2] += 2
+        checks.check_restarts(runs, 'windowed', 'windows')
+        runs['C']['saved']['bounds']['width'] += 1.25
+        with self.assertRaisesRegex(AssertionError, 'window.json width'):
+            checks.check_restarts(runs, 'windowed', 'windows')
+
+    def test_two_single_pixel_moves_fail_even_when_adjacent_pairs_would_pass(self):
+        for axis in checks.AXES:
+            with self.subTest(axis=axis), self.assertRaisesRegex(AssertionError, axis):
+                runs = self.runs()
+                runs['B']['saved']['bounds'][axis] += 1
+                runs['C']['saved']['bounds'][axis] += 2
+                checks.check_restarts(runs, 'windowed', 'linux')
+
+    def test_native_drift_fails_with_unchanged_saved_file(self):
+        for rect in ('outer', 'client', 'restore'):
+            with self.subTest(rect=rect), self.assertRaisesRegex(AssertionError, rect):
+                runs = self.runs('maximized')
+                runs['B']['native'][rect][0] += 2
+                runs['C']['native'][rect][0] += 2
+                checks.check_restarts(runs, 'maximized', 'windows')
+
+    def test_maximized_must_reopen_maximized_and_preserve_the_normal_rectangle(self):
+        runs = self.runs('maximized')
+        runs['B']['native']['state'] = 'windowed'
+        with self.assertRaisesRegex(AssertionError, 'OS state'):
+            checks.check_restarts(runs, 'maximized', 'linux')
+        runs = self.runs('maximized')
+        for phase in 'ABC':
+            runs[phase]['saved']['bounds']['width'] = 1920
+        with self.assertRaisesRegex(AssertionError, 'width'):
+            checks.check_restarts(runs, 'maximized', 'linux')
+
+    def test_restore_requires_state_and_display_on_each_restart(self):
+        for phase in 'BC':
+            for key in ('display', 'state'):
+                runs = self.runs()
+                runs[phase]['restore'][0]['fields'][key] = 'wrong'
+                with self.assertRaisesRegex(AssertionError, 'window-bounds-restore'):
+                    checks.check_restarts(runs, 'windowed', 'linux')
+
+    def test_missing_save_or_restore_fails_even_with_identical_native_rectangles(self):
+        for key, value in [('saved', None), ('restore', [])]:
+            runs = self.runs()
+            runs['B'][key] = value
+            with self.subTest(key=key), self.assertRaises(AssertionError):
+                checks.check_restarts(runs, 'windowed', 'linux')
+
+    def test_x11_uses_absolute_position_and_requires_both_maximize_atoms(self):
+        info = ('  Absolute upper-left X:  -4\n  Absolute upper-left Y:  3\n'
+                '  Relative upper-left X:  0\n  Width: 1920\n  Height: 1080\n')
+        for count, state in enumerate(('windowed', 'partial', 'maximized')):
+            flags = '_NET_WM_STATE(ATOM) = ' + ', '.join(x11.MAXIMIZED[:count])
+            with patch.object(subprocess, 'check_output', side_effect=[info, flags]):
+                observed = x11.observe('42')
+            self.assertEqual(observed['outer'], [-4, 3, 1920, 1080])
+            self.assertEqual(observed['state'], state)
+
+    def test_failed_case_retains_all_three_saves_and_per_launch_restore_fields(self):
+        with tempfile.TemporaryDirectory() as folder:
+            case = Path(folder) / 'window-restart-windowed'
+            home = case / 'home'
+            (home / 'data').mkdir(parents=True)
+            (home / 'logs').mkdir()
+            trace = home / 'logs/lifecycle.jsonl'
+            for index, (phase, run) in enumerate(self.runs().items()):
+                args = [str(case), phase, 'linux']
+                cmd = [sys.executable, str(ROOT / 'checks.py')]
+                subprocess.run(cmd + ['observe'] + args, input=json.dumps(run['native']),
+                               text=True, check=True)
+                run['saved']['bounds']['x'] += index
+                (home / 'data/window.json').write_text(json.dumps(run['saved']))
+                group = dict(kind='group-start', id=9, name='window-bounds-restore',
+                             fields=dict(file=str(home / 'data/window.json')))
+                trace.write_text('\n'.join(map(json.dumps, [group] + run['restore'])))
+                result = subprocess.run(cmd + ['quit'] + args, capture_output=True, text=True,
+                                        env=dict(os.environ, RESULTS=folder))
+                if phase != 'C':
+                    self.assertEqual(result.returncode, 0, result.stderr)
+                    self.assertFalse(trace.exists())
+                else:
+                    self.assertNotEqual(result.returncode, 0)
+                    self.assertIn('window.json x drift', result.stderr)
+                    self.assertTrue(trace.exists())
+            evidence = json.loads((case / 'window-restart.json').read_bytes())
+            self.assertEqual([evidence[p]['saved']['bounds']['x'] for p in 'ABC'], [88, 89, 90])
+            self.assertEqual(evidence['B']['restore'][1]['fields']['state'], 'windowed')
+            self.assertEqual(evidence['C']['native']['outer'], list(checks.TARGET))
 
 
 if __name__ == '__main__': unittest.main()

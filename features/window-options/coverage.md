@@ -35,3 +35,33 @@ first through X11/Win32, and check that its saved size remains unchanged.
 They resize the active second window and require a changed saved size, then
 use normal Quit and verify both ordered sizes after exit. A window crop is
 saved. This does not test a platform refusal to create a new window.
+
+## Saved placement across restarts
+
+Linux and Windows run two cases for YARD#199 item 7a with `WINDOW_OPTIONS_TOUR=sizes`.
+Each starts in a fresh `YARD_HOME`. Run A places the main window at (80, 64)
+with size 860 × 560 through X11 or Win32, then quits with Ctrl+Q. Runs B
+and C reopen the same home and quit without moving or resizing the window.
+The Windows launcher skips its usual adjustment to the work area.
+
+- `window-restart-windowed` checks the native window stays windowed at its
+  original position and size.
+- `window-restart-maximized` records the normal placement before maximizing
+  through the OS in A. It requires both X11 maximization flags or Win32
+  `IsZoomed` on all three observations. The saved restore rectangle must
+  stay equal to the pre-maximize rectangle. Windows also checks the native
+  restore rectangle from `GetWindowPlacement`. X11 has no equivalent
+  standard property, so that check uses the saved normal bounds.
+
+`window-restart.json` records the OS state and rectangles before each Quit,
+the complete `data/window.json` after each exit, and each launch's
+`window-bounds-restore` group and events. B and C must report `restored`
+with the saved state and display UUID. The session file stays in place as
+on a normal restart, so session placement can take precedence over
+`window.json`. The case compares each source with its own baseline.
+The range of each x, y, width and height across all runs may be at most
+one logical pixel. Native measurements use the X11 runner's 1× scale or
+the Windows DPI scale. Windows captures outer and client rectangles in
+screen coordinates and the restore rectangle in workspace coordinates.
+These cases use files created at the current pin. They do not test migration
+from the previous GPUI version.

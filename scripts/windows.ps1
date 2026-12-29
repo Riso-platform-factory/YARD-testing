@@ -1016,7 +1016,7 @@ function Wait-ExplorerSelection([string]$Path) {
     Capture explorer
 }
 
-function Start-Yard([string]$TourVariable, [string]$Tour, [string[]]$LaunchArguments = @(), [switch]$PlatformHome) {
+function Start-Yard([string]$TourVariable, [string]$Tour, [string[]]$LaunchArguments = @(), [switch]$PlatformHome, [switch]$PreserveBounds) {
     if ($PlatformHome) { Remove-Item Env:YARD_HOME -ErrorAction SilentlyContinue }
     else {
         $env:YARD_HOME = if ($caseHome) { $caseHome } else { Join-Path $caseDir home }
@@ -1058,7 +1058,7 @@ function Start-Yard([string]$TourVariable, [string]$Tour, [string[]]$LaunchArgum
         throw "Refusing non-GPUI startup window: class=$([DesktopInput]::GetWindowClassName($handle))"
     }
     Driver-Log "Found YARD HWND $handle"
-    Fit-YardWindowToWorkArea $handle
+    if (-not $PreserveBounds) { Fit-YardWindowToWorkArea $handle }
     Focus-Window $handle
     $script:yardHandle = $handle
     $script:yardWindow = [System.Windows.Automation.AutomationElement]::FromHandle($handle)

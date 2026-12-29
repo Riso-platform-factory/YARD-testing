@@ -19,14 +19,18 @@
       "window-options-fullscreen-smoke",
       "window-options-topmost-smoke",
       "window-options-titles-smoke",
-      "window-session-active-bounds"
+      "window-session-active-bounds",
+      "window-restart-windowed",
+      "window-restart-maximized"
     ],
     "windows": [
       "window-options-sizes-smoke",
       "window-options-fullscreen-smoke",
       "window-options-topmost-smoke",
       "window-options-titles-smoke",
-      "window-session-active-bounds"
+      "window-session-active-bounds",
+      "window-restart-windowed",
+      "window-restart-maximized"
     ]
   },
   "runner": {
@@ -69,6 +73,14 @@
       "steps": []
     },
     "window-session-active-bounds": {
+      "value": "sizes",
+      "steps": []
+    },
+    "window-restart-windowed": {
+      "value": "sizes",
+      "steps": []
+    },
+    "window-restart-maximized": {
       "value": "sizes",
       "steps": []
     }
