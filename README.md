@@ -121,46 +121,46 @@ Wave 7's newest selection is in `features.txt`. Its new cases are explicitly nam
 
 ## How to run a feature's cases
 
-All executable feature manifests are pinned to YARD `b092a3da031d15e6c1c4f7ca2cbb8f05d3a08f99`. This includes window-session bounds safety, theme derivation, a file-watch test timing fix, the layout fixes for tab drags, zoom reset, and lost focus, the data store's per-extension queue, one save queue for the session, window bounds, state file and extension stores (a failed write is written again later), `unbind` in keymap.json (all checked by `three-system-checks-shell-tests`), the form controls' disabled dropdown and accessibility Click on number field step buttons and tabs, and the same focus, field accessibility and tooltip hooks on every form control with the date pickers' test recording left out of release builds, and `yard_ui` tests that no longer depend on a Windows checkout's line endings or path separators, and Shift+Down in rendered Markdown that enters the next block once from a block separator (`three-system-checks-shell-tests` runs `yard_ui`'s tests), a desktop start test that no longer fails when a profile file is renamed during its snapshot, YARD moving the window from blank title bar space on macOS, date and time pickers that commit a valid draft when focus leaves, a broken keymap.json that keeps the last shortcuts with one keyed warning toast, form control setters with a slider drag that ends when its release was lost, the status bar showing the keys of a shortcut that waits for its next key, buttons that truncate, fill their column, and show a loading state, buttons whose callback gets the click event and that show their action's live shortcut, a toggle-button group that also draws the time picker's AM/PM, labels cut at their start or middle, a control the application writes that joins toolbars and list rows, the focus moving to the neighbour after Hide, a zoomed node drawn as a card with Zoom Out, shortcuts listed and changed in keymap.json by the app and on a Shortcuts page in Settings, Zed's patched calloop and khronos-egl, test loggers installed before `main` in every test binary (`three-system-checks-shell-tests` runs `yard_shell` and `yard_ui`'s converted tests), a markdown stress test with the default 30 s deadline (`three-system-checks-shell-tests` runs `yard_keymap` and `yard_ui`'s tests), and the move to the GPUI that Zed uses (`zed-industries/gpui` `ae352876`) with windows that open asynchronously (`three-system-checks-shell-tests` runs `yard_shell` and `yard_ui`'s tests), and the Linux and Windows builds fixed after that move: the window icon, list and tab positions for screen readers counted from 1, and the cursor kept visible while typing on Windows (`three-system-checks-shell-tests` runs `yard_shell` and `yard_ui`'s tests), one warning per run when `data.sqlite` cannot be opened, and quitting, closing the last window or restarting after an update that first waits up to 3 seconds for pending saves and offers Retry or Quit Anyway (`three-system-checks-shell-tests` runs `yard_shell` and `yard_data`'s tests), and layout files saved in the background once per burst of changes, with pending changes written at quit (`three-system-checks-shell-tests` runs `yard_shell`'s tests), `settings.json` read with comments and edited in place so comments and other bytes stay, a file watch that keeps checking and registers again when its native watcher cannot start, and an uncaught panic that logs, flushes and aborts on every thread (`three-system-checks-shell-tests` runs `yard_shell`, `yard_settings` and `yard_log`'s tests, the panic tests in child processes), settings sections that keep their valid fields when one field is wrong, and no GPUI deprecation allowances (owned menus are GPUI's `Menu` and `MenuItem`), settings.json and keymap.json read off the UI thread, and `<PREFIX>_LOG` alone setting the diagnostic log level (the `CI` variable no longer forces INFO). settings written off the UI thread with one write result, forced colours that survive a change in Zed's element roots, images that load in parallel, cache a named `Vary` and decode phone photos, text selection that keeps its word or line while dragging and deletions that undo in one step, workspace lints with a check for blocking calls, release builds that keep line tables, and bundles that keep debug info and publish the symbols beside each package (checked by `bundle-symbols` and `windows-msix`). It also adds the warning and repair controls for a broken `settings.json`. This pin adds: resetting a settings field removes its whole line (YARD#221), the images tour's loopback server answering connections in parallel (YARD#222), Path methods that touch the disk listed in `clippy.toml` (YARD#224), the file-watch retry test stepping its clock (YARD#225, the Windows runner timeout), an announced Callout reading its title once (YARD#226, hand tests #118 and #119), and the content colour keys `content_background` and `content_foreground` with the old names as aliases (`three-system-checks-shell-tests` runs `yard_settings`, `yard_shell` and `yard_ui`'s tests). Runner evidence must be collected again at this pin.
+All executable feature manifests are pinned to YARD `38df41de88a83171bc5407bf20179da3a18eb256`. This includes window-session bounds safety, theme derivation, a file-watch test timing fix, the layout fixes for tab drags, zoom reset, and lost focus, the data store's per-extension queue, one save queue for the session, window bounds, state file and extension stores (a failed write is written again later), `unbind` in keymap.json (all checked by `three-system-checks-shell-tests`), the form controls' disabled dropdown and accessibility Click on number field step buttons and tabs, and the same focus, field accessibility and tooltip hooks on every form control with the date pickers' test recording left out of release builds, and `yard_ui` tests that no longer depend on a Windows checkout's line endings or path separators, and Shift+Down in rendered Markdown that enters the next block once from a block separator (`three-system-checks-shell-tests` runs `yard_ui`'s tests), a desktop start test that no longer fails when a profile file is renamed during its snapshot, YARD moving the window from blank title bar space on macOS, date and time pickers that commit a valid draft when focus leaves, a broken keymap.json that keeps the last shortcuts with one keyed warning toast, form control setters with a slider drag that ends when its release was lost, the status bar showing the keys of a shortcut that waits for its next key, buttons that truncate, fill their column, and show a loading state, buttons whose callback gets the click event and that show their action's live shortcut, a toggle-button group that also draws the time picker's AM/PM, labels cut at their start or middle, a control the application writes that joins toolbars and list rows, the focus moving to the neighbour after Hide, a zoomed node drawn as a card with Zoom Out, shortcuts listed and changed in keymap.json by the app and on a Shortcuts page in Settings, Zed's patched calloop and khronos-egl, test loggers installed before `main` in every test binary (`three-system-checks-shell-tests` runs `yard_shell` and `yard_ui`'s converted tests), a markdown stress test with the default 30 s deadline (`three-system-checks-shell-tests` runs `yard_keymap` and `yard_ui`'s tests), and the move to the GPUI that Zed uses (`zed-industries/gpui` `ae352876`) with windows that open asynchronously (`three-system-checks-shell-tests` runs `yard_shell` and `yard_ui`'s tests), and the Linux and Windows builds fixed after that move: the window icon, list and tab positions for screen readers counted from 1, and the cursor kept visible while typing on Windows (`three-system-checks-shell-tests` runs `yard_shell` and `yard_ui`'s tests), one warning per run when `data.sqlite` cannot be opened, and quitting, closing the last window or restarting after an update that first waits up to 3 seconds for pending saves and offers Retry or Quit Anyway (`three-system-checks-shell-tests` runs `yard_shell` and `yard_data`'s tests), and layout files saved in the background once per burst of changes, with pending changes written at quit (`three-system-checks-shell-tests` runs `yard_shell`'s tests), `settings.json` read with comments and edited in place so comments and other bytes stay, a file watch that keeps checking and registers again when its native watcher cannot start, and an uncaught panic that logs, flushes and aborts on every thread (`three-system-checks-shell-tests` runs `yard_shell`, `yard_settings` and `yard_log`'s tests, the panic tests in child processes), settings sections that keep their valid fields when one field is wrong, and no GPUI deprecation allowances (owned menus are GPUI's `Menu` and `MenuItem`), settings.json and keymap.json read off the UI thread, and `<PREFIX>_LOG` alone setting the diagnostic log level (the `CI` variable no longer forces INFO). settings written off the UI thread with one write result, forced colours that survive a change in Zed's element roots, images that load in parallel, cache a named `Vary` and decode phone photos, text selection that keeps its word or line while dragging and deletions that undo in one step, workspace lints with a check for blocking calls, release builds that keep line tables, and bundles that keep debug info and publish the symbols beside each package (checked by `bundle-symbols` and `windows-msix`). It also adds the warning and repair controls for a broken `settings.json`, resetting a settings field that removes its whole line (YARD#221), the images tour's loopback server answering connections in parallel (YARD#222), Path methods that touch the disk listed in `clippy.toml` (YARD#224), the file-watch retry test stepping its clock (YARD#225), an announced Callout reading its title once (YARD#226, hand tests #118 and #119), and the content colour keys `content_background` and `content_foreground` with the old names as aliases. This pin adds: saved window bounds that leave out the client-side decoration insets on Linux (YARD#228, checked by `window-options`' `window-restart-*` cases), a window saved maximized that opens maximized again on Windows and X11 (YARD#229), and the feedback tour test following YARD#226. The Linux job's limit is 150 minutes, since its packaging cases ran past 90. Runner evidence must be collected again at this pin.
 
 | Feature | Commit | Variable |
 |---|---|---|
-| `file-dialogs` | `b092a3da` | `FILE_DIALOG_TOUR` |
-| `os-notifications` | `b092a3da` | `NOTIFICATION_TOUR` |
-| `extension-toggle` | `b092a3da` | `TOGGLE_TOUR` (`on`; the cases are settings, not values) |
-| `data-store` | `b092a3da` | `DATA_TOUR` (`on`, `old`, `peek`) |
-| `close-guard` | `b092a3da` | `CLOSE_TOUR` (`on`, `cancel`) |
-| `http-client` | `b092a3da` | `HTTP_TOUR` (a URL) |
-| `external-open` | `b092a3da` | `EXTERNAL_OPEN_TOUR` (`1`) |
-| `extension-test-kit` | `b092a3da` | none: runs `cargo test -p yard_test -p command_palette` |
-| `secrets` | `b092a3da` | `SECRETS_TOUR` (`1`) |
-| `tray` | `b092a3da` | `TRAY_TOUR` (`1`) |
-| `settings-ui` | `b092a3da` | `SETTINGS_EDITOR_TOUR` (`1`) |
-| `settings-broken-file` | `b092a3da` | `SETTINGS_TOUR` (`broken`) |
-| `i18n` | `b092a3da` | `I18N_TOUR` (`1`) |
-| `file-associations` | `b092a3da` | `FILE_OPEN_TOUR` (`on`), with file paths after `dev` |
-| `app-lifecycle` | `b092a3da` | `LIFECYCLE_TOUR` (`keep-alive`, `quit`) |
-| `data-migrations` | `b092a3da` | `MIGRATE_TOUR` (`newer`, `corrupt`, `old`, `clean`) |
-| `cache-dir` | `b092a3da` | `CACHE_TOUR` (`1`) |
-| `keyboard-navigation` | `b092a3da` | `KEYBOARD_NAV_TOUR` (`controls`, `modal`, `composites`) |
-| `a11y-preferences` | `b092a3da` | `A11Y_PREFS_TOUR` (`on`) |
-| `keyboard-layouts` | `b092a3da` | `KEYBOARD_LAYOUT_TOUR` (`1`) |
-| `theme-color-registry` | `b092a3da` | `COLORS_TOUR` (`on`) |
-| `vscode-themes` | `b092a3da` | `THEMES_TOUR` (`on`) |
-| `icon-registry` | `b092a3da` | `ICONS_TOUR` (`on`) |
-| `window-bars` | `b092a3da` | `WINDOW_BARS_TOUR` (`plain`, `joined`) |
-| `text-area` | `b092a3da` | `TEXT_AREA_TOUR` (`1`) |
-| `form-controls` | `b092a3da` | `FORM_CONTROLS_TOUR` (`1`) |
-| `context-menu` | `b092a3da` | `CONTEXT_MENU_TOUR` (`1`) |
-| `app-menu-bar` | `b092a3da` | `APP_MENU_BAR_TOUR` (`1`) |
-| `ui-design-rules` | `b092a3da` | `CONTEXT_MENU_TOUR`, `FORM_CONTROLS_TOUR`, `APP_MENU_BAR_TOUR`, `TEXT_AREA_TOUR` (`1`) |
-| `bundle-symbols` | `b092a3da` | none (runner only) |
+| `file-dialogs` | `38df41de` | `FILE_DIALOG_TOUR` |
+| `os-notifications` | `38df41de` | `NOTIFICATION_TOUR` |
+| `extension-toggle` | `38df41de` | `TOGGLE_TOUR` (`on`; the cases are settings, not values) |
+| `data-store` | `38df41de` | `DATA_TOUR` (`on`, `old`, `peek`) |
+| `close-guard` | `38df41de` | `CLOSE_TOUR` (`on`, `cancel`) |
+| `http-client` | `38df41de` | `HTTP_TOUR` (a URL) |
+| `external-open` | `38df41de` | `EXTERNAL_OPEN_TOUR` (`1`) |
+| `extension-test-kit` | `38df41de` | none: runs `cargo test -p yard_test -p command_palette` |
+| `secrets` | `38df41de` | `SECRETS_TOUR` (`1`) |
+| `tray` | `38df41de` | `TRAY_TOUR` (`1`) |
+| `settings-ui` | `38df41de` | `SETTINGS_EDITOR_TOUR` (`1`) |
+| `settings-broken-file` | `38df41de` | `SETTINGS_TOUR` (`broken`) |
+| `i18n` | `38df41de` | `I18N_TOUR` (`1`) |
+| `file-associations` | `38df41de` | `FILE_OPEN_TOUR` (`on`), with file paths after `dev` |
+| `app-lifecycle` | `38df41de` | `LIFECYCLE_TOUR` (`keep-alive`, `quit`) |
+| `data-migrations` | `38df41de` | `MIGRATE_TOUR` (`newer`, `corrupt`, `old`, `clean`) |
+| `cache-dir` | `38df41de` | `CACHE_TOUR` (`1`) |
+| `keyboard-navigation` | `38df41de` | `KEYBOARD_NAV_TOUR` (`controls`, `modal`, `composites`) |
+| `a11y-preferences` | `38df41de` | `A11Y_PREFS_TOUR` (`on`) |
+| `keyboard-layouts` | `38df41de` | `KEYBOARD_LAYOUT_TOUR` (`1`) |
+| `theme-color-registry` | `38df41de` | `COLORS_TOUR` (`on`) |
+| `vscode-themes` | `38df41de` | `THEMES_TOUR` (`on`) |
+| `icon-registry` | `38df41de` | `ICONS_TOUR` (`on`) |
+| `window-bars` | `38df41de` | `WINDOW_BARS_TOUR` (`plain`, `joined`) |
+| `text-area` | `38df41de` | `TEXT_AREA_TOUR` (`1`) |
+| `form-controls` | `38df41de` | `FORM_CONTROLS_TOUR` (`1`) |
+| `context-menu` | `38df41de` | `CONTEXT_MENU_TOUR` (`1`) |
+| `app-menu-bar` | `38df41de` | `APP_MENU_BAR_TOUR` (`1`) |
+| `ui-design-rules` | `38df41de` | `CONTEXT_MENU_TOUR`, `FORM_CONTROLS_TOUR`, `APP_MENU_BAR_TOUR`, `TEXT_AREA_TOUR` (`1`) |
+| `bundle-symbols` | `38df41de` | none (runner only) |
 
 Linux (bash):
 
 ```sh
 git clone https://github.com/Riso-platform-factory/YARD.git && cd YARD
-git checkout b092a3da031d15e6c1c4f7ca2cbb8f05d3a08f99
+git checkout 38df41de88a83171bc5407bf20179da3a18eb256
 NOTIFICATION_TOUR=simple cargo run dev
 ```
 
@@ -168,7 +168,7 @@ Windows (PowerShell):
 
 ```powershell
 git clone https://github.com/Riso-platform-factory/YARD.git; cd YARD
-git checkout b092a3da031d15e6c1c4f7ca2cbb8f05d3a08f99
+git checkout 38df41de88a83171bc5407bf20179da3a18eb256
 $env:NOTIFICATION_TOUR = "simple"; cargo run dev
 ```
 
