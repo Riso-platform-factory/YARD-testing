@@ -1696,6 +1696,66 @@ sample_find_second_window
         self.assertIn('Close-MarkdownClean', (repo / 'features/markdown/windows.ps1').read_text())
         self.assertIn('ctrl+shift+w', (repo / 'features/markdown/linux.sh').read_text())
 
+    def test_headless_feature_cargo_steps_continue_and_verify_refuses_failure(self):
+        root = Path(__file__).resolve().parents[1]
+        workflow = (root / '.github/workflows/runner-tests.yml').read_text(encoding='utf-8')
+        linux, rest = workflow.split('\n  windows:', 1)
+        windows, _ = rest.split('\n  record:', 1)
+        checks = (
+            (linux, 'Test Linux desktop proxy without a desktop session'),
+            (linux, 'Test file watching without a desktop session'),
+            (windows, 'Test file watching without a desktop session'),
+        )
+        for section, name in checks:
+            with self.subTest(step=name, os='linux' if section is linux else 'windows'):
+                start = section.index(f'- name: {name}')
+                tours = section.index('- name: Run tours')
+                self.assertLess(start, tours)
+                next_step = section.index('\n      - name:', start + 1)
+                block = section[start:next_step]
+                self.assertIn('continue-on-error: true', block)
+
+        cases = (
+            ('http-client', 'features/http-client/linux-proxy-tests.sh',
+             'http-desktop-proxy-tests', 'http-desktop-proxy-tests.log'),
+            ('file-watch', 'features/file-watch/linux-tests.sh',
+             'file-watch-tests', 'file-watch-tests.log'),
+        )
+        for slug, script, case_name, log_name in cases:
+            with self.subTest(feature=slug), tempfile.TemporaryDirectory() as temporary:
+                folder = Path(temporary)
+                results = folder / 'results'
+                cargo = folder / 'cargo'
+                cargo.write_text('#!/bin/sh\nprintf "%s\\n" "$@"\nexit "$FAKE_CARGO_STATUS"\n')
+                cargo.chmod(0o755)
+                env = dict(
+                    os.environ,
+                    PATH=str(folder) + os.pathsep + os.environ['PATH'],
+                    RESULTS=str(results),
+                    FAKE_CARGO_STATUS='42',
+                    YARD_FEATURES=slug,
+                    GITHUB_SERVER_URL='https://example.invalid',
+                    GITHUB_REPOSITORY='org/repo',
+                    GITHUB_RUN_ID='123',
+                    GITHUB_STEP_SUMMARY=str(folder / 'summary.md'),
+                )
+                run = subprocess.run(['bash', str(root / script)], cwd=folder, env=env,
+                                     text=True, capture_output=True, timeout=10)
+                self.assertEqual(run.returncode, 42, run.stderr)
+                recorded = (results / case_name / 'result.txt').read_text(encoding='utf-8').splitlines()
+                self.assertEqual(recorded[0], 'FAIL')
+                self.assertIn(log_name, recorded[1])
+                render = subprocess.run(['python3', str(root / 'scripts/results.py'), 'render', 'linux'],
+                                        cwd=root, env=env, text=True, capture_output=True, timeout=10)
+                self.assertEqual(render.returncode, 0, render.stderr)
+                data = json.loads((results / 'results.json').read_text(encoding='utf-8'))
+                row = next(r for r in data['results'] if r['case'] == case_name)
+                self.assertEqual(row['status'], 'FAIL')
+                self.assertIn(log_name, row['evidence'])
+                verify = subprocess.run(['python3', str(root / 'scripts/results.py'), 'verify'],
+                                        cwd=root, env=env, text=True, capture_output=True, timeout=10)
+                self.assertEqual(verify.returncode, 1, verify.stderr)
+
 
 if __name__ == '__main__':
     unittest.main()

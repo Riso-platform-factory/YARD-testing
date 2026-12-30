@@ -1,4 +1,4 @@
-"""Record the outcome of the file-watch cargo test step."""
+"""Record the outcome of the file-watch cargo test step without aborting tours."""
 from pathlib import Path
 import re
 import sys
@@ -15,11 +15,11 @@ def evaluate(log_path):
     text = log_path.read_text(encoding="utf-8-sig", errors="replace")
     if FAILED_RE.search(text):
         lines = [line for line in text.splitlines() if FAILED_RE.search(line)]
-        return "FAIL", f"File-watch tests failed: {'; '.join(lines)}"
+        return "FAIL", f"File-watch tests failed: {'; '.join(lines)}. See {LOG_NAME}."
     ok_lines = [line for line in text.splitlines() if OK_RE.search(line)]
     if not ok_lines:
         return "FAIL", f"No passing test result summary found in {LOG_NAME}."
-    return "PASS", f"All file-watch test binaries passed ({len(ok_lines)} summaries)."
+    return "PASS", f"All file-watch test binaries passed ({len(ok_lines)} summaries). See {LOG_NAME}."
 
 
 def write_result(results_dir, status, detail):
@@ -32,11 +32,15 @@ def write_result(results_dir, status, detail):
 def main():
     _source, results = sys.argv[1:3]
     results_path = Path(results)
+    result_file = results_path / CASE / "result.txt"
+    if result_file.is_file():
+        recorded = result_file.read_text(encoding="utf-8-sig").splitlines()
+        if recorded and recorded[0].strip() == "FAIL":
+            print("\n".join(recorded))
+            return
     status, detail = evaluate(results_path / LOG_NAME)
     write_result(results_path, status, detail)
-    if status != "PASS":
-        raise SystemExit(detail)
-    print(detail)
+    print(f"{status}: {detail}")
 
 
 if __name__ == "__main__":

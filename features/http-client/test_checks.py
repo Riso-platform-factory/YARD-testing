@@ -95,7 +95,7 @@ class DesktopProxyJob(unittest.TestCase):
         for block in (linux[tests:tours],):
             self.assertIn("if: contains(format(',{0},', needs.select.outputs.features), ',http-client,')", block)
             self.assertIn('working-directory: yard', block)
-            self.assertNotIn('continue-on-error', block)
+            self.assertIn('continue-on-error: true', block)
         self.assertIn('features/http-client/linux-proxy-tests.sh', linux[tests:tours])
         self.assertNotIn('linux-proxy-tests.sh', windows)
         self.assertIn('CARGO_TARGET_DIR: ${{ github.workspace }}/target', workflow)
@@ -116,6 +116,50 @@ class DesktopProxyJob(unittest.TestCase):
                 args = (folder / 'results/http-desktop-proxy-tests.log').read_text().splitlines()
                 self.assertEqual(args, ['test', '--locked', '-p', 'yard_http', '--features', 'test-support',
                                         *[arg for target in TARGETS for arg in ('--test', target)]])
+                expected_status = 'PASS' if status == 0 else 'FAIL'
+                recorded = (folder / 'results/http-desktop-proxy-tests/result.txt').read_text().splitlines()
+                self.assertEqual(recorded[0], expected_status)
+                self.assertIn('http-desktop-proxy-tests.log', recorded[1])
+                self.assertTrue((folder / 'results/http-desktop-proxy-tests/checks.txt').is_file())
+
+    def test_failed_proxy_tests_render_and_verify_refuses(self):
+        manifest = json.loads((ROOT / 'features/http-client/feature.json').read_text(encoding='utf-8'))
+        self.assertIn('http-desktop-proxy-tests', manifest['cases']['linux'])
+        self.assertNotIn('http-desktop-proxy-tests', manifest['cases']['windows'])
+        self.assertIn('http-desktop-proxy-tests', manifest['no_app_cases'])
+        self.assertIn('$case_name != http-desktop-proxy-tests',
+                      (ROOT / 'features/http-client/linux.sh').read_text(encoding='utf-8'))
+        with tempfile.TemporaryDirectory() as temporary:
+            folder = Path(temporary)
+            results = folder / 'results'
+            cargo = folder / 'cargo'
+            cargo.write_text('#!/bin/sh\nprintf "%s\\n" "$@"\nexit "$FAKE_CARGO_STATUS"\n')
+            cargo.chmod(0o755)
+            env = dict(
+                os.environ,
+                PATH=str(folder) + os.pathsep + os.environ['PATH'],
+                RESULTS=str(results),
+                FAKE_CARGO_STATUS='42',
+                YARD_FEATURES='http-client',
+                GITHUB_SERVER_URL='https://example.invalid',
+                GITHUB_REPOSITORY='org/repo',
+                GITHUB_RUN_ID='123',
+                GITHUB_STEP_SUMMARY=str(folder / 'summary.md'),
+            )
+            run = subprocess.run(['bash', str(ROOT / 'features/http-client/linux-proxy-tests.sh')],
+                                 cwd=folder, env=env, text=True, capture_output=True, timeout=10)
+            self.assertEqual(run.returncode, 42, run.stderr)
+            render = subprocess.run(['python3', str(ROOT / 'scripts/results.py'), 'render', 'linux'],
+                                    cwd=ROOT, env=env, text=True, capture_output=True, timeout=10)
+            self.assertEqual(render.returncode, 0, render.stderr)
+            data = json.loads((results / 'results.json').read_text(encoding='utf-8'))
+            row = next(r for r in data['results'] if r['case'] == 'http-desktop-proxy-tests')
+            self.assertEqual(row['status'], 'FAIL')
+            self.assertIn('http-desktop-proxy-tests.log', row['detail'])
+            self.assertIn('http-desktop-proxy-tests.log', row['evidence'])
+            verify = subprocess.run(['python3', str(ROOT / 'scripts/results.py'), 'verify'],
+                                    cwd=ROOT, env=env, text=True, capture_output=True, timeout=10)
+            self.assertEqual(verify.returncode, 1, verify.stderr)
 
 
 if __name__ == '__main__':

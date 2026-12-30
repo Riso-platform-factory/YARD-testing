@@ -60,7 +60,7 @@ class FileWatchTests(unittest.TestCase):
         self.assertIn("if: contains(format(',{0},', needs.select.outputs.features), ',file-watch,')", linux_block)
         self.assertIn("working-directory: yard", linux_block)
         self.assertIn("features/file-watch/linux-tests.sh", linux_block)
-        self.assertNotIn("continue-on-error", linux_block)
+        self.assertIn("continue-on-error: true", linux_block)
 
         win_build = windows.index("- name: Build pinned YARD for startup checks")
         win_tests = windows.index("- name: Test file watching without a desktop session")
@@ -72,7 +72,7 @@ class FileWatchTests(unittest.TestCase):
         self.assertIn("working-directory: yard", win_block)
         self.assertIn("features/file-watch/windows-tests.ps1", win_block)
         self.assertIn("if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }", win_block)
-        self.assertNotIn("continue-on-error", win_block)
+        self.assertIn("continue-on-error: true", win_block)
 
         self.assertNotIn("windows-tests.ps1", linux)
         self.assertNotIn("linux-tests.sh", windows)
@@ -97,6 +97,11 @@ class FileWatchTests(unittest.TestCase):
                 self.assertEqual(result.returncode, status, result.stderr)
                 args = (folder / "results/file-watch-tests.log").read_text(encoding="utf-8").splitlines()
                 self.assertEqual(args, EXPECTED_ARGS)
+                expected_status = "PASS" if status == 0 else "FAIL"
+                recorded = (folder / "results/file-watch-tests/result.txt").read_text(encoding="utf-8").splitlines()
+                self.assertEqual(recorded[0], expected_status)
+                self.assertIn("file-watch-tests.log", recorded[1])
+                self.assertTrue((folder / "results/file-watch-tests/checks.txt").is_file())
 
     def test_windows_script_exact_targets_and_tee(self):
         script = (ROOT / "features/file-watch/windows-tests.ps1").read_text(encoding="utf-8")
@@ -105,6 +110,10 @@ class FileWatchTests(unittest.TestCase):
             self.assertIn(f"--test {target}", script)
         self.assertIn("Tee-Object -FilePath $log", script)
         self.assertIn("file-watch-tests.log", script)
+        self.assertIn("result.txt", script)
+        self.assertIn("checks.txt", script)
+        self.assertIn("$status = 'PASS'", script)
+        self.assertIn("$status = 'FAIL'", script)
         self.assertIn("if ($code -ne 0) { exit $code }", script)
 
     @unittest.skipUnless(shutil.which("pwsh"), "PowerShell is unavailable on this host")
@@ -128,6 +137,10 @@ class FileWatchTests(unittest.TestCase):
                 self.assertEqual(result.returncode, status, result.stderr)
                 args = (folder / "results/file-watch-tests.log").read_text(encoding="utf-8").splitlines()
                 self.assertEqual(args, EXPECTED_ARGS)
+                expected_status = "PASS" if status == 0 else "FAIL"
+                recorded = (folder / "results/file-watch-tests/result.txt").read_text(encoding="utf-8-sig").splitlines()
+                self.assertEqual(recorded[0], expected_status)
+                self.assertIn("file-watch-tests.log", recorded[1])
 
     def test_checks_evaluate_log(self):
         with tempfile.TemporaryDirectory() as temporary:
@@ -140,6 +153,75 @@ class FileWatchTests(unittest.TestCase):
             self.assertEqual(checks.evaluate(log)[0], "FAIL")
             log.write_text("compiling yard_shell\n")
             self.assertEqual(checks.evaluate(log)[0], "FAIL")
+
+    def test_checks_main_does_not_abort_and_preserves_recorded_failure(self):
+        with tempfile.TemporaryDirectory() as temporary:
+            results = Path(temporary)
+            script = ROOT / "features/file-watch/checks.py"
+            # Missing log records FAIL without exiting non-zero (so tours keep running).
+            proc = subprocess.run(["python3", str(script), str(results), str(results)],
+                                  text=True, capture_output=True, timeout=10)
+            self.assertEqual(proc.returncode, 0, proc.stderr)
+            self.assertEqual((results / "file-watch-tests/result.txt").read_text().splitlines()[0], "FAIL")
+
+            # Already recorded FAIL is preserved even if the log has ok summaries.
+            (results / "file-watch-tests.log").write_text("test result: ok. 4 passed; 0 failed;\n")
+            checks.write_result(results, "FAIL", "File-watch cargo tests failed (exit 42). See file-watch-tests.log.")
+            proc = subprocess.run(["python3", str(script), str(results), str(results)],
+                                  text=True, capture_output=True, timeout=10)
+            self.assertEqual(proc.returncode, 0, proc.stderr)
+            recorded = (results / "file-watch-tests/result.txt").read_text().splitlines()
+            self.assertEqual(recorded[0], "FAIL")
+            self.assertIn("exit 42", recorded[1])
+
+            # Passing log without a prior FAIL records PASS.
+            (results / "file-watch-tests/result.txt").unlink()
+            proc = subprocess.run(["python3", str(script), str(results), str(results)],
+                                  text=True, capture_output=True, timeout=10)
+            self.assertEqual(proc.returncode, 0, proc.stderr)
+            self.assertEqual((results / "file-watch-tests/result.txt").read_text().splitlines()[0], "PASS")
+
+    def test_failed_file_watch_renders_and_verify_refuses(self):
+        with tempfile.TemporaryDirectory() as temporary:
+            folder = Path(temporary)
+            results = folder / "results"
+            cargo = folder / "cargo"
+            cargo.write_text('#!/bin/sh\nprintf "%s\\n" "$@"\nexit "$FAKE_CARGO_STATUS"\n')
+            cargo.chmod(0o755)
+            summary = folder / "summary.md"
+            base_env = dict(
+                os.environ,
+                PATH=str(folder) + os.pathsep + os.environ["PATH"],
+                RESULTS=str(results),
+                YARD_FEATURES="file-watch",
+                GITHUB_SERVER_URL="https://example.invalid",
+                GITHUB_REPOSITORY="org/repo",
+                GITHUB_RUN_ID="123",
+                GITHUB_STEP_SUMMARY=str(summary),
+            )
+            for status, expect_verify in ((42, 1), (0, 0)):
+                env = dict(base_env, FAKE_CARGO_STATUS=str(status))
+                run = subprocess.run(
+                    ["bash", str(ROOT / "features/file-watch/linux-tests.sh")],
+                    cwd=folder, env=env, text=True, capture_output=True, timeout=10,
+                )
+                self.assertEqual(run.returncode, status, run.stderr)
+                render = subprocess.run(
+                    ["python3", str(ROOT / "scripts/results.py"), "render", "linux"],
+                    cwd=ROOT, env=env, text=True, capture_output=True, timeout=10,
+                )
+                self.assertEqual(render.returncode, 0, render.stderr)
+                data = json.loads((results / "results.json").read_text(encoding="utf-8"))
+                row, = data["results"]
+                self.assertEqual(row["case"], "file-watch-tests")
+                self.assertEqual(row["status"], "FAIL" if status else "PASS")
+                self.assertIn("file-watch-tests.log", row["detail"])
+                self.assertIn("file-watch-tests.log", row["evidence"])
+                verify = subprocess.run(
+                    ["python3", str(ROOT / "scripts/results.py"), "verify"],
+                    cwd=ROOT, env=env, text=True, capture_output=True, timeout=10,
+                )
+                self.assertEqual(verify.returncode, expect_verify, verify.stderr)
 
 
 if __name__ == "__main__":

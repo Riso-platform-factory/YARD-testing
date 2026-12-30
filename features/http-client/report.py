@@ -52,6 +52,13 @@ def rows(report, feature, os_name):
     for name in names:
         if name == "privacy":
             continue
+        if name == "http-desktop-proxy-tests":
+            case = report.read_case(name, os_name)
+            log = report.ROOT / "http-desktop-proxy-tests.log"
+            if log.is_file():
+                case["evidence"].append(log.name)
+            cases.append(case)
+            continue
         case = report.read_case(name, os_name)
         cases.append(case)
         directory = report.ROOT / name

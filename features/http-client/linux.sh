@@ -108,8 +108,9 @@ http_case() {
 }
 
 prepare_case() {
-    # The report checks privacy across the completed cases.
-    if [[ $case_name != privacy ]]; then
+    # The report checks privacy across the completed cases, and the workflow
+    # step records http-desktop-proxy-tests before the desktop session starts.
+    if [[ $case_name != privacy && $case_name != http-desktop-proxy-tests ]]; then
         run_case "$case_name" http_case
     fi
 }

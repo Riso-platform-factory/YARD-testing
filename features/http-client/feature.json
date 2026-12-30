@@ -16,7 +16,8 @@
       "proxy-live-change",
       "proxy-invalid",
       "https-proxy-env",
-      "privacy"
+      "privacy",
+      "http-desktop-proxy-tests"
     ],
     "windows": [
       "public-https",
@@ -28,5 +29,8 @@
       "privacy"
     ]
   },
+  "no_app_cases": [
+    "http-desktop-proxy-tests"
+  ],
   "check_trace_errors": true
 }

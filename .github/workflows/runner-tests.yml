@@ -154,10 +154,12 @@ jobs:
         run: python3 ../scripts/startup-tests.py core
       - name: Test Linux desktop proxy without a desktop session
         if: contains(format(',{0},', needs.select.outputs.features), ',http-client,')
+        continue-on-error: true
         working-directory: yard
         run: bash "$GITHUB_WORKSPACE/features/http-client/linux-proxy-tests.sh"
       - name: Test file watching without a desktop session
         if: contains(format(',{0},', needs.select.outputs.features), ',file-watch,')
+        continue-on-error: true
         working-directory: yard
         run: bash "$GITHUB_WORKSPACE/features/file-watch/linux-tests.sh"
       - name: Run tours
@@ -245,6 +247,7 @@ jobs:
           if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
       - name: Test file watching without a desktop session
         if: contains(format(',{0},', needs.select.outputs.features), ',file-watch,')
+        continue-on-error: true
         working-directory: yard
         run: |
           & "$env:GITHUB_WORKSPACE/features/file-watch/windows-tests.ps1"
