@@ -7,14 +7,25 @@ def rows(report, feature, os_name):
             if path.is_file():
                 row['evidence'].append(path.relative_to(report.ROOT).as_posix())
                 row['detail'] += ' See window-restart.json for native placement, saved bounds and restore traces.'
-            finding = path.with_name('known-yard-227.txt')
-            if os_name == 'linux' and finding.is_file():
+            findings = []
+            for issue, filename, phase in (
+                ('YARD#227', 'known-yard-227.txt', 'native observation'),
+                ('YARD#234', 'known-yard-234.txt', 'saved bounds'),
+            ):
+                finding = path.with_name(filename)
+                if os_name == 'linux' and finding.is_file():
+                    findings.append((issue, finding, phase))
+            if findings:
                 verdict = 'Behaviour passed. ' if row['status'] == 'PASS' else ''
-                row['detail'] = (verdict + 'Known: YARD#227 ' + finding.read_text(encoding='utf-8').strip()
-                                 + ' ' + row['detail'])
-                row.setdefault('known_issues', []).append(
-                    {'issue': 'YARD#227', 'count': 1, 'phase': 'native observation'})
-                row['evidence'].append(finding.relative_to(report.ROOT).as_posix())
+                notes = ' '.join(
+                    f'Known: {issue} ' + finding.read_text(encoding='utf-8').strip()
+                    for issue, finding, _ in findings
+                )
+                row['detail'] = verdict + notes + ' ' + row['detail']
+                for issue, finding, phase in findings:
+                    row.setdefault('known_issues', []).append(
+                        {'issue': issue, 'count': 1, 'phase': phase})
+                    row['evidence'].append(finding.relative_to(report.ROOT).as_posix())
             continue
         if row['case'] == 'window-session-active-bounds':
             row['detail'] += ' Native inactive resize ignored, active resize persisted, ordered two-window session verified after normal Quit; cropped inactive-window evidence retained.'

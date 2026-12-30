@@ -247,7 +247,93 @@ class RestartBounds(unittest.TestCase):
         for phase in 'ABC':
             runs[phase]['saved']['bounds']['width'] = 1920
         with self.assertRaisesRegex(AssertionError, 'width'):
-            checks.check_restarts(runs, 'maximized', 'linux')
+            checks.check_restarts(runs, 'maximized', 'windows')
+        self.assertIsNotNone(checks.linux_maximize_bounds_finding(runs, 'maximized'))
+        checks.check_restarts(runs, 'maximized', 'linux')
+
+    def yard_234_runs(self):
+        runs = self.runs('maximized')
+        for phase in 'ABC':
+            runs[phase]['saved']['bounds'].update(x=-10, y=-10, width=1940, height=1100)
+            runs[phase]['native']['outer'] = [-10, -10, 1940, 1100]
+            runs[phase]['native']['x_window'] = [-10, -10, 1940, 1100]
+            runs[phase]['native']['client'] = [0, 0, 1920, 1080]
+        return runs
+
+    def run_maximized_cli(self, folder, runs, platform):
+        case = Path(folder) / 'window-restart-maximized'
+        home = case / 'home'
+        (home / 'data').mkdir(parents=True, exist_ok=True)
+        (home / 'logs').mkdir(exist_ok=True)
+        trace = home / 'logs/lifecycle.jsonl'
+        cmd = [sys.executable, str(ROOT / 'checks.py')]
+        result = None
+        for phase in ('before_maximize', 'A', 'B', 'C'):
+            run = runs[phase]
+            args = [str(case), phase, platform]
+            if phase == 'before_maximize':
+                (home / 'data/window.json').write_text(json.dumps(run['saved']))
+            subprocess.run(cmd + ['observe'] + args, input=json.dumps(run['native']),
+                           text=True, check=True)
+            if phase == 'before_maximize':
+                continue
+            (home / 'data/window.json').write_text(json.dumps(run['saved']))
+            group = dict(kind='group-start', id=9, name='window-bounds-restore',
+                         fields=dict(file=str(home / 'data/window.json')))
+            trace.write_text('\n'.join(map(json.dumps, [group] + run['restore'])))
+            result = subprocess.run(cmd + ['quit'] + args, capture_output=True, text=True,
+                                    env=dict(os.environ, RESULTS=folder))
+            if phase != 'C':
+                self.assertEqual(result.returncode, 0, result.stderr)
+        return case, result
+
+    def test_linux_maximized_saved_bounds_drift_is_known_234_and_windows_fails(self):
+        with tempfile.TemporaryDirectory() as folder:
+            case, result = self.run_maximized_cli(folder, self.yard_234_runs(), 'linux')
+            self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
+            self.assertIn('Known: YARD#234 ', result.stdout)
+            finding = case / 'known-yard-234.txt'
+            self.assertTrue(finding.is_file())
+            self.assertIn('before_maximize', finding.read_text(encoding='utf-8'))
+            self.assertFalse((case / 'known-yard-227.txt').exists())
+        with tempfile.TemporaryDirectory() as folder:
+            case, result = self.run_maximized_cli(folder, self.yard_234_runs(), 'windows')
+            self.assertNotEqual(result.returncode, 0)
+            self.assertIn('window.json', result.stderr)
+            self.assertNotIn('YARD#234', result.stdout)
+            self.assertFalse((case / 'known-yard-234.txt').exists())
+
+    def test_linux_maximized_234_does_not_hide_other_failures(self):
+        for label, mutate, pattern in (
+            ('state', lambda r: r['B']['native'].__setitem__('state', 'windowed'), 'OS state'),
+            ('client width', lambda r: r['C']['native']['client'].__setitem__(2, 1900), 'X11 client width'),
+            ('window.json width', lambda r: r['C']['saved']['bounds'].__setitem__('width', 1920), 'window.json width'),
+            ('display', lambda r: r['C']['saved'].__setitem__('display', 'display-2'), 'display'),
+            ('restore', lambda r: r['B'].__setitem__('restore', []), 'window-bounds-restore'),
+        ):
+            with self.subTest(label=label):
+                runs = self.yard_234_runs()
+                mutate(runs)
+                with self.assertRaisesRegex(AssertionError, pattern):
+                    checks.check_restarts(runs, 'maximized', 'linux')
+                if label == 'window.json width':
+                    self.assertIsNone(checks.linux_maximize_bounds_finding(runs, 'maximized'))
+
+    def test_known_234_observation_in_report_preserves_independent_failure(self):
+        with tempfile.TemporaryDirectory() as folder:
+            name = 'window-restart-maximized'
+            case = Path(folder) / name
+            case.mkdir()
+            (case / 'known-yard-234.txt').write_text('Saved maximized bounds differed from before_maximize.')
+            for status in ('PASS', 'FAIL'):
+                frame = SimpleNamespace(ROOT=case.parent, read_case=lambda *args: dict(
+                    case=name, status=status, detail='Other checks', evidence=[]))
+                row, = report.rows(frame, {'cases': {'linux': [name]}}, 'linux')
+                self.assertEqual(row['status'], status)
+                self.assertIn('Known: YARD#234', row['detail'])
+                self.assertEqual('Behaviour passed' in row['detail'], status == 'PASS')
+                self.assertEqual(row['known_issues'][0]['issue'], 'YARD#234')
+                self.assertIn(name + '/known-yard-234.txt', row['evidence'])
 
     def test_restore_requires_state_and_display_on_each_restart(self):
         for phase in 'BC':

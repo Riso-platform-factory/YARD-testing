@@ -1,6 +1,6 @@
 # prompt-and-close-guard (#81)
 
-YARD `a61239f6bc70d256ff59e449c4c3b9eadb54af7e`; `PRINTING_TOUR` (`quit`) and `pocket_tasks`.
+YARD `0048f6c5543132d81c3e2bb677bc92bd30929203`; `PRINTING_TOUR` (`quit`) and `pocket_tasks`.
 Hand tests: [#103](../../issues/103) (Linux), [#104](../../issues/104) (Windows).
 
 The custom build script builds `pocket_tasks` and the dev `yard` binary in the

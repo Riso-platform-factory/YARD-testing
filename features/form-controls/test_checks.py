@@ -116,7 +116,7 @@ class Checks(unittest.TestCase):
 
     def test_native_and_key_cases_start_with_uncommitted_text(self):
         manifest = json.loads((HERE / 'feature.json').read_text())
-        self.assertEqual(manifest['commit'], 'a61239f6bc70d256ff59e449c4c3b9eadb54af7e')
+        self.assertEqual(manifest['commit'], '0048f6c5543132d81c3e2bb677bc92bd30929203')
         for system in ('linux', 'windows'):
             self.assertIn('fc-number-typed-stepping', manifest['cases'][system])
         linux = (HERE / 'linux.sh').read_text().split('        fc-number-typed-stepping)')[1].split('        fc-sliders)')[0]

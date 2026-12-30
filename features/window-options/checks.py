@@ -52,6 +52,28 @@ def saved_rect(run):
     return [run['saved']['bounds'][axis] for axis in AXES]
 
 
+def linux_maximize_bounds_finding(runs, state):
+    """Recognize saved maximized bounds drifting from before_maximize (YARD#234)."""
+    if state != 'maximized':
+        return None
+    if not all(key in runs and isinstance(runs[key].get('saved'), dict)
+               and isinstance(runs[key]['saved'].get('bounds'), dict)
+               for key in ('before_maximize', 'A', 'B', 'C')):
+        return None
+    normal = runs['before_maximize']
+    launches = [runs[key] for key in 'ABC']
+    try:
+        stable('window.json', list(map(saved_rect, launches)))
+    except AssertionError:
+        return None
+    try:
+        stable('window.json', list(map(saved_rect, [normal] + launches)))
+    except AssertionError as error:
+        return (f'Saved maximized windowed bounds {saved_rect(launches[0])} differed from '
+                f'before_maximize {saved_rect(normal)}: {error}.')
+    return None
+
+
 def check_x11(launches, normal, lost_position, lost_maximize):
     native = [run['native'] for run in launches]
     clients = [item['client'] for item in native]
@@ -110,8 +132,13 @@ def check_restarts(runs, state, platform):
                 restored[0].get('display') == display), f'{name} window-bounds-restore: {restored}'
     # A maximized desktop rectangle can repeat perfectly while losing the original
     # restore rectangle. Include the saved normal bounds in that comparison.
+    # On Linux xfwm4 (YARD#234), the WM reports the maximized frame before the
+    # maximized state, so saved windowed bounds may match the maximized frame.
     saved_runs = [normal] + launches if maximized and not lost_maximize else launches
-    stable('window.json', list(map(saved_rect, saved_runs)))
+    if platform == 'linux' and maximized and not lost_maximize:
+        stable('window.json', list(map(saved_rect, launches)))
+    else:
+        stable('window.json', list(map(saved_rect, saved_runs)))
     if platform == 'linux':
         check_x11(launches, normal, known and not maximized, lost_maximize)
 
@@ -151,6 +178,11 @@ def record(action, directory, phase, platform):
         if finding:
             (directory / 'known-yard-227.txt').write_text(finding + '\n', encoding='utf-8')
             print(f'Known: YARD#227 {finding}')
+        if platform == 'linux' and not finding:
+            finding_234 = linux_maximize_bounds_finding(runs, state)
+            if finding_234:
+                (directory / 'known-yard-234.txt').write_text(finding_234 + '\n', encoding='utf-8')
+                print(f'Known: YARD#234 {finding_234}')
         if platform == 'linux':
             print('X11 client sizes (A/B/C):', [runs[p]['native']['client'][2:] for p in 'ABC'])
         try:

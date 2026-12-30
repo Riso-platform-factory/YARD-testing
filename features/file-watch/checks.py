@@ -1,0 +1,43 @@
+"""Record the outcome of the file-watch cargo test step."""
+from pathlib import Path
+import re
+import sys
+
+CASE = "file-watch-tests"
+LOG_NAME = "file-watch-tests.log"
+OK_RE = re.compile(r"^test result: ok\.", re.MULTILINE)
+FAILED_RE = re.compile(r"^test result: FAILED\.", re.MULTILINE)
+
+
+def evaluate(log_path):
+    if not log_path.is_file():
+        return "FAIL", f"Missing {LOG_NAME} from the workflow test step."
+    text = log_path.read_text(encoding="utf-8-sig", errors="replace")
+    if FAILED_RE.search(text):
+        lines = [line for line in text.splitlines() if FAILED_RE.search(line)]
+        return "FAIL", f"File-watch tests failed: {'; '.join(lines)}"
+    ok_lines = [line for line in text.splitlines() if OK_RE.search(line)]
+    if not ok_lines:
+        return "FAIL", f"No passing test result summary found in {LOG_NAME}."
+    return "PASS", f"All file-watch test binaries passed ({len(ok_lines)} summaries)."
+
+
+def write_result(results_dir, status, detail):
+    case_dir = Path(results_dir) / CASE
+    case_dir.mkdir(parents=True, exist_ok=True)
+    (case_dir / "result.txt").write_text(f"{status}\n{detail}\n", encoding="utf-8")
+    (case_dir / "checks.txt").write_text(f"{detail}\n", encoding="utf-8")
+
+
+def main():
+    _source, results = sys.argv[1:3]
+    results_path = Path(results)
+    status, detail = evaluate(results_path / LOG_NAME)
+    write_result(results_path, status, detail)
+    if status != "PASS":
+        raise SystemExit(detail)
+    print(detail)
+
+
+if __name__ == "__main__":
+    main()

@@ -1,0 +1,23 @@
+{
+  "commit": "0048f6c5543132d81c3e2bb677bc92bd30929203",
+  "tour": "LIFECYCLE_TOUR",
+  "lifecycle": "yard_log",
+  "lifecycle_targets": [
+    "yard_app"
+  ],
+  "build_log": "log-files-unclean-exit",
+  "label": "log-files-unclean-exit",
+  "issues": {
+    "linux": 0,
+    "windows": 0
+  },
+  "cases": {
+    "linux": [
+      "log-files-unclean-exit"
+    ],
+    "windows": [
+      "log-files-unclean-exit"
+    ]
+  },
+  "check_trace_errors": true
+}

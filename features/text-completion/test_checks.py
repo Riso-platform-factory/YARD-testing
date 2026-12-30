@@ -38,7 +38,7 @@ from checks import (
 )
 
 REPO = Path(__file__).resolve().parents[2]
-PIN = 'a61239f6bc70d256ff59e449c4c3b9eadb54af7e'
+PIN = '0048f6c5543132d81c3e2bb677bc92bd30929203'
 
 
 def make_roles(system):

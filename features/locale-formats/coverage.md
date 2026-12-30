@@ -1,6 +1,6 @@
 # locale-formats runner coverage
 
-YARD `a61239f6bc70d256ff59e449c4c3b9eadb54af7e`.
+YARD `0048f6c5543132d81c3e2bb677bc92bd30929203`.
 
 Both systems retain the number-format smoke and now drive the Settings page language dropdown (matched by combobox role as well as name, to avoid its enclosing Locale group): Ctrl+comma, search for language.locale, select Tiếng Việt, English, then Follow system, and Escape back to Locale formats. Each write/reset and page open/close requires a completed lifecycle group after the triggering action; screenshots and privacy checks remain real tour observations.
 
@@ -10,7 +10,7 @@ A person still checks every formatter style and length, exact date/time/relative
 
 # locale-formats runner coverage
 
-YARD `a61239f6bc70d256ff59e449c4c3b9eadb54af7e`; `LOCALE_FORMATS_TOUR`; target `locale_formats_tour`.
+YARD `0048f6c5543132d81c3e2bb677bc92bd30929203`; `LOCALE_FORMATS_TOUR`; target `locale_formats_tour`.
 
 Each named smoke case checks the rendered title by OCR and its init lifecycle group; captures a screenshot; checks operation fields for private data; the frame checks diagnostic ERRORs. No application evidence is staged.
 

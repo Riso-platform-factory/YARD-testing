@@ -1,6 +1,6 @@
 # background-jobs runner coverage
 
-YARD `a61239f6bc70d256ff59e449c4c3b9eadb54af7e`; `BACKGROUND_JOBS_TOUR`; target `background_jobs_tour`.
+YARD `0048f6c5543132d81c3e2bb677bc92bd30929203`; `BACKGROUND_JOBS_TOUR`; target `background_jobs_tour`.
 
 Each named smoke case checks the rendered title by OCR and its init lifecycle group; captures a screenshot; checks operation fields for private data; the frame checks diagnostic ERRORs. No application evidence is staged.
 

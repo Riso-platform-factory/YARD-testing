@@ -1,0 +1,20 @@
+{
+  "commit": "0048f6c5543132d81c3e2bb677bc92bd30929203",
+  "build_log": "file-watch",
+  "label": "file-watch",
+  "issues": {
+    "linux": 0,
+    "windows": 0
+  },
+  "cases": {
+    "linux": [
+      "file-watch-tests"
+    ],
+    "windows": [
+      "file-watch-tests"
+    ]
+  },
+  "no_app_cases": [
+    "file-watch-tests"
+  ]
+}

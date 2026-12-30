@@ -6,7 +6,7 @@ on:
       features:
         description: Comma-separated feature slugs
         type: string
-        default: data-table,rich-text,virtual-list,tree-view,images,icon-set,feedback,clipboard-dnd,background-jobs,window-options,websocket,documents,system-events,dock-taskbar,undo-stack,locale-formats,date-pickers,builder-guides,global-shortcuts,spellcheck,printing,three-system-checks,managed-config,settings-broken-file,settings-renamed-field,prompt-and-close-guard,os-permissions,windows-msix,linux-flatpak,bundle-symbols
+        default: data-table,rich-text,virtual-list,tree-view,images,icon-set,feedback,clipboard-dnd,background-jobs,window-options,websocket,documents,system-events,dock-taskbar,undo-stack,locale-formats,date-pickers,builder-guides,global-shortcuts,spellcheck,printing,three-system-checks,managed-config,settings-broken-file,settings-renamed-field,file-watch,log-files-unclean-exit,prompt-and-close-guard,os-permissions,windows-msix,linux-flatpak,bundle-symbols
       record:
         description: Post results to the Linux and Windows test issues
         type: boolean
@@ -156,6 +156,10 @@ jobs:
         if: contains(format(',{0},', needs.select.outputs.features), ',http-client,')
         working-directory: yard
         run: bash "$GITHUB_WORKSPACE/features/http-client/linux-proxy-tests.sh"
+      - name: Test file watching without a desktop session
+        if: contains(format(',{0},', needs.select.outputs.features), ',file-watch,')
+        working-directory: yard
+        run: bash "$GITHUB_WORKSPACE/features/file-watch/linux-tests.sh"
       - name: Run tours
         run: bash scripts/linux.sh
       - name: Write result summary
@@ -238,6 +242,12 @@ jobs:
         working-directory: yard
         run: |
           python ../scripts/startup-tests.py core
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+      - name: Test file watching without a desktop session
+        if: contains(format(',{0},', needs.select.outputs.features), ',file-watch,')
+        working-directory: yard
+        run: |
+          & "$env:GITHUB_WORKSPACE/features/file-watch/windows-tests.ps1"
           if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
       - name: Run tours
         run: ./scripts/windows.ps1
