@@ -1,0 +1,17 @@
+{
+  "commit": "a61239f6bc70d256ff59e449c4c3b9eadb54af7e",
+  "tour": "SETTINGS_TOUR",
+  "lifecycle": "settings_tour",
+  "lifecycle_targets": ["yard_settings"],
+  "build_log": "settings-renamed-field",
+  "label": "settings-renamed-field",
+  "issues": {"linux": 0, "windows": 0},
+  "cases": {
+    "linux": ["renamed-field"],
+    "windows": ["renamed-field"]
+  },
+  "runner": {
+    "renamed-field": {"value": "write"}
+  },
+  "check_trace_errors": true
+}

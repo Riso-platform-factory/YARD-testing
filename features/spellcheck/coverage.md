@@ -1,6 +1,6 @@
 # spellcheck runner coverage
 
-YARD `38df41de88a83171bc5407bf20179da3a18eb256`; `SPELLCHECK_TOUR`; target `spellcheck_tour`.
+YARD `a61239f6bc70d256ff59e449c4c3b9eadb54af7e`; `SPELLCHECK_TOUR`; target `spellcheck_tour`.
 
 On Linux, the workflow installs `hunspell-en-us` and `hunspell-vi` when `spellcheck` is selected so YARD exercises its real Spellbook Hunspell reader. Every case verifies the rendered title by OCR, its `spellcheck-tour-init` lifecycle group, trace privacy (no words, text, suggestions, or dictionary paths), zero spellcheck `WARN`/`ERROR` lines, and the frame's shared diagnostic log check.
 

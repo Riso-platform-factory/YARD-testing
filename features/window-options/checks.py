@@ -56,7 +56,7 @@ def check_x11(launches, normal, lost_position, lost_maximize):
     native = [run['native'] for run in launches]
     clients = [item['client'] for item in native]
     stable('X11 display', [normal['native']['screen']] + [item['screen'] for item in native])
-    stable('initial client vs window.json', [normal['native']['client'], saved_rect(normal)])
+    stable('initial frame vs window.json', [normal['native']['x_window'], saved_rect(normal)])
     # Check sizes across all launches even when xfwm4 ignored the position.
     stable('X11 client', clients, size_only=lost_position)
     if lost_position:
@@ -66,7 +66,7 @@ def check_x11(launches, normal, lost_position, lost_maximize):
         stable('X11 maximized screen', [native[0]['screen'], *clients, *map(saved_rect, launches)])
     elif native[0]['state'] == 'windowed':
         for name, run in zip('ABC', launches):
-            stable(f'{name} client vs window.json', [run['native']['client'], saved_rect(run)],
+            stable(f'{name} frame vs window.json', [run['native']['x_window'], saved_rect(run)],
                    size_only=lost_position)
 
 

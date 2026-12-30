@@ -97,7 +97,7 @@ class RestartBounds(unittest.TestCase):
                       client=[outer[0] + 8, outer[1] + 1,
                                                                outer[2] - 16, outer[3] - 9],
                       restore=normal)
-        bounds = dict(state=state, x=88, y=65, width=844, height=551)
+        bounds = dict(state=state, **dict(zip(checks.AXES, normal)))
         saved = dict(version=1, display='display-1', bounds=bounds)
         restored = dict(kind='line', group=9, level='DEBUG', message='restored',
                         fields=dict(display='display-1', state=state))
@@ -170,11 +170,24 @@ class RestartBounds(unittest.TestCase):
                 with self.subTest(state=state, error=error), self.assertRaisesRegex(AssertionError, error):
                     checks.check_restarts(runs, state, 'linux')
 
-    def test_client_must_match_saved_size_even_without_drift(self):
+    def test_x11_frame_matches_window_json_despite_gtk_insets(self):
+        runs = self.runs()
+        for run in runs.values():
+            run['native'].update(gtk_extents=[10] * 4, client=[90, 74, 840, 540])
+        checks.check_restarts(runs, 'windowed', 'linux')
+        runs['B']['native']['x_window'][0] += 2
+        with self.assertRaisesRegex(AssertionError, 'B frame vs window.json x'):
+            checks.check_restarts(runs, 'windowed', 'linux')
+
+    def test_frame_must_match_saved_size_even_without_drift(self):
         runs = self.known_linux_runs('windowed')
         for key in 'ABC':
             runs[key]['saved']['bounds']['width'] += 20
-        with self.assertRaisesRegex(AssertionError, 'client vs window.json width'):
+        with self.assertRaisesRegex(AssertionError, 'initial frame vs window.json width'):
+            checks.check_restarts(runs, 'windowed', 'linux')
+        runs = self.known_linux_runs('windowed')
+        runs['C']['native']['x_window'][2] -= 20
+        with self.assertRaisesRegex(AssertionError, 'C frame vs window.json width'):
             checks.check_restarts(runs, 'windowed', 'linux')
 
     def test_known_observation_in_report_preserves_independent_failure(self):
@@ -293,7 +306,7 @@ class RestartBounds(unittest.TestCase):
                     self.assertIn('window.json x drift', result.stderr)
                     self.assertTrue(trace.exists())
             evidence = json.loads((case / 'window-restart.json').read_bytes())
-            self.assertEqual([evidence[p]['saved']['bounds']['x'] for p in 'ABC'], [88, 89, 90])
+            self.assertEqual([evidence[p]['saved']['bounds']['x'] for p in 'ABC'], [80, 81, 82])
             self.assertEqual(evidence['B']['restore'][1]['fields']['state'], 'windowed')
             self.assertEqual(evidence['C']['native']['outer'], list(checks.TARGET))
 
