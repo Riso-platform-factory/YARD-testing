@@ -10,6 +10,8 @@ Right must reveal the end of the sample near Line 1849. Ctrl+Home returns to Lin
 
 The existing `ta-*` cases cover startup with the tour disabled, typing, confirmation, clipboard edits, undo, read-only behavior, loading and clearing. The grow feature covers dragging in an unlimited area.
 
+`ta-caret-blink` sets `accessibility.reduce_motion` to `off` in its own home on Windows: Windows Server reports reduced motion, which keeps the caret solid.
+
 ## Hand checks
 
 - Use Vietnamese Telex or a CJK input method to check candidate placement, composition and commit. The headless `ta-ime` case reports this as blocked.

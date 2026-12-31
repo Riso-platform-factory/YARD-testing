@@ -12,7 +12,7 @@ A person still checks resuming with End or by scrolling to the very end, growing
 
 ## linux
 
-- `virtual-list-large-keys-reveal`: Clicks Row 0 and sends four Down keys. The rendered status must show Active 4 and Built 2..; Up must show Active 3 with exactly the same built range.
+- `virtual-list-large-keys-reveal`: Clicks Row 0 and sends four Down keys. Row 2 is taller than the list, so two keys reach it and two scroll inside it: the rendered status must show Active 2 and Built 2.., with one reveal and two downward scrolls in the trace. Up scrolls back inside Row 2 with the same built range and no reveal.
 
 - `virtual-list-large-smoke` (`large`): [{"click": "Middle"}, {"screen": "50000"}, {"click": "Last"}, {"screen": "99999"}, {"click": "Insert above"}, {"trace": {"group": "virtual-list-splice", "fields": {}}}, {"click": "First"}, {"screen": "Active 0"}]
 - `virtual-list-chat-smoke` (`chat`): [{"click": "Add message"}, {"click": "Grow last"}, {"trace": {"group": "virtual-list-splice", "fields": {}}}]
@@ -23,7 +23,7 @@ All remaining actions, visual judgement, timing, assistive technology announceme
 
 ## windows
 
-- `virtual-list-large-keys-reveal`: Clicks Row 0 and sends four Down keys. The rendered status must show Active 4 and Built 2..; Up must show Active 3 with exactly the same built range.
+- `virtual-list-large-keys-reveal`: Clicks Row 0 and sends four Down keys. Row 2 is taller than the list, so two keys reach it and two scroll inside it: the rendered status must show Active 2 and Built 2.., with one reveal and two downward scrolls in the trace. Up scrolls back inside Row 2 with the same built range and no reveal.
 
 - `virtual-list-large-smoke` (`large`): [{"click": "Middle"}, {"screen": "50000"}, {"click": "Last"}, {"screen": "99999"}, {"click": "Insert above"}, {"trace": {"group": "virtual-list-splice", "fields": {}}}, {"click": "First"}, {"screen": "Active 0"}]
 - `virtual-list-chat-smoke` (`chat`): [{"click": "Add message"}, {"click": "Grow last"}, {"trace": {"group": "virtual-list-splice", "fields": {}}}]

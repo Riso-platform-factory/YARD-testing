@@ -112,6 +112,12 @@ def reveal_events(records, message, *, reject_warnings=False):
     return events
 
 
+def scroll_events(records):
+    groups = {r['id'] for r in records if r.get('kind') == 'group-start' and r.get('name') == 'app-running'}
+    return [r for r in records if r.get('kind') == 'line' and r.get('group') in groups
+            and r.get('level') == 'TRACE' and r.get('message') == 'virtual list row scrolled by key']
+
+
 def check(feature, stage, current, saved, records):
     baseline = saved.get('before')
     if feature == 'data-table':
@@ -144,14 +150,40 @@ def check(feature, stage, current, saved, records):
                 raise ValueError('First rendered tree row moved more than one row')
         current['reveals'] = len(events)
     else:
-        expected = dict(before=0, down=4, up=3)[stage]
+        checked_running_lines(records)
+        # Row 2 in virtual_list_tour is 24 lines tall (taller than the viewport).
+        # Four Down presses from Row 0 move 0 -> 1 -> 2 (aligned to its top), then
+        # scroll inside Row 2 twice; one Up press scrolls back up inside Row 2.
+        expected = dict(before=0, down=2, up=2)[stage]
         if current['rows'] != 100000 or current['active'] != expected:
             raise ValueError(f'List active row mismatch: {current}')
-        if stage in ('down', 'up') and current['first'] != 2:
-            raise ValueError('List must show Built 2.., not align active row to the top')
-        if stage == 'up' and (current['first'], current['end']) != (
-                saved['down']['first'], saved['down']['end']):
-            raise ValueError('Up moved the list built range')
+        reveals = reveal_events(records, 'virtual list row revealed')
+        scrolls = scroll_events(records)
+        if stage == 'down':
+            if current['first'] != 2:
+                raise ValueError('List must show Built 2.., not align past the tall row')
+            new_reveals = reveals[baseline['reveals']:]
+            if [r['fields'].get('index') for r in new_reveals] != [2]:
+                raise ValueError(f'Expected one reveal for tall Row 2, got {new_reveals}')
+            new_scrolls = scrolls[baseline['scrolls']:]
+            if (len(new_scrolls) != 2
+                    or any(r['fields'].get('index') != 2 or not (r['fields'].get('delta', 0) > 0)
+                           for r in new_scrolls)):
+                raise ValueError(f'Expected two downward scrolls inside Row 2, got {new_scrolls}')
+        elif stage == 'up':
+            if current['first'] != 2 or (current['first'], current['end']) != (
+                    saved['down']['first'], saved['down']['end']):
+                raise ValueError('Up moved the list built range')
+            new_reveals = reveals[saved['down']['reveals']:]
+            if new_reveals:
+                raise ValueError(f'Up inside tall Row 2 requested a reveal: {new_reveals}')
+            new_scrolls = scrolls[saved['down']['scrolls']:]
+            if (len(new_scrolls) != 1
+                    or new_scrolls[0]['fields'].get('index') != 2
+                    or not (new_scrolls[0]['fields'].get('delta', 0) < 0)):
+                raise ValueError(f'Expected one upward scroll inside Row 2, got {new_scrolls}')
+        current['reveals'] = len(reveals)
+        current['scrolls'] = len(scrolls)
 
 
 def main():
