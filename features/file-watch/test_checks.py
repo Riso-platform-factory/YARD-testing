@@ -9,7 +9,7 @@ import tempfile
 import unittest
 
 ROOT = Path(__file__).resolve().parents[2]
-PIN = "0048f6c5543132d81c3e2bb677bc92bd30929203"
+PIN = "ddcdbb225d59ce656c8844c5489651dae838b5f8"
 TARGETS = [
     "file_watch",
     "file_watch_native_loss",
@@ -152,6 +152,20 @@ class FileWatchTests(unittest.TestCase):
             log.write_text("test result: ok. 4 passed; 0 failed;\ntest result: FAILED. 3 passed; 1 failed;\n")
             self.assertEqual(checks.evaluate(log)[0], "FAIL")
             log.write_text("compiling yard_shell\n")
+            self.assertEqual(checks.evaluate(log)[0], "FAIL")
+            sample = "test result: ok. 4 passed; 0 failed;\r\ntest result: ok. 0 passed; 0 failed;\r\n"
+            for name, payload in (
+                ("utf-16-bom", sample.encode("utf-16")),
+                ("utf-16-le-nobom", sample.encode("utf-16-le")),
+                ("utf-8-bom", sample.encode("utf-8-sig")),
+                ("utf-8", sample.encode("utf-8")),
+            ):
+                with self.subTest(encoding=name):
+                    log.write_bytes(payload)
+                    status, detail = checks.evaluate(log)
+                    self.assertEqual(status, "PASS", detail)
+                    self.assertIn("2 summaries", detail)
+            log.write_bytes("test result: FAILED. 1 passed; 1 failed;\r\n".encode("utf-16"))
             self.assertEqual(checks.evaluate(log)[0], "FAIL")
 
     def test_checks_main_does_not_abort_and_preserves_recorded_failure(self):

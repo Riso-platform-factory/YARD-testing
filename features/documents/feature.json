@@ -1,5 +1,5 @@
 {
-  "commit": "0048f6c5543132d81c3e2bb677bc92bd30929203",
+  "commit": "ddcdbb225d59ce656c8844c5489651dae838b5f8",
   "tour": "DOCUMENTS_TOUR",
   "lifecycle": "documents_tour",
   "lifecycle_targets": [
@@ -18,12 +18,16 @@
       "documents-recent-smoke",
       "documents-unsaved-smoke",
       "documents-watch-smoke",
+      "documents-watch-folder",
+      "documents-drafts",
       "documents-data-smoke"
     ],
     "windows": [
       "documents-recent-smoke",
       "documents-unsaved-smoke",
       "documents-watch-smoke",
+      "documents-watch-folder",
+      "documents-drafts",
       "documents-data-smoke"
     ]
   },
@@ -71,6 +75,14 @@
         }
       ]
     },
+    "documents-watch-folder": {
+      "value": "watch",
+      "steps": []
+    },
+    "documents-drafts": {
+      "value": "drafts",
+      "steps": []
+    },
     "documents-data-smoke": {
       "value": "data",
       "steps": [
@@ -97,6 +109,7 @@
   "privacy_groups": [
     "recent-",
     "document-close-check",
+    "document-draft",
     "file-watch",
     "extension-data-dir"
   ],

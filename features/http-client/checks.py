@@ -9,6 +9,11 @@ import re
 import socket
 import subprocess
 import sys
+
+SCRIPTS_DIR = Path(__file__).resolve().parents[2] / "scripts"
+if str(SCRIPTS_DIR) not in sys.path:
+    sys.path.insert(0, str(SCRIPTS_DIR))
+from logs import iter_lifecycle_lines
 import time
 from urllib.error import HTTPError, URLError
 from urllib.request import HTTPRedirectHandler, ProxyHandler, build_opener
@@ -180,9 +185,8 @@ def fetch_button(engine, image):
 
 
 def invalid_count(home):
-    path = Path(home) / "logs/lifecycle.jsonl"
     count = 0
-    for line in path.read_text(encoding="utf-8").splitlines():
+    for line in iter_lifecycle_lines(Path(home) / "logs"):
         try:
             row = json.loads(line)
         except json.JSONDecodeError:

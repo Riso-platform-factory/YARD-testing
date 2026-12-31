@@ -4,6 +4,11 @@ from pathlib import Path
 import re
 import sys
 
+SCRIPTS_DIR = Path(__file__).resolve().parents[2] / "scripts"
+if str(SCRIPTS_DIR) not in sys.path:
+    sys.path.insert(0, str(SCRIPTS_DIR))
+from logs import diagnostic_paths, lifecycle_paths, read_lifecycle_lines
+
 MARKER_NAME = "yard.running"
 MARKER_RE = re.compile(r"^version=([A-Za-z0-9.+-]+) started=(\d+)$")
 START_RE = re.compile(r"^\S+\s+INFO\s+\[yard_log::diagnostic_log\]\s+yard\b.*\bstarting$")
@@ -32,7 +37,7 @@ def check_marker(home):
 
 def diagnostic_runs(home):
     logs = Path(home) / "logs"
-    paths = [logs / name for name in ("yard.log.old", "yard.log") if (logs / name).is_file()]
+    paths = diagnostic_paths(logs)
     require(bool(paths), f"Missing diagnostic log under {logs}")
     runs = []
     for path in paths:
@@ -44,9 +49,9 @@ def diagnostic_runs(home):
 
 
 def check_trace_ended(home):
-    trace = Path(home) / "logs/lifecycle.jsonl"
-    require(trace.is_file(), f"Missing lifecycle trace: {trace}")
-    lines = [line for line in trace.read_text(encoding="utf-8-sig").splitlines() if line.strip()]
+    logs = Path(home) / "logs"
+    require(bool(lifecycle_paths(logs)), f"Missing lifecycle trace: {logs / 'lifecycle.jsonl'}")
+    lines = [line for line in read_lifecycle_lines(logs) if line.strip()]
     require(bool(lines), "Lifecycle trace is empty.")
     try:
         last = json.loads(lines[-1])

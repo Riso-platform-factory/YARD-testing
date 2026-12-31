@@ -147,7 +147,10 @@ def run(pid,directory,scenario):
         elif op=='type':type_text(step['text'])
         elif op=='child':
             def child_pid():
-                rows=[json.loads(l) for l in (directory/'home/logs/lifecycle.jsonl').read_text(encoding="utf-8-sig").splitlines()]
+                _scripts=str(Path(__file__).resolve().parents[2]/'scripts')
+                if _scripts not in sys.path: sys.path.insert(0,_scripts)
+                from logs import iter_lifecycle_lines
+                rows=[json.loads(l) for l in iter_lifecycle_lines(directory/'home/logs') if l.strip()]
                 return int(next(r['fields']['pid'] for r in trace_groups(rows) if r.get('name')=='tour-run' and r['fields'].get('pid')))
             child=wait_for(child_pid)
             try:

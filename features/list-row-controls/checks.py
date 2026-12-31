@@ -6,6 +6,11 @@ from pathlib import Path
 import re
 import sys
 
+SCRIPTS_DIR = Path(__file__).resolve().parents[2] / "scripts"
+if str(SCRIPTS_DIR) not in sys.path:
+    sys.path.insert(0, str(SCRIPTS_DIR))
+from logs import iter_lifecycle_lines, lifecycle_paths
+
 sys.path.insert(0, str(Path(__file__).resolve().parents[2] / 'scripts'))
 
 LISTS = ('list', 'ControlType.List')
@@ -465,10 +470,10 @@ def option2_target(rows):
 
 
 def load_trace(directory):
-    path = Path(directory) / 'home/logs/lifecycle.jsonl'
-    assert path.is_file(), f'Missing lifecycle trace at {path}'
+    logs = Path(directory) / 'home/logs'
+    assert lifecycle_paths(logs), f'Missing lifecycle trace at {logs / "lifecycle.jsonl"}'
     rows = []
-    for raw in path.read_text(encoding='utf-8-sig').splitlines():
+    for raw in iter_lifecycle_lines(logs):
         try:
             rows.append(json.loads(raw))
         except json.JSONDecodeError:

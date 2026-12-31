@@ -73,11 +73,11 @@ def rows(report, feature, os_name):
         if name == "watcher" and case["interaction_status"] == "BLOCKED" and "fixture" in case["detail"]:
             watcher_blocked = True
             continue
-        for filename in ("yard.log.old", "yard.log", "lifecycle.jsonl"):
+        for filename in ("yard.log.old", "yard.log", "lifecycle.old.jsonl", "lifecycle.jsonl"):
             path = report.ROOT / name / "home/logs" / filename
             if path.is_file() and path.stat().st_size:
                 evidence.append(path.relative_to(report.ROOT).as_posix())
-            elif filename != "yard.log.old" and name not in missing:
+            elif filename not in ("yard.log.old", "lifecycle.old.jsonl") and name not in missing:
                 missing.append(name)
 
     if all(case["interaction_status"] == "BLOCKED" and BUILD_BLOCK in case["detail"] for case in cases):

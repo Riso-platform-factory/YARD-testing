@@ -6,6 +6,7 @@ from pathlib import Path
 import re
 import sys
 sys.path.insert(0, str(Path(__file__).resolve().parents[2] / 'scripts'))
+from logs import iter_lifecycle_lines
 STREAM_BYTES = 670
 CODE = 'let report = ["This deliberately long code line is wider than the bounded Markdown card so it can be scrolled horizontally", "another entry in the report", "and one more entry"];\nprintln!("report");'
 ROLES = {
@@ -86,15 +87,29 @@ def clipboard_check(text,case):
 def trace_check(directory,case,os_name=None):
  diagnostic_check(directory,os_name)
  directory=Path(directory)
- rows=[json.loads(s) for s in (directory/'home/logs/lifecycle.jsonl').read_text().splitlines() if s.strip()]
- parses={n['id']:n for n in rows if n.get('kind')=='group-start' and n.get('name')=='markdown-parse'}
+ parses={}
+ pending_fields={}
+ append_groups=set()
+ for s in iter_lifecycle_lines(directory/'home/logs'):
+  if not s.strip(): continue
+  n=json.loads(s)
+  if n.get('kind')=='group-start' and n.get('name')=='markdown-parse':
+   gid=n['id']
+   n.setdefault('fields',{}).update(pending_fields.pop(gid,{}))
+   parses[gid]=n
+  elif n.get('kind')=='line':
+   gid=n.get('group')
+   if n.get('message')=='fields recorded' and gid is not None:
+    if gid in parses:
+     parses[gid]['fields'].update(n.get('fields',{}))
+    else:
+     pending_fields.setdefault(gid,{}).update(n.get('fields',{}))
+   if n.get('fields',{}).get('reason')=='append' and gid is not None:
+    append_groups.add(gid)
  assert parses,'No parse group'
- for n in rows:
-  if n.get('kind')=='line' and n.get('message')=='fields recorded' and n.get('group') in parses:
-   parses[n['group']]['fields'].update(n.get('fields',{}))
  assert all(isinstance(n.get('fields',{}).get(k),(int,float)) for n in parses.values() for k in ('bytes','blocks')), 'Missing counts'
  if case=='stream':
-  assert any(n.get('group') in parses and n.get('fields',{}).get('reason')=='append' for n in rows),'No append reason'
+  assert append_groups.intersection(parses),'No append reason'
  for f in list((directory/'home/logs').glob('*'))+list(directory.glob('*.log')):
   if not f.is_file(): continue
   data=f.read_text(errors='replace')

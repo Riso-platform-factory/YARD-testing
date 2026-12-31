@@ -3,6 +3,11 @@ from pathlib import Path
 import re
 import sys
 
+SCRIPTS_DIR = Path(__file__).resolve().parents[2] / "scripts"
+if str(SCRIPTS_DIR) not in sys.path:
+    sys.path.insert(0, str(SCRIPTS_DIR))
+from logs import read_log_text
+
 CASE = "file-watch-tests"
 LOG_NAME = "file-watch-tests.log"
 OK_RE = re.compile(r"^test result: ok\.", re.MULTILINE)
@@ -12,7 +17,7 @@ FAILED_RE = re.compile(r"^test result: FAILED\.", re.MULTILINE)
 def evaluate(log_path):
     if not log_path.is_file():
         return "FAIL", f"Missing {LOG_NAME} from the workflow test step."
-    text = log_path.read_text(encoding="utf-8-sig", errors="replace")
+    text = read_log_text(log_path).replace("\r\n", "\n").replace("\r", "\n")
     if FAILED_RE.search(text):
         lines = [line for line in text.splitlines() if FAILED_RE.search(line)]
         return "FAIL", f"File-watch tests failed: {'; '.join(lines)}. See {LOG_NAME}."

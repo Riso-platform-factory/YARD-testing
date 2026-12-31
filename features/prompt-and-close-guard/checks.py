@@ -6,6 +6,7 @@ import sqlite3
 import sys
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[2] / 'scripts'))
+from logs import read_lifecycle_text
 
 ANSWERS = ('Keep Draft', 'Discard', 'Keep Open', 'Cancel Jobs and Quit', 'Wait and Quit')
 DRAFT = 'runner draft 81'
@@ -21,8 +22,8 @@ def check(case, home, temporary, system):
     detail, failed, _, restarts, _ = diagnostic_check(
         case, system, None, (), True, home=home, diagnostic_log=diagnostic)
     assert not failed and not restarts, detail
-    content = (logs / 'lifecycle.jsonl').read_text(encoding='utf-8')
-    records = [json.loads(line) for line in content.splitlines()]
+    content = read_lifecycle_text(logs)
+    records = [json.loads(line) for line in content.splitlines() if line.strip()]
     groups = {r['id']: r for r in records if r['kind'] == 'group-start'}
 
     def named(name):

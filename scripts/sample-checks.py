@@ -7,6 +7,7 @@ from pathlib import Path
 import subprocess
 import sys
 import time
+from logs import iter_lifecycle_lines
 
 
 def snapshot(home):
@@ -24,7 +25,7 @@ def snapshot(home):
 def close_policy(home, after):
     """Read a completed, fresh last-window decision, not process liveness."""
     groups = {}
-    for number, line in enumerate((home / 'logs/lifecycle.jsonl').read_text(encoding="utf-8-sig").splitlines(), 1):
+    for number, line in enumerate(iter_lifecycle_lines(home / 'logs'), 1):
         if number <= after:
             continue
         try:

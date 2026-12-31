@@ -1149,10 +1149,12 @@ def atspi_wait_menu(pid, state, timeout=8.0):
 
 
 def read_trace_records(trace_path):
+    _scripts = str(Path(__file__).resolve().parents[2] / "scripts")
+    if _scripts not in sys.path:
+        sys.path.insert(0, _scripts)
+    from logs import iter_lifecycle_lines
     records = []
-    if not trace_path.is_file():
-        return records
-    for raw in trace_path.read_text(encoding="utf-8", errors="replace").splitlines():
+    for raw in iter_lifecycle_lines(trace_path):
         if not raw.strip():
             continue
         try:
@@ -1285,13 +1287,14 @@ def is_scoped_target(target):
 
 
 def check_logs(tour_case, home, os_name=None, extra_palette_paths=()):
+    from logs import diagnostic_paths as shared_diagnostic_paths, lifecycle_paths
     from results import diagnostic_check
 
     home = Path(home)
     logs_dir = home / "logs"
     trace_path = logs_dir / "lifecycle.jsonl"
-    assert trace_path.is_file(), f"Missing {trace_path}"
-    diagnostic_paths = sorted(logs_dir.glob("yard.log*"))
+    assert lifecycle_paths(logs_dir), f"Missing {trace_path}"
+    diagnostic_paths = shared_diagnostic_paths(logs_dir)
     assert diagnostic_paths, f"Missing yard.log in {logs_dir}"
 
     resolved_os = os_name or ("windows" if sys.platform.startswith("win") else "linux")

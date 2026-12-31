@@ -138,16 +138,20 @@ def scan_record(value, home, markers):
 
 
 def audit(home, case, markers):
+    from logs import diagnostic_paths, iter_lifecycle_lines
+
     logs = home / "logs"
     diagnostic = []
-    for path in logs.glob("yard.log*"):
+    for path in diagnostic_paths(logs):
         content = path.read_text(encoding="utf-8-sig", errors="replace")
         private(content, home, markers)
         diagnostic.extend(content.splitlines())
 
     repairs = {}
     warnings = []
-    for raw in (logs / "lifecycle.jsonl").read_text(encoding="utf-8-sig").splitlines():
+    for raw in iter_lifecycle_lines(logs):
+        if not raw.strip():
+            continue
         row = json.loads(raw)
         if row["kind"] == "group-start":
             fields = row["fields"]

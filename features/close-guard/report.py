@@ -12,7 +12,8 @@ def rows(report, feature, os_name):
         if failed:
             errors.append(name)
         if (case["interaction_status"] != "PASS" or restarts or
-                not all((logs / file).is_file() for file in ("yard.log", "lifecycle.jsonl"))):
+                not (logs / "yard.log").is_file() or
+                not any((logs / file).is_file() for file in ("lifecycle.old.jsonl", "lifecycle.jsonl"))):
             incomplete.append(name)
         check = directory / "diagnostic-check.txt"
         if check.is_file():

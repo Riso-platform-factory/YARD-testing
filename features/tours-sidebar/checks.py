@@ -235,9 +235,12 @@ def check_tree(rows, phase, locale='en'):
 
 
 def load_trace(directory):
-    path = Path(directory) / 'home/logs/lifecycle.jsonl'
+    _scripts = str(Path(__file__).resolve().parents[2] / 'scripts')
+    if _scripts not in sys.path:
+        sys.path.insert(0, _scripts)
+    from logs import iter_lifecycle_lines
     rows = []
-    for raw in path.read_text(encoding='utf-8-sig').splitlines():
+    for raw in iter_lifecycle_lines(Path(directory) / 'home/logs'):
         try:
             rows.append(json.loads(raw))
         except json.JSONDecodeError:

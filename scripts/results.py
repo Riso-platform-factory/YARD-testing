@@ -15,6 +15,7 @@ import time
 import zlib
 
 from features import REPO, selected_features
+from logs import diagnostic_paths, iter_lifecycle_lines, lifecycle_paths
 from case_errors import CASE as JOB_FAILURE_CASE, JobFailureTrace, simulated_job_error, linux_client_shutdown
 
 ROOT = Path(os.environ["RESULTS"])
@@ -23,19 +24,24 @@ DIAGNOSTICS = json.loads((REPO / "scripts/diagnostics.json").read_text(encoding=
 
 def trace_lines(path):
     """Yield line number, group start, and event for complete JSONL records."""
-    if not path.is_file():
+    paths = lifecycle_paths(path)
+    if not paths:
         return
     groups = {}
-    for number, raw in enumerate(path.read_text(encoding="utf-8").splitlines(), 1):
-        try:
-            row = json.loads(raw)
-        except json.JSONDecodeError:
-            continue  # The writer can still be appending the last record.
-        if row["kind"] == "group-start":
-            groups[row["id"]] = (number, row)
-            yield number, (number, row), None
-        elif row["kind"] == "line" and row["group"] in groups:
-            yield number, groups[row["group"]], row
+    number = 0
+    for trace_path in paths:
+        with trace_path.open("r", encoding="utf-8-sig", errors="replace") as stream:
+            for raw in stream:
+                number += 1
+                try:
+                    row = json.loads(raw)
+                except json.JSONDecodeError:
+                    continue  # The writer can still be appending the last record.
+                if row["kind"] == "group-start":
+                    groups[row["id"]] = (number, row)
+                    yield number, (number, row), None
+                elif row["kind"] == "line" and row["group"] in groups:
+                    yield number, groups[row["group"]], row
 
 
 def pairs(items):
@@ -346,11 +352,12 @@ def parse_iso_timestamp(token):
 
 
 def lifecycle_summary(path):
-    if not path.is_file():
+    paths = lifecycle_paths(path)
+    if not paths:
         return False, None
     ended = False
     last_t = None
-    for raw in path.read_text(encoding="utf-8", errors="replace").splitlines():
+    for raw in iter_lifecycle_lines(path):
         try:
             row = json.loads(raw)
         except json.JSONDecodeError:
@@ -409,8 +416,7 @@ def diagnostic_check(name, os_name, preflight, expected_errors, check_trace_erro
     levels = {"WARN", "ERROR"} if check_warnings else {"ERROR"}
     trace_allowed = Counter()
     log_allowed = Counter()
-    paths = [logs / filename for filename in (diagnostic_log + '.old', diagnostic_log)
-             if (logs / filename).is_file()]
+    paths = diagnostic_paths(logs, diagnostic_log)
     rules = []
     seen_issues = set()
     for rule in DIAGNOSTICS["known_issues"]:
@@ -465,16 +471,16 @@ def diagnostic_check(name, os_name, preflight, expected_errors, check_trace_erro
     lifecycle_path = logs / "lifecycle.jsonl"
     lifecycle_ended, last_trace_t_sec = lifecycle_summary(lifecycle_path)
     linux_client_lines, linux_last_close_t = set(), None
-    if os_name == 'linux' and lifecycle_path.is_file():
+    if os_name == 'linux' and lifecycle_paths(lifecycle_path):
         records = []
-        for raw in lifecycle_path.read_text(encoding='utf-8').splitlines():
+        for raw in iter_lifecycle_lines(lifecycle_path):
             try: records.append(json.loads(raw))
             except json.JSONDecodeError: records.append({})
         linux_client_lines, linux_last_close_t = linux_client_shutdown(records)
     terminal_linux_errors = {}
-    if os_name == 'linux' and lifecycle_path.is_file():
+    if os_name == 'linux' and lifecycle_paths(lifecycle_path):
         pending = []
-        for number, raw in enumerate(lifecycle_path.read_text(encoding='utf-8').splitlines(),1):
+        for number, raw in enumerate(iter_lifecycle_lines(lifecycle_path), 1):
             try: record = json.loads(raw)
             except json.JSONDecodeError: continue
             if record.get('kind')=='line' and record.get('level')=='ERROR':
@@ -808,7 +814,7 @@ def read_case(name, os_name):
     evidence = sorted(
         f.relative_to(ROOT).as_posix() for f in directory.rglob("*")
         if f.is_file() and (f.name in {"checks.txt", "yard.log", "yard.log.old", diagnostic_log, diagnostic_log + '.old', "dbus.log",
-                                     "lifecycle.jsonl", "stdout.log", "stderr.log", "portal.log",
+                                     "lifecycle.jsonl", "lifecycle.old.jsonl", "stdout.log", "stderr.log", "portal.log",
                                      "second-stdout.log", "second-stderr.log",
                                      "portal-interfaces.txt", "diagnostic-check.txt",
                                      "layout.json", "session.json", "settings.json"}

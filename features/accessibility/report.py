@@ -66,13 +66,13 @@ def rows(report, feature, os_name):
             if location not in dump["evidence"]:
                 dump["evidence"].append(location)
         if name == "set-value":
-            for path in log_paths + [logs / "lifecycle.jsonl"]:
+            for path in log_paths + [logs / "lifecycle.old.jsonl", logs / "lifecycle.jsonl"]:
                 if path.is_file() and checks.SAMPLE in read_text(path):
                     fail(row, [f"The set-value fixture leaked into {path.name}."])
             if row["status"] == "PASS":
                 row["detail"] += " The fixture value was absent from the lifecycle trace and yard.log."
         if name == 'text-editable':
-            for path in log_paths + process_paths + [logs / 'lifecycle.jsonl']:
+            for path in log_paths + process_paths + [logs / 'lifecycle.old.jsonl', logs / 'lifecycle.jsonl']:
                 if path.is_file() and 'yarXd' in read_text(path):
                     fail(row, ['The insertion fixture leaked into application logs.'])
 

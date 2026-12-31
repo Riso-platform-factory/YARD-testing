@@ -6,7 +6,7 @@ on:
       features:
         description: Comma-separated feature slugs
         type: string
-        default: data-table,rich-text,virtual-list,tree-view,images,icon-set,feedback,clipboard-dnd,background-jobs,window-options,websocket,documents,system-events,dock-taskbar,undo-stack,locale-formats,date-pickers,builder-guides,global-shortcuts,spellcheck,printing,three-system-checks,managed-config,settings-broken-file,settings-renamed-field,file-watch,log-files-unclean-exit,prompt-and-close-guard,os-permissions,windows-msix,linux-flatpak,bundle-symbols
+        default: data-table,rich-text,virtual-list,tree-view,images,icon-set,feedback,clipboard-dnd,background-jobs,window-options,websocket,documents,system-events,dock-taskbar,undo-stack,locale-formats,date-pickers,builder-guides,global-shortcuts,spellcheck,printing,three-system-checks,managed-config,settings-broken-file,settings-renamed-field,file-watch,log-files-unclean-exit,system-info,log-hangs,c3-tests,prompt-and-close-guard,os-permissions,windows-msix,linux-flatpak,bundle-symbols
       record:
         description: Post results to the Linux and Windows test issues
         type: boolean
@@ -162,6 +162,11 @@ jobs:
         continue-on-error: true
         working-directory: yard
         run: bash "$GITHUB_WORKSPACE/features/file-watch/linux-tests.sh"
+      - name: Test C3 headless suites without a desktop session
+        if: contains(format(',{0},', needs.select.outputs.features), ',c3-tests,')
+        continue-on-error: true
+        working-directory: yard
+        run: bash "$GITHUB_WORKSPACE/features/c3-tests/linux-tests.sh"
       - name: Run tours
         run: bash scripts/linux.sh
       - name: Write result summary
@@ -251,6 +256,13 @@ jobs:
         working-directory: yard
         run: |
           & "$env:GITHUB_WORKSPACE/features/file-watch/windows-tests.ps1"
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+      - name: Test C3 headless suites without a desktop session
+        if: contains(format(',{0},', needs.select.outputs.features), ',c3-tests,')
+        continue-on-error: true
+        working-directory: yard
+        run: |
+          & "$env:GITHUB_WORKSPACE/features/c3-tests/windows-tests.ps1"
           if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
       - name: Run tours
         run: ./scripts/windows.ps1

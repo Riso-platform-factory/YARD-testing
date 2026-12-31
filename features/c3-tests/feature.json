@@ -1,0 +1,20 @@
+{
+  "commit": "ddcdbb225d59ce656c8844c5489651dae838b5f8",
+  "build_log": "c3-tests",
+  "label": "c3-tests",
+  "issues": {
+    "linux": 0,
+    "windows": 0
+  },
+  "cases": {
+    "linux": [
+      "c3-tests"
+    ],
+    "windows": [
+      "c3-tests"
+    ]
+  },
+  "no_app_cases": [
+    "c3-tests"
+  ]
+}

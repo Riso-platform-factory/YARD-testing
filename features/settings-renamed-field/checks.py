@@ -4,6 +4,10 @@ from pathlib import Path
 import re
 import sys
 
+SCRIPTS_DIR = Path(__file__).resolve().parents[2] / "scripts"
+if str(SCRIPTS_DIR) not in sys.path:
+    sys.path.insert(0, str(SCRIPTS_DIR))
+
 
 SEED = b"""{
   "settings_tour": {
@@ -62,22 +66,24 @@ def audit(home, finished):
     registrations = set()
     warned = False
     last = None
-    with (logs / "lifecycle.jsonl").open(encoding="utf-8-sig") as trace:
-        for raw in trace:
-            if not finished and not raw.endswith("\n"):
-                break  # The live writer may still be appending the last record.
-            row = json.loads(raw)
-            last = row["kind"]
-            fields = row.get("fields", {})
-            private(json.dumps([row.get("name"), row.get("message"), fields]))
-            if (last == "group-start" and row["name"] == "settings-register"
-                    and fields.get("section") == "settings_tour"):
-                registrations.add(row["id"])
-            elif last == "group-end":
-                registrations.discard(row["id"])
-            elif (last == "line" and row["group"] in registrations
-                  and row["level"] == "WARN" and row["message"] == "deprecated settings field"):
-                warned = True
+    from logs import lifecycle_paths
+    for trace_path in lifecycle_paths(logs):
+        with trace_path.open(encoding="utf-8-sig") as trace:
+            for raw in trace:
+                if not finished and not raw.endswith("\n"):
+                    break  # The live writer may still be appending the last record.
+                row = json.loads(raw)
+                last = row["kind"]
+                fields = row.get("fields", {})
+                private(json.dumps([row.get("name"), row.get("message"), fields]))
+                if (last == "group-start" and row["name"] == "settings-register"
+                        and fields.get("section") == "settings_tour"):
+                    registrations.add(row["id"])
+                elif last == "group-end":
+                    registrations.discard(row["id"])
+                elif (last == "line" and row["group"] in registrations
+                      and row["level"] == "WARN" and row["message"] == "deprecated settings field"):
+                    warned = True
     require(warned, "Missing deprecated settings field WARN in settings-register for settings_tour.")
     if finished:
         require(last == "run-end", "Lifecycle trace did not end with run-end.")

@@ -41,11 +41,11 @@ def rows(report, feature, os_name):
             missing.append(name)
 
         logs = directory / "home/logs"
-        for filename in ("yard.log", "yard.log.old", "lifecycle.jsonl"):
+        for filename in ("yard.log.old", "yard.log", "lifecycle.old.jsonl", "lifecycle.jsonl"):
             path = logs / filename
             relative = path.relative_to(report.ROOT).as_posix()
             if not path.is_file() or (filename == "lifecycle.jsonl" and not path.stat().st_size):
-                if filename != "yard.log.old":
+                if filename not in ("yard.log.old", "lifecycle.old.jsonl"):
                     missing.append(relative)
                 continue
             evidence.append(relative)

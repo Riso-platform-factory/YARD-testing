@@ -251,17 +251,20 @@ def check_swatches(args):
 
 
 def check_logs(args):
+    _scripts = str(Path(__file__).resolve().parents[2] / "scripts")
+    if _scripts not in sys.path:
+        sys.path.insert(0, _scripts)
+    from logs import diagnostic_paths, iter_lifecycle_lines
     mode, home = args[0], Path(args[1])
     logs = home / "logs"
-    trace_text = (logs / "lifecycle.jsonl").read_text(encoding="utf-8")
     rows = []
-    for raw in trace_text.splitlines():
+    for raw in iter_lifecycle_lines(logs):
         try:
             rows.append(json.loads(raw))
         except json.JSONDecodeError:
             continue
     groups = [r for r in rows if r.get("kind") == "group-start"]
-    diag = "\n".join(p.read_text(encoding="utf-8-sig", errors="replace") for p in logs.glob("yard.log*"))
+    diag = "\n".join(p.read_text(encoding="utf-8-sig", errors="replace") for p in diagnostic_paths(logs))
 
     if mode == "inactive":
         if any(g.get("name") == "colors-tour-init" for g in groups):

@@ -1,0 +1,24 @@
+{
+  "commit": "ddcdbb225d59ce656c8844c5489651dae838b5f8",
+  "tour": "SYSTEM_INFO_RUNNER",
+  "lifecycle": "yard",
+  "lifecycle_targets": [
+    "yard_shell",
+    "yard_ui"
+  ],
+  "build_log": "system-info",
+  "label": "system-info",
+  "issues": {
+    "linux": 0,
+    "windows": 0
+  },
+  "cases": {
+    "linux": [
+      "system-info-copy"
+    ],
+    "windows": [
+      "system-info-copy"
+    ]
+  },
+  "check_trace_errors": true
+}

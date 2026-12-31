@@ -9,6 +9,11 @@ import struct
 import sys
 import zlib
 
+SCRIPTS_DIR = Path(__file__).resolve().parents[2] / "scripts"
+if str(SCRIPTS_DIR) not in sys.path:
+    sys.path.insert(0, str(SCRIPTS_DIR))
+from logs import diagnostic_paths, iter_lifecycle_lines
+
 
 def read_png(path):
     data = Path(path).read_bytes()
@@ -370,15 +375,14 @@ def check_crop_diff(args):
 def check_logs(args):
     mode, home = args[0], Path(args[1])
     logs = home / "logs"
-    trace_text = (logs / "lifecycle.jsonl").read_text(encoding="utf-8")
     rows = []
-    for raw in trace_text.splitlines():
+    for raw in iter_lifecycle_lines(logs):
         try:
             rows.append(json.loads(raw))
         except json.JSONDecodeError:
             continue
     groups = [r for r in rows if r.get("kind") == "group-start"]
-    diag = "\n".join(p.read_text(encoding="utf-8-sig", errors="replace") for p in logs.glob("yard.log*"))
+    diag = "\n".join(p.read_text(encoding="utf-8-sig", errors="replace") for p in diagnostic_paths(logs))
 
     if mode == "inactive":
         if any(g.get("name") == "icons-tour-init" for g in groups):

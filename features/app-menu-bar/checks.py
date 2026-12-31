@@ -7,6 +7,11 @@ import re
 import struct
 import subprocess
 import sys
+
+SCRIPTS_DIR = Path(__file__).resolve().parents[2] / "scripts"
+if str(SCRIPTS_DIR) not in sys.path:
+    sys.path.insert(0, str(SCRIPTS_DIR))
+from logs import iter_lifecycle_lines, lifecycle_paths
 import zlib
 
 
@@ -317,11 +322,8 @@ def check_ocr(args):
 
 
 def load_trace(home):
-    path = Path(home) / "logs/lifecycle.jsonl"
     rows = []
-    if not path.is_file():
-        return rows
-    for raw in path.read_text(encoding="utf-8", errors="replace").splitlines():
+    for raw in iter_lifecycle_lines(Path(home) / "logs"):
         try:
             rows.append(json.loads(raw))
         except json.JSONDecodeError:
@@ -426,12 +428,12 @@ def check_trace(args):
         forbidden = args[2:]
         logs_dir = Path(home) / "logs"
         leaks = []
-        for filename in ("yard.log", "yard.log.old", "lifecycle.jsonl"):
+        for filename in ("yard.log.old", "yard.log", "lifecycle.old.jsonl", "lifecycle.jsonl"):
             path = logs_dir / filename
             if not path.is_file():
                 continue
             text = path.read_text(encoding="utf-8", errors="replace")
-            if filename == "lifecycle.jsonl":
+            if filename in ("lifecycle.old.jsonl", "lifecycle.jsonl"):
                 kept = []
                 for line in text.splitlines():
                     row = json.loads(line)

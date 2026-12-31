@@ -69,11 +69,11 @@ def privacy(report, cases):
             incomplete.append(name)
         for home in homes:
             logs = home / "logs"
-            for filename in ("yard.log.old", "yard.log", "lifecycle.jsonl"):
+            for filename in ("yard.log.old", "yard.log", "lifecycle.old.jsonl", "lifecycle.jsonl"):
                 path = logs / filename
                 relative = path.relative_to(report.ROOT).as_posix()
                 if not path.is_file():
-                    if filename != "yard.log.old":
+                    if filename not in ("yard.log.old", "lifecycle.old.jsonl"):
                         incomplete.append(name)
                     continue
                 evidence.append(relative)

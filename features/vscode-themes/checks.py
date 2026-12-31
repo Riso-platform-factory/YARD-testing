@@ -25,12 +25,16 @@ def seed_derived(home):
 
 
 def derived_logs(home):
+    _scripts = str(Path(__file__).resolve().parents[2] / 'scripts')
+    if _scripts not in sys.path:
+        sys.path.insert(0, _scripts)
+    from logs import diagnostic_paths, read_lifecycle_text
     logs = Path(home) / 'logs'
-    trace = (logs / 'lifecycle.jsonl').read_text()
+    trace = read_lifecycle_text(logs)
     rows = [json.loads(line) for line in trace.splitlines() if line.strip()]
     assert not any(r.get('name') == 'appearance-change' for r in rows), 'Unchanged appearance logged a change at window open.'
     assert any(r.get('name') == 'theme-apply' and r.get('fields', {}).get('theme') == 'Round22 Light' for r in rows), 'Fixture theme did not apply.'
-    diag = '\n'.join(p.read_text(encoding='utf-8-sig', errors='replace') for p in logs.glob('yard.log*'))
+    diag = '\n'.join(p.read_text(encoding='utf-8-sig', errors='replace') for p in diagnostic_paths(logs))
     warnings = [line for line in diag.splitlines() if re.search(r'\bWARN\b.*\[yard_ui(?:::|\])', line)]
     assert len(warnings) == 1 and 'invalid color for accents key "1"' in warnings[0], 'Expected exactly one invalid-accent warning.'
     for secret in ('#547698', '#d8e8f080', '#31557940', '#315579', '#f5f7fa', 'invalid-accent-fixture'):
@@ -270,17 +274,20 @@ def check_pixels(args):
 
 
 def check_logs(args):
+    _scripts = str(Path(__file__).resolve().parents[2] / "scripts")
+    if _scripts not in sys.path:
+        sys.path.insert(0, _scripts)
+    from logs import diagnostic_paths, iter_lifecycle_lines
     mode, home = args[0], Path(args[1])
     logs = home / "logs"
-    trace_text = (logs / "lifecycle.jsonl").read_text(encoding="utf-8")
     rows = []
-    for raw in trace_text.splitlines():
+    for raw in iter_lifecycle_lines(logs):
         try:
             rows.append(json.loads(raw))
         except json.JSONDecodeError:
             continue
     groups = [r for r in rows if r.get("kind") == "group-start"]
-    diag = "\n".join(p.read_text(encoding="utf-8-sig", errors="replace") for p in logs.glob("yard.log*"))
+    diag = "\n".join(p.read_text(encoding="utf-8-sig", errors="replace") for p in diagnostic_paths(logs))
 
     if mode == "inactive":
         if any(g.get("name") == "themes-tour-init" for g in groups):

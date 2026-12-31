@@ -230,7 +230,7 @@ def verify_private_text(text, homes):
 
 
 def verify_privacy(home, directory):
-    paths = [home / "logs" / name for name in ("yard.log", "yard.log.old", "lifecycle.jsonl")]
+    paths = [home / "logs" / name for name in ("yard.log.old", "yard.log", "lifecycle.old.jsonl", "lifecycle.jsonl")]
     paths += [directory / name for name in ("stderr.log", "second-stderr.log", "stdout.log")]
     for path in paths:
         if path.is_file():
@@ -382,8 +382,8 @@ def private_logs(results, os_name=None):
         required = [directory / name for name in ("home/logs/yard.log", "home/logs/lifecycle.jsonl", "stderr.log")]
         if case == "two-processes":
             required.append(directory / "second-stderr.log")
-        optional = directory / "home/logs/yard.log.old"
-        for path in required + ([optional] if optional.is_file() else []):
+        optional = [directory / "home/logs/yard.log.old", directory / "home/logs/lifecycle.old.jsonl"]
+        for path in required + [p for p in optional if p.is_file()]:
             relative = path.relative_to(results)
             if not path.is_file() or (path.name in {"lifecycle.jsonl", "stderr.log", "second-stderr.log"}
                                       and not path.stat().st_size):

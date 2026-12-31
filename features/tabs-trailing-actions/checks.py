@@ -711,10 +711,14 @@ def check_popup_pixels(before_png, after_png, rows, origin_x=0, origin_y=0):
 
 
 def load_trace(directory):
-    path = Path(directory) / 'home/logs/lifecycle.jsonl'
-    assert path.is_file(), f'Missing lifecycle trace at {path}'
+    _scripts = str(Path(__file__).resolve().parents[2] / 'scripts')
+    if _scripts not in sys.path:
+        sys.path.insert(0, _scripts)
+    from logs import iter_lifecycle_lines, lifecycle_paths
+    logs = Path(directory) / 'home/logs'
+    assert lifecycle_paths(logs), f'Missing lifecycle trace at {logs / "lifecycle.jsonl"}'
     rows = []
-    for raw in path.read_text(encoding='utf-8-sig').splitlines():
+    for raw in iter_lifecycle_lines(logs):
         try:
             rows.append(json.loads(raw))
         except json.JSONDecodeError:

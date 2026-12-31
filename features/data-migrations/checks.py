@@ -6,6 +6,11 @@ from pathlib import Path
 import re
 import sys
 
+SCRIPTS_DIR = Path(__file__).resolve().parents[2] / "scripts"
+if str(SCRIPTS_DIR) not in sys.path:
+    sys.path.insert(0, str(SCRIPTS_DIR))
+from logs import diagnostic_paths, read_lifecycle_text
+
 # Only this exact observed Explorer-selection timeout is the known defect.
 # Callers run the saved-file/diagnostic audit before asking for classification.
 if sys.argv[1] == "reveal-failure":
@@ -18,12 +23,12 @@ if sys.argv[1] == "reveal-failure":
 name, home = sys.argv[1:]
 home = Path(home)
 logs, data = home / "logs", home / "data"
-trace = (logs / "lifecycle.jsonl").read_text(encoding="utf-8")
-rows = [json.loads(line) for line in trace.splitlines()]
+trace = read_lifecycle_text(logs)
+rows = [json.loads(line) for line in trace.splitlines() if line.strip()]
 groups = [r for r in rows if r["kind"] == "group-start"]
 events = [r for r in rows if r["kind"] == "line"]
 diagnostic = "\n".join(p.read_text(encoding="utf-8-sig", errors="replace")
-                       for p in logs.glob("yard.log*"))
+                       for p in diagnostic_paths(logs))
 trace_warnings = [r["message"] for r in events
                   if r["level"] == "WARN" and r.get("target", "").startswith("yard_migrate")]
 newer = name in {"migration-newer", "migration-newer-vi", "migration-reveal"}

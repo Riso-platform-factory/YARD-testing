@@ -8,6 +8,11 @@ import statistics
 import struct
 import subprocess
 import sys
+
+SCRIPTS_DIR = Path(__file__).resolve().parents[2] / "scripts"
+if str(SCRIPTS_DIR) not in sys.path:
+    sys.path.insert(0, str(SCRIPTS_DIR))
+from logs import iter_lifecycle_lines
 import zlib
 
 
@@ -266,7 +271,7 @@ def check_caret_frames(args):
 def check_trace(args):
     mode, home = args[0], Path(args[1])
     rows = []
-    for raw in (home / "logs/lifecycle.jsonl").read_text(encoding="utf-8").splitlines():
+    for raw in iter_lifecycle_lines(home / "logs"):
         try:
             rows.append(json.loads(raw))
         except json.JSONDecodeError:

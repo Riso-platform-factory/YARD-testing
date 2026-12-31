@@ -5,11 +5,16 @@ from pathlib import Path
 import re
 import sys
 
+SCRIPTS_DIR = Path(__file__).resolve().parents[2] / "scripts"
+if str(SCRIPTS_DIR) not in sys.path:
+    sys.path.insert(0, str(SCRIPTS_DIR))
+from logs import diagnostic_paths, read_lifecycle_text
+
 case, home = sys.argv[1:]
 home = Path(home)
 logs = home / "logs"
-trace = (logs / "lifecycle.jsonl").read_text(encoding="utf-8")
-records = [json.loads(line) for line in trace.splitlines()]
+trace = read_lifecycle_text(logs)
+records = [json.loads(line) for line in trace.splitlines() if line.strip()]
 groups = [(i, row) for i, row in enumerate(records) if row["kind"] == "group-start"]
 counts = {"files-single": 1, "files-mixed": 2, "files-flag": 1, "files-forward": 1}
 expected = counts.get(case)
@@ -26,7 +31,7 @@ if expected is not None:
 elif any(row["name"] in {"file-open-tour-init", "file-handler-register", "file-open-tour-batch"}
          for _, row in groups):
     raise SystemExit("The inactive tour registered or received files.")
-log_paths = [*logs.glob("yard.log*"), *home.parent.glob("*stdout.log"), *home.parent.glob("*stderr.log")]
+log_paths = [*diagnostic_paths(logs), *home.parent.glob("*stdout.log"), *home.parent.glob("*stderr.log")]
 for log in [trace, *(p.read_text(encoding="utf-8", errors="replace") for p in log_paths)]:
     if re.search(r"(?i)route-fixture-(?:one\.yardnote|two\.yardnote|other\.txt|folder)", log):
         raise SystemExit("A file association path or name leaked into a log.")

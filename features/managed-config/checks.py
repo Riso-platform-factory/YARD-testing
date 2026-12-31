@@ -75,11 +75,12 @@ def tree_check(root, case, view, policies):
 
 
 def logs_check(home, case, policies, os_name=None):
+    from logs import read_lifecycle_text
     from results import diagnostic_check
 
     logs = home / 'logs'
-    trace = logs / 'lifecycle.jsonl'
-    records = [json.loads(line) for line in trace.read_text(encoding="utf-8-sig").splitlines()]
+    trace_text = read_lifecycle_text(logs)
+    records = [json.loads(line) for line in trace_text.splitlines() if line.strip()]
     diagnostic = list(logs.glob('*.log*'))
     assert diagnostic, 'Missing product diagnostic log'
     detail, failed, _, restarts, _ = diagnostic_check(
@@ -87,7 +88,7 @@ def logs_check(home, case, policies, os_name=None):
         None, (), check_trace_errors=True, home=home,
     )
     assert not failed and not restarts, detail
-    contents = [trace.read_text(encoding="utf-8-sig")] + [p.read_text(encoding="utf-8-sig", errors='replace') for p in diagnostic]
+    contents = [trace_text] + [p.read_text(encoding="utf-8-sig", errors='replace') for p in diagnostic]
     contents += [p.read_text(encoding="utf-8-sig", errors='replace') for p in
                  (home.parent / 'stdout.log', home.parent / 'stderr.log') if p.is_file()]
     # Inspect every application line, including startup groups outside this tour.

@@ -1,0 +1,25 @@
+{
+  "commit": "ddcdbb225d59ce656c8844c5489651dae838b5f8",
+  "tour": "LOG_TOUR",
+  "lifecycle": "log_tour",
+  "lifecycle_targets": [
+    "yard_log",
+    "yard_shell",
+    "yard_ui"
+  ],
+  "build_log": "log-hangs",
+  "label": "log-hangs",
+  "issues": {
+    "linux": 0,
+    "windows": 0
+  },
+  "cases": {
+    "linux": [
+      "log-hangs"
+    ],
+    "windows": [
+      "log-hangs"
+    ]
+  },
+  "check_trace_errors": true
+}

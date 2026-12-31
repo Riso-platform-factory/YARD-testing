@@ -760,10 +760,14 @@ def diff_images(a_path, b_path, min_changed=500, region=None, origin=(0, 0)):
 # --- Lifecycle trace & privacy verification ---
 
 def load_trace(directory):
-    path = Path(directory) / 'home/logs/lifecycle.jsonl'
-    assert path.is_file(), f'Missing lifecycle trace at {path}'
+    _scripts = str(Path(__file__).resolve().parents[2] / 'scripts')
+    if _scripts not in sys.path:
+        sys.path.insert(0, _scripts)
+    from logs import iter_lifecycle_lines, lifecycle_paths
+    logs = Path(directory) / 'home/logs'
+    assert lifecycle_paths(logs), f'Missing lifecycle trace at {logs / "lifecycle.jsonl"}'
     rows = []
-    for raw in path.read_text(encoding='utf-8-sig').splitlines():
+    for raw in iter_lifecycle_lines(logs):
         try:
             rows.append(json.loads(raw))
         except json.JSONDecodeError:
@@ -774,8 +778,9 @@ def load_trace(directory):
 def scan_privacy(directory, sentinels):
     directory = Path(directory)
     candidates = [
-        directory / 'home/logs/yard.log',
         directory / 'home/logs/yard.log.old',
+        directory / 'home/logs/yard.log',
+        directory / 'home/logs/lifecycle.old.jsonl',
         directory / 'home/logs/lifecycle.jsonl',
         directory / 'stdout.log',
         directory / 'stderr.log',

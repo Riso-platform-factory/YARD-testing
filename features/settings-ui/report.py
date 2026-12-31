@@ -24,7 +24,7 @@ def rows(report, feature, os_name):
             row["evidence"].append(schema.relative_to(report.ROOT).as_posix())
 
         logs = Path("home/logs")
-        for path in (logs / "lifecycle.jsonl", logs / "yard.log", logs / "yard.log.old"):
+        for path in (logs / "lifecycle.old.jsonl", logs / "lifecycle.jsonl", logs / "yard.log.old", logs / "yard.log"):
             log = directory / path
             if log.is_file() and "Runner-fixture-" in log.read_text(encoding="utf-8", errors="replace"):
                 row["status"] = "FAIL"

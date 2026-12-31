@@ -64,6 +64,15 @@ class Checks(unittest.TestCase):
    (p/'yard.log').write_text('2026-12-21T03:00:00+00:00 INFO [yard_log::diagnostic_log] yard starting\n')
    rows[-1]['fields']['reason']='set-text';f.write_text(''.join(json.dumps(x)+'\n' for x in rows))
    with self.assertRaises(AssertionError): c.trace_check(d,'stream')
+ def test_trace_reads_rotated_lifecycle_old_first(self):
+  with tempfile.TemporaryDirectory() as d:
+   p=Path(d)/'home/logs';p.mkdir(parents=True)
+   (p/'yard.log').write_text('2026-12-21T03:00:00+00:00 INFO [yard_log::diagnostic_log] yard starting\n')
+   old_rows=[dict(kind='group-start',id=1,name='markdown-parse',fields=dict(bytes=42,blocks=3)),
+             dict(kind='line',group=1,level='DEBUG',fields=dict(reason='append'))]
+   (p/'lifecycle.old.jsonl').write_text(''.join(json.dumps(x)+'\n' for x in old_rows))
+   (p/'lifecycle.jsonl').write_text(json.dumps(dict(kind='cut',t=1,file='lifecycle.old.jsonl'))+'\n')
+   c.trace_check(d,'stream')
  def test_large_complete_and_truncated(self):
   tail='Result\tReady\tWide report data in first column\tWide report data in second column\tWide report data in third column'
   text='\n\n'.join(f'Report section {i}\n\n'+('report '*50)+'\n\n'+tail for i in range(200))

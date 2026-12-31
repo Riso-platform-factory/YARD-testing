@@ -243,20 +243,21 @@ def _whole_word_present(word, text):
 
 
 def check_logs(case, home, manifest_path, *, extra_markers=(), menu_json=None):
+    from logs import lifecycle_paths, read_lifecycle_text
     from results import diagnostic_check
 
     home = Path(home)
     manifest = json.loads(Path(manifest_path).read_text(encoding="utf-8"))
     logs = home / "logs"
     assert (logs / "yard.log").is_file(), "Missing yard.log"
-    assert (logs / "lifecycle.jsonl").is_file(), "Missing lifecycle.jsonl"
+    assert lifecycle_paths(logs), "Missing lifecycle.jsonl"
 
     detail, failed, _, restarts, _ = diagnostic_check(
         case, "linux", None, (), True, home=home
     )
     assert not failed and not restarts, detail
 
-    trace_text = (logs / "lifecycle.jsonl").read_text(encoding="utf-8")
+    trace_text = read_lifecycle_text(logs)
     records = [json.loads(line) for line in trace_text.splitlines() if line.strip()]
     groups = {row["id"]: row for row in records if row["kind"] == "group-start"}
 

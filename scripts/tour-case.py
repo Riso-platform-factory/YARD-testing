@@ -7,14 +7,15 @@ import json
 from pathlib import Path
 import time
 from case_errors import JobFailureTrace
+from logs import diagnostic_paths, iter_lifecycle_lines, lifecycle_paths
 
 
 def check(home, spec, after=0):
-    path = home / 'logs/lifecycle.jsonl'
+    logs = home / 'logs'
     deadline = time.monotonic() + 15
     while True:
         records = []
-        for line in path.read_text(encoding="utf-8-sig").splitlines():
+        for line in iter_lifecycle_lines(logs):
             try:
                 records.append(json.loads(line))
             except json.JSONDecodeError:
@@ -58,18 +59,20 @@ def check(home, spec, after=0):
 
 
 def privacy(home, manifest, case_name=None):
-    path = home / 'logs/lifecycle.jsonl'
+    logs = home / 'logs'
     groups = {}
     forbidden = {'text', 'word', 'suggestion', 'url', 'path', 'paths',
                  'file_name', 'filename', 'printer', 'title', 'chord', 'token',
                  'event_id', 'event_name', 'data', 'headers', 'close_reason'}
     prefixes = tuple(manifest['privacy_groups'])
     job_trace = JobFailureTrace(case_name)
-    for log in (home / 'logs').glob('yard.log*'):
+    for log in diagnostic_paths(logs):
         content = log.read_text(encoding="utf-8-sig", errors='replace')
         if any(marker in content for marker in manifest.get('private_markers', [])):
             raise SystemExit('Fixture content leaked in diagnostic log')
-    for raw in path.read_text(encoding="utf-8-sig").splitlines():
+    if not lifecycle_paths(logs):
+        raise SystemExit(f'Missing lifecycle trace under {logs}')
+    for raw in iter_lifecycle_lines(logs):
         row = json.loads(raw)
         if row['kind'] == 'group-start':
             groups[row['id']] = row

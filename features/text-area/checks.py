@@ -156,11 +156,12 @@ def check_diff_images(args):
 
 
 def load_trace(home):
-    path = Path(home) / "logs/lifecycle.jsonl"
+    _scripts = str(Path(__file__).resolve().parents[2] / "scripts")
+    if _scripts not in sys.path:
+        sys.path.insert(0, _scripts)
+    from logs import iter_lifecycle_lines
     rows = []
-    if not path.is_file():
-        return rows
-    for raw in path.read_text(encoding="utf-8", errors="replace").splitlines():
+    for raw in iter_lifecycle_lines(Path(home) / "logs"):
         try:
             rows.append(json.loads(raw))
         except json.JSONDecodeError:
@@ -185,7 +186,7 @@ def check_trace(args):
         secrets = args[2:]
         logs_dir = Path(home) / "logs"
         leaks = []
-        for filename in ("yard.log", "yard.log.old", "lifecycle.jsonl"):
+        for filename in ("yard.log.old", "yard.log", "lifecycle.old.jsonl", "lifecycle.jsonl"):
             path = logs_dir / filename
             if not path.is_file():
                 continue

@@ -20,7 +20,7 @@ GROUP_FIELDS = {
     "http-tour-init": set(),
 }
 PROXY_LABELS = {"automatic", "invalid", "http://127.0.0.1:8080", "http://127.0.0.1:8081"}
-LOGS = ("home/logs/yard.log", "home/logs/yard.log.old", "home/logs/lifecycle.jsonl", "stderr.log")
+LOGS = ("home/logs/yard.log.old", "home/logs/yard.log", "home/logs/lifecycle.old.jsonl", "home/logs/lifecycle.jsonl", "stderr.log")
 
 
 def private_trace(group, event):
@@ -69,7 +69,7 @@ def rows(report, feature, os_name):
             path = directory / filename
             if not path.is_file() or (filename.endswith(("lifecycle.jsonl", "stderr.log"))
                                       and not path.stat().st_size):
-                if not filename.endswith(".old"):
+                if not filename.endswith((".old", ".old.jsonl")):
                     missing.append(f"{name}/{filename}")
                 continue
             relative = f"{name}/{filename}"

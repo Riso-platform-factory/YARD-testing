@@ -4,6 +4,11 @@ import json
 from pathlib import Path
 import struct
 import sys
+
+SCRIPTS_DIR = Path(__file__).resolve().parents[2] / "scripts"
+if str(SCRIPTS_DIR) not in sys.path:
+    sys.path.insert(0, str(SCRIPTS_DIR))
+from logs import iter_lifecycle_lines
 import zlib
 
 
@@ -177,9 +182,8 @@ def check_ring(args):
 
 
 def load_trace(home):
-    path = Path(home) / "logs/lifecycle.jsonl"
     rows = []
-    for raw in path.read_text(encoding="utf-8").splitlines():
+    for raw in iter_lifecycle_lines(Path(home) / "logs"):
         try:
             rows.append(json.loads(raw))
         except json.JSONDecodeError:
