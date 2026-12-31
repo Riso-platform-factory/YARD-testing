@@ -29,6 +29,7 @@ COLD_MINUTES = {"macos": 9, "linux": 6, "windows": 10}
 BATCH = {"macos": 64, "linux": 120, "windows": 120}
 MAC_IMAGES = ("macos-15", "macos-26")
 RESERVE = 1024**3
+STALL_SECONDS = 10 * 60
 FEATURES = {"quick": ["default"], "full": ["default", "no-default-features"]}
 ROOT = Path("yard")
 DATA = Path("checks")
@@ -290,7 +291,9 @@ def public(text):
         if path:
             text = text.replace(path, "~")
     text = re.sub(r"(?i)(?:github_pat_|gh[pousr]_)[\w-]+|https?://[^/\s@]+@", "[redacted]", text)
-    return re.sub(r"(?im)\b((?:[\w-]+[_-])?(?:token|password|secret|authorization|api[_-]key))\s*[:=]\s*.*",
+    secret = r"(?:[\w-]+[_-])?(?:token|password|secret|authorization|api[_-]key)"
+    text = re.sub(rf"(?im)(--{secret})[ \t]+.*", r"\1=[redacted]", text)
+    return re.sub(rf"(?im)\b({secret})\s*[:=]\s*.*",
                   r"\1=[redacted]", text)
 
 
@@ -298,7 +301,7 @@ HEADING = re.compile(r"^ +(?:Running (?:unittests )?(.+?) \((.+)\)|Doc-tests (\S
 RESULT = re.compile(r"^test result: (ok|FAILED)\. (\d+) passed; (\d+) failed; (\d+) ignored;", re.M)
 
 
-def parse_tests(output, expected, custom=(), rc=0):
+def parse_tests(output, expected, custom=(), rc=0, stalls=None):
     """Require a completed harness for every target, including 'running 0 tests'."""
     rows = {}
     headings = list(HEADING.finditer(output))
@@ -317,12 +320,17 @@ def parse_tests(output, expected, custom=(), rc=0):
                               body, re.M | re.S)
             panic = block.group(1).strip() if block else "no panic output"
             failures.append(dict(test=name, panic=public(panic)))
-        if not counts and key not in custom and rc:
+        stalled = (stalls or {}).get(match.start())
+        if stalled:
+            failures.append(dict(kind="stalled", test="stalled", panic=stalled))
+            totals = [len(re.findall(r"^test .+ \.\.\. " + status, body, re.M))
+                      for status in ("ok$", "FAILED$", "ignored")]
+        elif not counts and key not in custom and rc:
             crash = re.search(r"(?m)^(?:thread .+ panicked|error: test failed|Caused by:)", body)
             if crash and not failures:
                 failures.append(dict(test="harness", panic=public(body[crash.start():].strip())))
                 totals[1] = 1
-        if key in custom:
+        elif key in custom:
             totals = [len(re.findall(r"^test .+ \.\.\. ok$", body, re.M)), int(bool(rc)), 0]
             if rc:
                 scenarios = re.findall(r"^test (\S+)$", body, re.M)
@@ -330,7 +338,7 @@ def parse_tests(output, expected, custom=(), rc=0):
         rows[key] = dict(passed=totals[0], failed=totals[1], ignored=totals[2], failures=failures,
                          ignored_tests=re.findall(r"^test (.+? \.\.\. ignored.*)$", body, re.M),
                          skips=[public(s) for s in re.findall(r"^(?!test ).*?\b(?:skipping |not run: ).+", body, re.M | re.I)],
-                         complete=(bool(counts) or key in custom) and len(failures) == totals[1])
+                         complete=not stalled and (bool(counts) or key in custom) and len(failures) == totals[1])
     return rows
 
 
@@ -352,9 +360,88 @@ def free_disk(job):
     return free
 
 
-def execute(command, job, deadline):
+def process_tree(root):
+    if os.name == "nt":
+        cmd = ["powershell.exe", "-NoProfile", "-NonInteractive", "-Command",
+               'Get-CimInstance Win32_Process | ForEach-Object { '
+               '"$($_.ProcessId) $($_.ParentProcessId) $($_.CommandLine)" }']
+    else:
+        cmd = ["ps", "-axww", "-o", "pid=,ppid=,command="]
+    output = subprocess.check_output(cmd, stderr=subprocess.DEVNULL, timeout=10, text=True, errors="replace")
+    children = {}
+    for line in output.splitlines():
+        fields = line.split(None, 2)
+        if len(fields) == 3 and fields[0].isdigit() and fields[1].isdigit():
+            children.setdefault(int(fields[1]), []).append((int(fields[0]), fields[2]))
+    tree = {}
+    pending = [root]
+    while pending:
+        parent = pending.pop()
+        for pid, command in children.get(parent, []):
+            if pid != root and pid not in tree:
+                tree[pid] = (parent, command)
+                pending.append(pid)
+    return tree
+
+
+def stalled_tests(body):
+    # Libtest prints starts in serial mode and long-running notices in parallel.
+    # Exclude captured stdout, including output from successful tests.
+    body = re.split(r"(?m)^(?:successes:|failures:|---- )", body, maxsplit=1)[0]
+    started = re.findall(r"(?m)^test (\S+)(?: \.\.\. *| has been running for over \d+ seconds)?$", body)
+    done = re.findall(r"(?m)^test (\S+) \.\.\. (?:ok|FAILED|ignored)\b", body)
+    return public(", ".join(sorted(set(started) - set(done))))[:2048] or "no names reported"
+
+
+def sample_stacks(pid, path):
+    try:
+        subprocess.run(["sample", str(pid), "5", "-file", str(path)], check=True,
+                       stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL, timeout=15)
+        return path.read_text(errors="replace").split("Binary Images:", 1)[0]
+    except (OSError, subprocess.SubprocessError) as exc:
+        return f"sample unavailable: {exc}"
+
+
+def stop_stalled(process, log, size, stalls):
+    output = log.read_text(encoding="utf-8", errors="replace")
+    headings = list(HEADING.finditer(output))
+    if not headings:
+        return
+    heading = headings[-1]
+    if not heading[2] or RESULT.search(output, heading.end()):
+        return
+    tree = process_tree(process.pid)
+    # A harness may itself spawn copies. Only stop the one launched by Cargo
+    # (on Windows rustup can put the real cargo.exe below the proxy).
+    paths = [os.path.normcase(path) for path in (heading[2], (ROOT / heading[2]).resolve())]
+    binary = re.compile(r'^"?(?:' + "|".join(map(re.escape, paths)) + r')"?(?:\s|$)')
+    parents = {process.pid}
+    if os.name == "nt":
+        parents.update(pid for pid, (parent, cmd) in tree.items()
+                       if parent == process.pid and re.search(r'(?i)[\\/]cargo\.exe"? ', cmd))
+    matches = [pid for pid, (parent, cmd) in tree.items() if parent in parents and binary.match(os.path.normcase(cmd))]
+    if len(matches) != 1:
+        return
+    pid = matches[0]
+    tests = stalled_tests(output[heading.end():])
+    commands = "\n".join(f"{child} (parent {parent}) {public(cmd)[:512]}" for child, (parent, cmd) in tree.items())
+    evidence = (f"No output for {STALL_SECONDS}s. Unfinished tests: {tests}\n"
+                f"Cargo PID {process.pid}, stalled PID {pid}\n{commands[:8192]}")
+    if sys.platform == "darwin":
+        evidence += "\n" + public(sample_stacks(pid, log.with_name(f"sample-{pid}.txt")))[:32768]
+    # The harness can finish or resume while we sample it.
+    if (process.poll() is None and process_tree(process.pid).get(pid) == tree[pid]
+            and log.stat().st_size == size):
+        os.kill(pid, signal.SIGTERM if os.name == "nt" else signal.SIGKILL)
+        stalls[heading.start()] = evidence
+
+
+def execute(command, job, deadline, stalls=None):
     """Bound the whole process tree and keep raw test output off the public log."""
-    with tempfile.TemporaryFile() as log:
+    # Read snapshots through a separate handle so Cargo's write offset never moves.
+    with tempfile.TemporaryDirectory() as folder, (Path(folder) / "output").open("wb") as log:
+        path = Path(log.name)
+        size, last_write = 0, time.monotonic()
         with subprocess.Popen(command, cwd=ROOT, stdout=log, stderr=subprocess.STDOUT,
                               start_new_session=os.name != "nt") as process:
             while process.poll() is None:
@@ -365,12 +452,21 @@ def execute(command, job, deadline):
                     else:
                         os.killpg(process.pid, signal.SIGKILL)
                     break
+                if stalls is not None:
+                    current = os.fstat(log.fileno()).st_size
+                    if current != size:
+                        size, last_write = current, time.monotonic()
+                    elif size and time.monotonic() - last_write >= STALL_SECONDS:
+                        try:
+                            stop_stalled(process, path, size, stalls)
+                        except (OSError, subprocess.SubprocessError) as exc:
+                            print("Could not inspect test process:", public(str(exc)), flush=True)
+                        last_write = time.monotonic()
                 try:
-                    process.wait(timeout=3)
+                    process.wait(timeout=min(3, STALL_SECONDS))
                 except subprocess.TimeoutExpired:
                     continue
-        log.seek(0)
-        return process.returncode, log.read().decode("utf-8", "replace").replace("\r\n", "\n")
+        return process.returncode, path.read_text(encoding="utf-8", errors="replace")
 
 
 def remove_binaries(target, name, output):
@@ -406,7 +502,8 @@ def run_job():
                 break
             print(" ".join(cmd[:6]), feature, len(expected), "targets", flush=True)
             began = time.monotonic()
-            rc, output = execute(cmd, result, start + 85 * 60)
+            stalls = {}
+            rc, output = execute(cmd, result, start + 85 * 60, stalls if name else None)
             run = dict(command=cmd, package=name, features=feature, exit_code=rc,
                        seconds=round(time.monotonic() - began, 3))
             result["runs"].append(run)
@@ -414,7 +511,7 @@ def run_job():
             if name:
                 remove_binaries(target, name, output)
                 try:
-                    run["targets"] = parse_tests(output, expected, data["custom"][name], rc)
+                    run["targets"] = parse_tests(output, expected, data["custom"][name], rc, stalls)
                 except ValueError as exc:
                     run["targets"] = {}
                     run["parse_error"] = str(exc)

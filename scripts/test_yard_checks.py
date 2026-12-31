@@ -7,9 +7,11 @@ import io
 import json
 import os
 from pathlib import Path
+import sys
 import tempfile
+import time
 import unittest
-from unittest.mock import patch
+from unittest.mock import Mock, patch
 
 spec = importlib.util.spec_from_file_location("checks", Path(__file__).with_name("yard-checks.py"))
 checks = importlib.util.module_from_spec(spec)
@@ -419,6 +421,90 @@ test result: FAILED. 0 passed; 2 failed; 0 ignored; 0 measured;
         self.assertEqual([r["features"] for r in result["runs"]], ["", "default", "no-default-features"])
         self.assertEqual([r["exit_code"] for r in result["runs"]], [0, 101, 0])
         self.assertTrue(all(r["seconds"] >= 0 for r in result["runs"]))
+
+    def test_stall_stops_only_the_binary_and_reports_unfinished_tests(self):
+        data = self.quick()
+        key = "linux-test-1"
+        results, statuses = self.success(data)
+        expected = data["inventory"]["yard"]
+        expected["test:later"] = "tests/later.rs"
+        (self.folder / "cargo.py").write_text(f"""
+import subprocess, sys, time
+print('   Compiling yard', flush=True)
+time.sleep(.3)
+child = subprocess.run([sys.executable, 'bundle.py', '--token', 'private'])
+if not child.returncode:
+    sys.exit(1)
+print('error: test failed')
+print('     Running tests/later.rs (later)')
+print({EMPTY!r}, flush=True)
+time.sleep(.3)
+sys.exit(101)
+""")
+        (self.folder / "bundle.py").write_text("""
+import os, subprocess, sys, time
+binary = sys.executable
+if sys.platform == 'darwin':
+    binary = subprocess.check_output(['ps', '-p', str(os.getpid()), '-o', 'comm='], text=True).strip()
+print(f'     Running tests/stages.rs ({binary})')
+print('running 2 tests')
+print('test done has been running for over 60 seconds')
+print('test done ... ok')
+print('successful stdout is private')
+print('test hung has been running for over 60 seconds', flush=True)
+time.sleep(15)
+""")
+        stalls = {}
+        result = results[key]
+        with patch.object(checks, "ROOT", self.folder), patch.object(checks, "STALL_SECONDS", .1), \
+                patch.object(checks, "free_disk", return_value=2**34), \
+                patch.object(checks, "sample_stacks", return_value="stack token=private\n" + "x"*50000):
+            rc, output = checks.execute([sys.executable, "cargo.py"], result, time.monotonic() + 8, stalls)
+        self.assertEqual(rc, 101)
+        self.assertFalse(result["errors"])
+        rows = checks.parse_tests(output, expected, rc=rc, stalls=stalls)
+        self.assertTrue(rows["test:later"]["complete"])
+        self.assertFalse(rows["test:stages"]["complete"])
+        self.assertEqual(rows["test:stages"]["passed"], 1)
+        result["runs"][-1].update(targets=rows, exit_code=rc)
+        report = checks.aggregate(data, results, statuses, [])
+        self.assertFalse(report["passed"])
+        failure, = report["failures"]
+        self.assertEqual(failure["kind"], "stalled")
+        page = checks.summary(report)
+        self.assertIn("yard / test:stages / stalled", page)
+        self.assertIn("Unfinished tests: hung", page)
+        self.assertIn("bundle.py", page)
+        self.assertNotIn("private", page)
+        self.assertNotIn("timed out", page)
+        if sys.platform == "darwin":
+            self.assertIn("stack token=[redacted]", page)
+        self.assertLess(len(page), 45000)
+
+    def test_stall_ignores_compilation_completed_harness_and_captured_stdout(self):
+        path = self.folder / "output"
+        with patch.object(checks, "process_tree") as tree:
+            for text in ["   Compiling foo\n", "     Running tests/x.rs (x)\n" + EMPTY, "   Doc-tests yard\n"]:
+                path.write_text(text)
+                checks.stop_stalled(None, path, path.stat().st_size, {})
+            tree.assert_not_called()
+        self.assertEqual(checks.stalled_tests("test done\ntest done ... ok\ntest pending ... "), "pending")
+        self.assertEqual(checks.stalled_tests("test custom\nsuccesses:\ntest private\n"), "custom")
+
+    def test_resumed_binary_is_not_killed_after_sampling(self):
+        path = self.folder / "output"
+        path.write_text("     Running tests/x.rs (x)\ntest slow ... ")
+        tree = "2 1 cargo test\n3 2 x --show-output\n4 3 x child\n5 1 unrelated\n"
+        with patch.object(checks.subprocess, "check_output", return_value=tree), \
+                patch.object(checks.sys, "platform", "darwin"), patch.object(checks.os, "kill") as kill, \
+                patch.object(checks, "sample_stacks") as sample:
+            self.assertEqual(checks.process_tree(2), {3: (2, "x --show-output"), 4: (3, "x child")})
+            sample.side_effect = lambda *_: str(path.write_text(path.read_text() + "ok\n"))
+            process = Mock(pid=2)
+            process.poll.return_value = None
+            checks.stop_stalled(process, path, path.stat().st_size, {})
+            self.assertEqual(sample.call_args.args[0], 3)
+            kill.assert_not_called()
 
     def test_app_archive_preserves_mode(self):
         data = checks.plan(self.meta, SHA, "quick", ["yard"], ["macos"])
