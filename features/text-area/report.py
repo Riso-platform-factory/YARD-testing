@@ -17,6 +17,9 @@ def rows(report, feature, os_name):
             "ta-select-clipboard-undo": "Movement, UIA TextPattern selection, copy/cut/paste, and undo/redo verified through UIA ValuePattern/TextPattern with no text leaked to logs.",
             "ta-readonly-load-scroll-clear": "Read-only IsReadOnly/refusal + copy, 100 KB lines/paragraph loads, wheel scrolling, caret reveal, and Clear verified through UIA ValuePattern/TextPattern.",
         }
+    observations["text-area-select-all-keeps-view"] = (
+        "Select all kept the scrolled line and copied the full sample. Right revealed the end. "
+        "A drag below Notes advanced the viewport and logged increasing drag offsets.")
     for row in cases:
         if row["status"] == "PASS" and row["case"] in observations:
             row["detail"] += " " + observations[row["case"]]

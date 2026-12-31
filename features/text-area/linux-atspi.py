@@ -80,6 +80,8 @@ def describe(node, path):
 
 
 def find_node(pid, name, role=None, timeout=6.0, require_bounds=False):
+    # The section headings have the same names and precede the fields.
+    roles = (role,) if role else (('entry', 'text') if name in ('Notes', 'Read-only sample') else ())
     deadline = time.monotonic() + timeout
     seen = set()
     while time.monotonic() < deadline:
@@ -88,7 +90,7 @@ def find_node(pid, name, role=None, timeout=6.0, require_bounds=False):
                 info = describe(node, path)
                 if info["name"]:
                     seen.add((info["role"], info["name"]))
-                if info["name"] == name and (role is None or info["role"] == role):
+                if info["name"] == name and (not roles or info["role"] in roles):
                     if require_bounds and not valid_bounds(info.get('bounds')):
                         continue
                     return info, node

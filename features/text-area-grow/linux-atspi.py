@@ -489,7 +489,13 @@ def run_case(pid, directory, slug):
 def main():
     Atspi.init()
     op = sys.argv[1]
-    if op == 'run':
+    if op == 'checkpoint':
+        pid, directory, phase = int(sys.argv[2]), Path(sys.argv[3]), sys.argv[4]
+        refs = {}
+        if phase == 'after-drag':
+            refs['before-drag'] = json.loads((directory / 'before-drag-atspi.json').read_text())
+        observe(pid, directory, phase, refs=refs)
+    elif op == 'run':
         pid = int(sys.argv[2])
         directory = sys.argv[3]
         slug = sys.argv[4]

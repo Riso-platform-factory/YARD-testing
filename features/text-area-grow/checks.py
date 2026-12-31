@@ -10,6 +10,7 @@ import sys
 import zlib
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[2] / 'scripts'))
+from logs import checked_running_lines
 
 TEXT_AREAS = ('text', 'entry', 'ControlType.Edit')
 BUTTONS = ('push button', 'ControlType.Button')
@@ -48,8 +49,11 @@ GROW_WIDTH_LONG_LINE = (
 )
 NOTES_LINE_PREFIX = 'Pebble'
 NOTES_LAST_PREFIX = 'CairnEnd'
+DRAG_CASE = 'text-area-grow-drag-keeps-parent'
+DRAG_LINES = ('Alder one', 'Birch two', 'Cedar three', 'Elm four')
 
 PRIVACY_SENTINELS = {
+    DRAG_CASE: DRAG_LINES,
     'type': (
         'Quokka',
         'Bramble',
@@ -240,6 +244,16 @@ def notes_plan_from_initial(initial_rows):
     }
 
 
+def card_heading(rows):
+    # The tab has the same name. The card title is the lowest heading above Message.
+    top = valid_bounds(find_message(rows))[1]
+    headings = [valid_bounds(r) for r in rows if r.get('name') == 'Text area'
+                and r.get('role') in ('heading', 'ControlType.Text', 'ControlType.Header')]
+    positions = [b[:2] for b in headings if b and 0 <= b[1] < top]
+    assert positions, 'Missing Text area card heading above Message'
+    return max(positions, key=lambda p: p[1])
+
+
 def check_tree(rows, phase, refs=None, plan=None):
     refs = refs or {}
     info = core_nodes(rows)
@@ -250,6 +264,16 @@ def check_tree(rows, phase, refs=None, plan=None):
     st = info['status_text']
     msg_val = info['message_value']
     notes_val = info['notes_value']
+
+    if phase in ('before-drag', 'after-drag'):
+        assert notes_val == '\n'.join(DRAG_LINES), 'Expected four lines in unlimited Notes'
+        assert info['notes']['focused'], 'Notes must have focus for the drag'
+        heading = card_heading(rows)
+        if phase == 'after-drag':
+            before = refs['before-drag']
+            assert heading == card_heading(before), 'Dragging inside Notes moved the card heading'
+            assert info['notes_bounds'] == valid_bounds(find_notes(before)), 'Dragging moved Notes'
+        return info
 
     if phase == 'initial':
         assert msg_val == '', f'Expected empty Message initially, got {msg_val!r}'
@@ -838,14 +862,16 @@ def trace_check(directory, case_slug, os_name=None):
     os.environ.setdefault('RESULTS', str(directory.resolve().parent))
     from results import diagnostic_check
 
+    # Drag checks lifecycle WARN/ERROR only in app-running below. Keep the
+    # shared yard.log error and restart checks for every case.
     detail, failed, _, restarts, _ = diagnostic_check(
         directory.name,
         resolved_os,
         None,
         (),
-        check_trace_errors=True,
+        check_trace_errors=case_slug != DRAG_CASE,
         home=home,
-        check_warnings=True,
+        check_warnings=case_slug != DRAG_CASE,
     )
     assert not failed and not restarts, detail
 
@@ -864,6 +890,22 @@ def trace_check(directory, case_slug, os_name=None):
         ]
 
     assert matching_groups('text-area-tour-init'), 'Expected text-area-tour-init group'
+
+    if case_slug == DRAG_CASE:
+        lines = checked_running_lines(rows)
+        assert any(r.get('message') == 'text-area-height' and r['fields']['rows'] == 4
+                   for r in lines), 'Missing trace of Notes growing to four rows'
+        assert not any(r.get('kind') == 'line' and r.get('message') == 'text area drag scroll'
+                       for r in rows), 'Unexpected drag scrolling inside unlimited Notes'
+        before = load_optional_snapshot(directory, 'before-drag')
+        after = load_optional_snapshot(directory, 'after-drag')
+        assert before and after, 'Missing drag snapshots'
+        check_tree(before, 'before-drag')
+        check_tree(after, 'after-drag', refs={'before-drag': before})
+        copied = int((directory / 'drag-length.txt').read_text())
+        assert len('\n'.join(DRAG_LINES[1:3])) <= copied <= len('\n'.join(DRAG_LINES)), (
+            f'Drag must select across lines, copied {copied} bytes')
+        return
 
     if case_slug == 'type':
         edits = matching_groups('text-area-edit')

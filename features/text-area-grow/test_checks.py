@@ -15,6 +15,8 @@ import unittest
 from unittest.mock import patch
 
 from checks import (
+    DRAG_CASE,
+    DRAG_LINES,
     FILL_10_LINES,
     FILL_NAME,
     GROW_LIMIT_EXTRA_LINE,
@@ -43,7 +45,7 @@ from checks import (
 )
 
 REPO = Path(__file__).resolve().parents[2]
-PIN = '7284e0bcb86a7eae6d3fa93cebc397afcf269987'
+PIN = '781179c76b42f6c53aafc348ca32f72f2c704aad'
 
 
 def make_roles(system):
@@ -560,6 +562,29 @@ class GrowImageAndOcrTests(unittest.TestCase):
 
 
 class GrowTracePrivacyAndReportTests(unittest.TestCase):
+    def test_drag_requires_real_selection_stationary_card_and_no_drag_scroll(self):
+        warning = dict(kind='line', group=1, level='WARN', target='test', message='warning', fields={})
+        records = [grp(1, 'text-area-tour-init'), grp(2, 'app-running'),
+                   height_line(4, group=2), warning, dict(warning, level='ERROR')]
+        for system, suffix in [('linux', 'atspi'), ('windows', 'uia')]:
+            rows = make_tree(system, notes_value='\n'.join(DRAG_LINES), notes_focused=True,
+                             notes_bounds=(64, 350, 520, 92))
+            rows.append(dict(name='Text area', role=make_roles(system)['heading'], bounds=[64, 90, 75, 20]))
+            before = f'before-drag-{suffix}.json'
+            after = f'after-drag-{suffix}.json'
+            files = {before: json.dumps(rows), after: json.dumps(rows), 'drag-length.txt': '32'}
+            self.run_trace(DRAG_CASE, records, extra_files=files, os_name=system)
+            rows[-1]['bounds'][1] += 4
+            for evidence, extra in [
+                ({after: json.dumps(rows)}, []),
+                ({'drag-length.txt': '0'}, []),
+                ({}, [dict(kind='line', group=2, message='text area drag scroll', level='TRACE')]),
+                ({}, [dict(warning, group=2)]),
+                ({}, [dict(warning, group=2, level='ERROR')]),
+            ]:
+                with self.subTest(system=system, extra=extra), self.assertRaises((ValueError, AssertionError)):
+                    self.run_trace(DRAG_CASE, records + extra, extra_files={**files, **evidence}, os_name=system)
+
     def run_trace(self, slug, records, **kw):
         os_name = kw.pop('os_name', 'linux')
         extra_files = kw.pop('extra_files', {})
@@ -954,7 +979,7 @@ class GrowLinuxDriverAndManifestTests(unittest.TestCase):
         self.assertEqual(manifest['lifecycle_trace_targets'], ['yard_ui::text_area'])
         self.assertEqual(manifest['issues'], {'linux': 0, 'windows': 0})
         self.assertTrue(manifest['check_trace_errors'])
-        expected = ['grow-type', 'grow-limit', 'grow-send', 'grow-width', 'grow-notes']
+        expected = ['grow-type', 'grow-limit', 'grow-send', 'grow-width', 'grow-notes', 'text-area-grow-drag-keeps-parent']
         self.assertEqual(manifest['cases']['linux'], expected)
         self.assertEqual(manifest['cases']['windows'], expected)
 

@@ -1,7 +1,7 @@
 # secrets
 
 
-S45 runner update, YARD `7284e0bcb86a7eae6d3fa93cebc397afcf269987`:
+S45 runner update, YARD `781179c76b42f6c53aafc348ca32f72f2c704aad`:
 
 - S45 secret cleanup runs only from Start clean.
 - Cleanup is now explicitly triggered, not startup work.

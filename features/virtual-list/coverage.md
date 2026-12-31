@@ -1,8 +1,14 @@
 # virtual-list runner coverage
 
-YARD `7284e0bcb86a7eae6d3fa93cebc397afcf269987`; `VIRTUAL_LIST_TOUR`; target `virtual_list_tour`.
+YARD `781179c76b42f6c53aafc348ca32f72f2c704aad`; `VIRTUAL_LIST_TOUR`; target `virtual_list_tour`.
 
 Each named smoke case checks the rendered title by OCR and its init lifecycle group; captures a screenshot; checks operation fields for private data; the frame checks diagnostic ERRORs. No application evidence is staged.
+
+## Chat following on Linux and Windows
+
+`virtual-list-chat-follow` runs on both systems. The `chat` case presses **Add message** three times. With 27 messages, **Following on** and Message 26 must be visible. Wheeling up over Message 25 must show older rows, **Following paused** and **Jump to bottom**. Two more appends must leave the first visible message unchanged while the count reaches 29. **Jump to bottom** must show **Following on** and Message 28. The trace must add `virtual-list-follow{following=false}` on the wheel and a fresh `following=true` on the jump.
+
+A person still checks resuming with End or by scrolling to the very end, growing tall rows, streaming, loading older messages, smoothness and screen reader announcements.
 
 ## linux
 

@@ -1,10 +1,10 @@
 # #84 `text-area-grow` runner coverage
 
-YARD pin: `7284e0bcb86a7eae6d3fa93cebc397afcf269987`.
+YARD pin: `781179c76b42f6c53aafc348ca32f72f2c704aad`.
 
 ## Cases (Linux and Windows)
 
-All five cases launch `yard dev` with `TEXT_AREA_TOUR=grow` against an isolated English `YARD_HOME` with `yard_ui::text_area=trace` enabled via `lifecycle_trace_targets`, capture native AT-SPI (Linux) or UIA (Windows) tree snapshots and 1x screenshots at each observation point, close the window cleanly with `Ctrl+Shift+W`, and verify shared diagnostic rules (`scripts/results.py::diagnostic_check` with `check_trace_errors=True` and `check_warnings=True`), strict `text-area-height` schema (`TRACE`, `yard_ui::text_area`, `{rows}` only), and log privacy (zero typed text sentinels in `yard.log`, `yard.log.old`, `lifecycle.jsonl`, `stdout.log`, or `stderr.log`).
+The five `grow-*` cases launch `yard dev` with `TEXT_AREA_TOUR=grow` against an isolated English `YARD_HOME` with `yard_ui::text_area=trace` enabled via `lifecycle_trace_targets`, capture native AT-SPI (Linux) or UIA (Windows) tree snapshots and 1x screenshots at each observation point, close the window cleanly with `Ctrl+Shift+W`, and verify shared diagnostic rules (`scripts/results.py::diagnostic_check` with `check_trace_errors=True` and `check_warnings=True`), strict `text-area-height` schema (`TRACE`, `yard_ui::text_area`, `{rows}` only), and log privacy (zero typed text sentinels in `yard.log`, `yard.log.old`, `lifecycle.jsonl`, `stdout.log`, or `stderr.log`).
 
 | Case | Action | What the runner verifies |
 |---|---|---|
@@ -13,6 +13,10 @@ All five cases launch `yard dev` with `TEXT_AREA_TOUR=grow` against an isolated 
 | `grow-send` | Type 3 lines into **Message** and click **Send**; type 3 lines again and press `Ctrl+Enter` | Both **Send** and `Ctrl+Enter` clear **Message** back to empty `""`, restore its initial 1-row height and **Send**'s initial y-position, and reset status to `Rows: 1`. Trace records two `text-area-tour-send` groups, one `text-area-confirm` group, and `text-area-height{rows=1}` after each clear. |
 | `grow-width` | Type one long unwrapped line (~148 chars) into **Message**, click **Narrow**, then click **Wide** | In wide mode the line soft-wraps to 2–5 non-scrolling rows (`Rows: N`, taller than 1 row). Clicking **Narrow** shrinks **Message**'s width, increases the wrapped row count and status, and grows **Message**'s height (pushing **Send** down). Clicking **Wide** restores the original width, height, **Send** y-position, and status line. Trace records `text-area-tour-width{narrow=true}` then `{narrow=false}` with matching `text-area-height` increase and shrink back. |
 | `grow-notes` | Focus **Notes (no limit)** and type dynamically calculated lines (`>= 20`) until **Notes** grows well past the bottom of the window, ending with `CairnEnd NN`; then wheel up over the visible portion of **Notes** | **Notes (no limit)** grows without capping at 6 rows for all typed lines, `CardScroll` scrolls down so both **Message** and **Notes** shift up in window coordinates, the caret line's screen bounds remain inside the visible window, and cropped OCR confirms `CairnEnd` is visible on screen. Wheeling up over **Notes** scrolls the card back up (increasing both **Notes** and **Message** y-coordinates without resizing **Notes**) and visibly changes the screenshot. Trace records strictly increasing `text-area-height` events reaching the full line count (`>= 20`). |
+
+## Dragging within unlimited Notes on Linux and Windows
+
+`text-area-grow-drag-keeps-parent` types four short lines in **Notes (no limit)** and drags from the first line into the fourth. AT-SPI and UI Automation snapshots must show the same **Text area** heading position and Notes bounds before and after. The copied byte count must span multiple lines. The runner keeps both screenshots and checks the four-row height trace, no `text area drag scroll` and no WARN or ERROR directly in `app-running`. This case uses `TEXT_AREA_TOUR=grow` with `yard_ui::text_area=trace`.
 
 ## What only a person can see
 

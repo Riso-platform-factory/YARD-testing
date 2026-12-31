@@ -148,6 +148,7 @@ function Invoke-TaCheck {
 }
 
 function Find-TaNode([string]$Name, [string]$ControlType = '') {
+    if (-not $ControlType -and $Name -in @('Notes', 'Read-only sample')) { $ControlType = 'ControlType.Edit' }
     $script:yardWindow = [System.Windows.Automation.AutomationElement]::FromHandle($script:yardHandle)
     foreach ($el in Get-RawUiaDescendants $script:yardWindow) {
         try {
@@ -234,9 +235,21 @@ function Wait-TaCropOcr([string]$Image, $Element, [string[]]$OcrArgs, [int]$Extr
     throw $last
 }
 
+. (Join-Path $PSScriptRoot '../../scripts/tour-case.ps1')
+
+function Invoke-TourCheckpoint([string]$Stage) {
+    Wait-TaCropOcr "notes-$Stage" (Wait-TaNode 'Notes' 'ControlType.Edit') @('--checkpoint', $Stage)
+}
+
 function Run-TaCase([string]$Name) {
     $homePath = Join-Path $caseDir home
     switch ($Name) {
+        text-area-select-all-keeps-view {
+            Start-Yard $feature.tour (Get-TourSpec $Name value)
+            Trace text-area-tour-init
+            Invoke-TourSteps $Name
+            Invoke-TaCheck trace no-leaks $homePath 'the quick brown fox'
+        }
         ta-inactive {
             Start-Yard $feature.tour ''
             Start-Sleep -Milliseconds 400
@@ -285,7 +298,7 @@ function Run-TaCase([string]$Name) {
                 throw "UIA TextPattern DocumentRange mismatch: expected '$expected', got '$($state.DocumentText)'"
             }
 
-            Wait-TaCropOcr notes-typed (Wait-TaNode 'Notes') @('--present', 'hello amber', '--present', 'Confirmed:\s*1') 48
+            Wait-TaCropOcr notes-typed (Wait-TaNode 'Notes') @('--present', 'hello amber', '--present', 'Confirmed:\s*1') 76
             Invoke-TaCheck trace no-leaks $homePath 'hello amber' 'second line' "caf$([char]0x00E9)"
         }
 

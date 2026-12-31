@@ -20,7 +20,7 @@ def rows(report, feature, os_name):
         )
         if row['status'] == 'PASS':
             try:
-                slug = row['case'][len('grow-'):]
+                slug = row['case'].removeprefix('grow-')
                 checks.trace_check(directory, slug, os_name=os_name)
             except (AssertionError, ValueError, OSError) as error:
                 row['status'] = 'FAIL'

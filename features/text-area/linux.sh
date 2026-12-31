@@ -1,5 +1,10 @@
 # shellcheck shell=bash
 # shellcheck disable=SC2154,SC2329
+source "$scripts/tour-case.sh"
+
+tour_checkpoint() {
+    ta_wait_notes_inner "notes-$1" --checkpoint "$1"
+}
 
 ta_atspi() {
     timeout 16s "$python" "$feature_root/text-area/linux-atspi.py" "$@" --pid "$app_pid"
@@ -66,6 +71,12 @@ ta_wait_notes_below() {
 ta_case() {
     local info ro_info bx by bw bh cx cy
     case "$case_name" in
+        text-area-select-all-keeps-view)
+            ta_start "$(tour_spec value)"
+            trace text-area-tour-init
+            tour_steps
+            ta_check trace no-leaks "$case_dir/home" 'the quick brown fox'
+            ;;
         ta-inactive)
             ta_start ''
             sleep 0.4
@@ -105,7 +116,7 @@ ta_case() {
             trace text-area-tour-confirmed --message confirmed --event-field count=1
 
             ta_wait_notes_inner notes-typed --present 'hello amber' --present 'second line'
-            ta_wait_notes_below notes-confirmed 44 --present 'Confirmed:\s*1'
+            ta_wait_notes_below notes-confirmed 76 --present 'Confirmed:\s*1'
             ta_check trace no-leaks "$case_dir/home" 'hello amber' 'second line' 'café'
             ;;
 

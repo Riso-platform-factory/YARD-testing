@@ -13,14 +13,38 @@ tour_case() {
     start_app
     trace "$(tour_spec init)"
     card initial "$(tour_spec title)"
-    local kind value index=0 after=0
+    tour_steps
+    if declare -F tour_native_check >/dev/null; then tour_native_check; fi
+    shot final
+    tour_spec privacy --home "$case_dir/home"
+}
+
+tour_clipboard_length() {
+    # Count bytes directly, including the final newline. Never log the copied text.
+    local size
+    size=$(timeout 5s xclip -selection clipboard -target UTF8_STRING -out | wc -c) || return 1
+    (( size > 1 )) || return 1
+    printf '%s\n' "$size" > "$case_dir/$1-length.txt"
+}
+
+tour_steps() {
+    local steps kind value index=0 after=0
+    steps=$(tour_spec steps)
+    [[ -n $steps ]] || return 0
     while IFS=$'\t' read -r kind value; do
         case "$kind" in
-            click|select|combobox|focus|key|type|pointer|content_click) after=$(wc -l < "$case_dir/home/logs/lifecycle.jsonl") ;;
+            click|select|combobox|focus|key|type|pointer|content_click|edit|double_click|wheel_up|wheel_down|drag_inside|drag_past|copy_length)
+                after=$(wc -l < "$case_dir/home/logs/lifecycle.jsonl") ;;
         esac
         case "$kind" in
             click) click "$value" ;;
             select) a11y select "$value" --pid "$app_pid" ;;
+            edit|double_click|wheel_up|wheel_down|drag_inside|drag_past) a11y "$kind" "$value" --pid "$app_pid" ;;
+            copy_length)
+                # Replace any previous selection with a one-byte sentinel.
+                printf '?' | timeout 5s xclip -selection clipboard -in
+                timeout 5s xdotool key --clearmodifiers ctrl+c
+                wait_until 8 tour_clipboard_length "$value" ;;
             combobox) a11y select "$value" --pid "$app_pid" --role 'combo box' ;;
             focus) timeout 16s "$python" "$feature_root/app-menu-bar/linux-atspi.py" click --pid "$app_pid" --wid "$yard_window" --name "$value" >/dev/null ;;
             pointer) timeout 16s "$python" "$feature_root/app-menu-bar/linux-atspi.py" click --pid "$app_pid" --wid "$yard_window" --name "$value" --role 'tree item' >/dev/null ;;
@@ -33,10 +57,7 @@ tour_case() {
             *) printf 'Unknown tour step\n' >&2; return 1 ;;
         esac
         index=$((index + 1))
-    done < <(tour_spec steps)
-    if declare -F tour_native_check >/dev/null; then tour_native_check; fi
-    shot final
-    tour_spec privacy --home "$case_dir/home"
+    done < <(printf '%s\n' "$steps")
 }
 
 prepare_case() { run_case "$case_name" tour_case; }

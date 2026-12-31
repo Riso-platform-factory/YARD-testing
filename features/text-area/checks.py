@@ -8,6 +8,9 @@ import subprocess
 import sys
 import zlib
 
+sys.path.insert(0, str(Path(__file__).resolve().parents[2] / 'scripts'))
+from logs import checked_running_lines, iter_lifecycle_lines
+
 
 def read_png(path):
     data = Path(path).read_bytes()
@@ -98,12 +101,48 @@ def read_png(path):
     return width, height, out_channels, rows
 
 
+def selection_checkpoint(stage, output, saved, records, copied=None):
+    lines = checked_running_lines(records)
+    match = re.search(r'\bLine\s*(\d+)\b', output, re.I)
+    if not match:
+        raise ValueError('Missing numbered lines in Notes')
+    first = int(match[1])
+    if stage in ('loaded', 'top'):
+        if first != 1:
+            raise ValueError(f'Expected Line 1 at the top, saw Line {first}')
+    elif stage == 'scrolled':
+        if not 1 < first < 1000:
+            raise ValueError(f'Wheel did not move into the sample: Line {first}')
+    elif stage == 'selected':
+        if first != saved['scrolled']['first']:
+            raise ValueError(f'Select all moved the first line to {first}')
+        loads = {r['id'] for r in records if r.get('kind') == 'group-start'
+                 and r.get('name') == 'text-area-tour-load' and r['fields'].get('sample') == 'lines'}
+        lengths = [r['fields']['text_len'] for r in records if r.get('kind') == 'line'
+                   and r.get('group') in loads and r.get('message') == 'loading']
+        if copied is None or lengths != [copied] or copied < 100 * 1024:
+            raise ValueError(f'Copied {copied} bytes, expected the entire lines sample {lengths}')
+    elif stage == 'right':
+        # The pinned sample ends with Line 1849 and a newline. Allow for wrapping.
+        if not 1840 <= first <= 1849 or first <= saved['selected']['first'] + 1000:
+            raise ValueError(f'Right did not reveal the end of Notes: Line {first}')
+    elif stage == 'dragged':
+        offsets = [r['fields']['scroll_y'] for r in lines if r.get('level') == 'TRACE'
+                   and r.get('target') == 'yard_ui::text_area' and r.get('message') == 'text area drag scroll']
+        if first <= saved['top']['first'] or not offsets or offsets[-1] <= offsets[0]:
+            raise ValueError(f'Drag did not keep scrolling Notes: Line {first}, offsets {offsets}')
+    else:
+        raise ValueError(f'Unknown selection checkpoint {stage}')
+    return dict(first=first, copied=copied)
+
+
 def check_ocr(args):
     # Usage: ocr <tesseract> <png> [--absent <pattern>]... [--present <pattern>]...
     engine = args[0]
     image = Path(args[1])
     present = []
     absent = []
+    stage = None
     i = 2
     while i < len(args):
         if args[i] == "--absent":
@@ -111,6 +150,9 @@ def check_ocr(args):
             i += 2
         elif args[i] == "--present":
             present.append(args[i + 1])
+            i += 2
+        elif args[i] == "--checkpoint":
+            stage = args[i + 1]
             i += 2
         else:
             present.append(args[i])
@@ -122,6 +164,19 @@ def check_ocr(args):
         timeout=10,
     )
     image.with_suffix(".txt").write_text(output, encoding="utf-8")
+    if stage:
+        directory = image.parent
+        path = directory / 'selection-checkpoints.json'
+        saved = json.loads(path.read_text()) if path.exists() else {}
+        copied = int((directory / 'selection-length.txt').read_text()) if stage == 'selected' else None
+        records = load_trace(directory / 'home')
+        try:
+            saved[stage] = selection_checkpoint(stage, output, saved, records, copied)
+        except (KeyError, ValueError) as error:
+            raise SystemExit(str(error)) from error
+        path.write_text(json.dumps(saved, indent=2))
+        print(f'Observed {stage}: {saved[stage]}')
+        return
     normalized = " ".join(output.split())
     missing = [pat for pat in present if not re.search(pat, normalized, re.IGNORECASE)]
     unwanted = [pat for pat in absent if re.search(pat, normalized, re.IGNORECASE)]
@@ -156,10 +211,6 @@ def check_diff_images(args):
 
 
 def load_trace(home):
-    _scripts = str(Path(__file__).resolve().parents[2] / "scripts")
-    if _scripts not in sys.path:
-        sys.path.insert(0, _scripts)
-    from logs import iter_lifecycle_lines
     rows = []
     for raw in iter_lifecycle_lines(Path(home) / "logs"):
         try:

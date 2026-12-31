@@ -17,6 +17,28 @@ def nodes(root):
             yield from nodes(child)
 
 
+def pointer_action(action, box):
+    x, y = box.x + box.width // 2, box.y + box.height // 2
+    if action in ('drag_inside', 'drag_past'):
+        # Start on the first line. Hold beyond the frame for the bounded case.
+        start = (box.x + 12, box.y + box.height // 6)
+        end = (x, box.y + box.height + 32 if action == 'drag_past' else box.y + box.height * 5 // 6)
+        subprocess.run(['xdotool', 'mousemove', *map(str, start), 'mousedown', '1'], check=True, timeout=5)
+        try:
+            moves = []
+            for step in range(1, 13):
+                point = [str(a + (b - a) * step // 12) for a, b in zip(start, end)]
+                moves.extend(['mousemove', *point, 'sleep', '0.04'])
+            subprocess.run(['xdotool', *moves, 'sleep', '0.3'], check=True, timeout=5)
+        finally:
+            subprocess.run(['xdotool', 'mouseup', '1'], check=True, timeout=5)
+        return
+    repeat, button = {'edit': (1, 1), 'double_click': (2, 1),
+                      'wheel_up': (5, 4), 'wheel_down': (12, 5)}[action]
+    subprocess.run(['xdotool', 'mousemove', str(x), str(y), 'click', '--repeat', str(repeat),
+                    '--delay', '60', str(button)], check=True, timeout=5)
+
+
 def find(args):
     import gi
 
@@ -99,13 +121,20 @@ def find(args):
                             action = node.get_action_iface()
                             if action is not None and action.do_action(0):
                                 return
-                        if args.operation == "select":
+                        if args.operation in ("select", "edit", "double_click", "wheel_up",
+                                              "wheel_down", "drag_inside", "drag_past"):
+                            if args.operation in ("edit", "wheel_down", "drag_inside", "drag_past") and role not in (
+                                    Atspi.Role.ENTRY, Atspi.Role.TEXT):
+                                continue  # Section headings have the same names as the fields.
                             component = node.get_component_iface()
                             if component is None:
                                 continue
                             box = component.get_extents(Atspi.CoordType.SCREEN)
                             if box.width <= 0 or box.height <= 0 or box.x < 0 or box.y < 0:
                                 continue
+                            if args.operation != "select":
+                                pointer_action(args.operation, box)
+                                return
                             command = ["xdotool", "mousemove", str(box.x + box.width // 2),
                                        str(box.y + box.height // 2)]
                             if args.extend:
@@ -200,7 +229,8 @@ def notification(args):
 parser = argparse.ArgumentParser()
 commands = parser.add_subparsers(dest="command", required=True)
 a11y = commands.add_parser("a11y")
-a11y.add_argument("operation", choices=("name", "absent", "focused", "current-focus", "invoke", "select", "entry"))
+a11y.add_argument("operation", choices=("name", "absent", "focused", "current-focus", "invoke", "select", "entry",
+                                        "edit", "double_click", "wheel_up", "wheel_down", "drag_inside", "drag_past"))
 a11y.add_argument("name")
 a11y.add_argument("--pid", type=int)
 a11y.add_argument("--placeholder")
@@ -218,8 +248,9 @@ dbus.add_argument("title")
 dbus.add_argument("body", nargs="?")
 dbus.add_argument("--require", action="append", default=[])
 dbus.add_argument("--timeout", type=float, default=10)
-options = parser.parse_args()
-if options.command == "a11y":
-    find(options)
-else:
-    notification(options)
+if __name__ == "__main__":
+    options = parser.parse_args()
+    if options.command == "a11y":
+        find(options)
+    else:
+        notification(options)

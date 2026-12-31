@@ -52,6 +52,18 @@ def read_lifecycle_lines(logs_dir_or_path):
     return list(iter_lifecycle_lines(logs_dir_or_path))
 
 
+def checked_running_lines(records):
+    """Check only events logged directly in app-running, outside startup and shutdown."""
+    running = {r['id'] for r in records if r.get('kind') == 'group-start' and r.get('name') == 'app-running'}
+    if not running:
+        raise ValueError('Missing app-running group')
+    lines = [r for r in records if r.get('kind') == 'line' and r.get('group') in running]
+    for line in lines:
+        if line.get('level') in ('WARN', 'ERROR'):
+            raise ValueError(f"Unexpected {line['level']} in app-running at {line.get('target')}")
+    return lines
+
+
 def read_lifecycle_text(logs_dir_or_path):
     """Read lifecycle trace text oldest-first (lifecycle.old.jsonl then lifecycle.jsonl)."""
     return "\n".join(

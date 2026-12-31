@@ -10,7 +10,59 @@ SCRIPTS_DIR = str(Path(__file__).resolve().parent)
 if SCRIPTS_DIR not in sys.path:
     sys.path.insert(0, SCRIPTS_DIR)
 
-from logs import iter_lifecycle_lines
+from logs import checked_running_lines, iter_lifecycle_lines
+
+
+def selection_checkpoint(stage, text, records):
+    checked_running_lines(records)
+    # Both tables contain the same Records. Only the first status belongs to Single selection.
+    single = re.split(r'Multiple\s+selection', ' '.join(text.split()), flags=re.I)[0]
+    status = re.search(r'\b(\d+)\s+selected\W+Active row\W+Record\s*(\d+)\b', single, re.I)
+    active, opened, sources = {
+        'selected': (3, '', []),
+        'enter': (3, 'Opened Record 3 with Enter', ['key']),
+        'double': (4, 'Opened Record 4 with a double click', ['key', 'click']),
+        # The previous opening remains visible when a single click moves the active row.
+        'single': (5, 'Opened Record 4 with a double click', ['key', 'click']),
+    }[stage]
+    if not status or tuple(map(int, status.groups())) != (1, active):
+        raise ValueError(f'Expected one selected row with Record {active} active in Single selection')
+    prefix = single[:status.start()].casefold()
+    if (opened and not prefix.rstrip(' ·•.-|:').endswith(opened.casefold())) or (
+            not opened and 'opened' in prefix):
+        raise ValueError(f'Unexpected opening status, expected {opened!r}')
+    events = [r['fields'] for r in records if r.get('kind') == 'group-start'
+              and r.get('name') == 'table-activate']
+    if events != [dict(column=0, via=via) for via in sources]:
+        raise ValueError(f'Expected column 0 activations {sources}, got {events}')
+    return dict(active=active, opened=opened, activations=events)
+
+
+def chat_checkpoint(stage, text, saved, records):
+    checked_running_lines(records)
+    count, state = dict(following=(27, 'on'), paused=(27, 'paused'),
+                        appended=(29, 'paused'), jumped=(29, 'on'))[stage]
+    caption = ' '.join(text.split())
+    if not re.search(rf'\b{count}\s+messages\W+Following\s+{state}\b', caption, re.I):
+        raise ValueError(f'Expected {count} messages with Following {state}')
+    if ('jump to bottom' in caption.casefold()) != (state == 'paused'):
+        raise ValueError('Jump to bottom must only appear while paused')
+    # The first visible line may be a continuation ("Line 2 of Message 20").
+    messages = [int(n) for n in re.findall(r'\bMessage\s*(\d+)\b', text, re.I)]
+    if not messages or (state == 'on' and messages[-1] != count - 1):
+        raise ValueError(f'Missing chat viewport or last message: {messages}')
+    if stage == 'paused' and messages[0] >= saved['following']['first']:
+        raise ValueError('Wheel did not reveal older messages')
+    if stage == 'appended' and messages[0] != saved['paused']['first']:
+        raise ValueError('Paused appends moved the first visible message')
+    changes = [r['fields']['following'] for r in records if r.get('kind') == 'group-start'
+               and r.get('name') == 'virtual-list-follow']
+    # set_keep_at_bottom can emit true at initialization, before app-running.
+    if stage != 'following':
+        expected = saved['following']['changes'] + [False] + ([True] if stage == 'jumped' else [])
+        if changes != expected:
+            raise ValueError(f'Expected follow transitions {expected}, saw {changes}')
+    return dict(count=count, state=state, first=messages[0], last=messages[-1], changes=changes)
 
 
 def snapshot(feature, text):
@@ -111,14 +163,19 @@ def main():
     parser.add_argument('tesseract')
     args = parser.parse_args()
     text = subprocess.check_output([args.tesseract, str(args.image), 'stdout', '--psm', '6'],
-                                   text=True, timeout=10, stderr=subprocess.DEVNULL)
+                                   encoding='utf-8', timeout=10, stderr=subprocess.DEVNULL)
     args.image.with_suffix('.txt').write_text(text, encoding='utf-8')
     path = args.case_dir / 'reveal-checkpoints.json'
     saved = json.loads(path.read_text()) if path.exists() else {}
     try:
-        current = snapshot(args.feature, text)
         records = [json.loads(raw) for raw in iter_lifecycle_lines(args.case_dir / 'home/logs')]
-        check(args.feature, args.stage, current, saved, records)
+        if args.feature == 'data-table' and args.stage in ('selected', 'enter', 'double', 'single'):
+            current = selection_checkpoint(args.stage, text, records)
+        elif args.feature == 'virtual-list' and args.stage in ('following', 'paused', 'appended', 'jumped'):
+            current = chat_checkpoint(args.stage, text, saved, records)
+        else:
+            current = snapshot(args.feature, text)
+            check(args.feature, args.stage, current, saved, records)
     except (ValueError, KeyError) as error:
         raise SystemExit(str(error)) from error
     saved[args.stage] = current

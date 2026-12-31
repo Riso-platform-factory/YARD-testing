@@ -1,5 +1,5 @@
 {
-  "commit": "7284e0bcb86a7eae6d3fa93cebc397afcf269987",
+  "commit": "781179c76b42f6c53aafc348ca32f72f2c704aad",
   "tour": "VIRTUAL_LIST_TOUR",
   "lifecycle": "virtual_list_tour",
   "lifecycle_targets": [
@@ -19,14 +19,16 @@
       "virtual-list-chat-smoke",
       "virtual-list-scroll-area-smoke",
       "virtual-list-empty-smoke",
-      "virtual-list-large-keys-reveal"
+      "virtual-list-large-keys-reveal",
+      "virtual-list-chat-follow"
     ],
     "windows": [
       "virtual-list-large-smoke",
       "virtual-list-chat-smoke",
       "virtual-list-scroll-area-smoke",
       "virtual-list-empty-smoke",
-      "virtual-list-large-keys-reveal"
+      "virtual-list-large-keys-reveal",
+      "virtual-list-chat-follow"
     ]
   },
   "runner": {
@@ -129,6 +131,62 @@
         },
         {
           "checkpoint": "up"
+        }
+      ]
+    },
+    "virtual-list-chat-follow": {
+      "value": "chat",
+      "steps": [
+        {
+          "click": "Add message"
+        },
+        {
+          "click": "Add message"
+        },
+        {
+          "click": "Add message"
+        },
+        {
+          "checkpoint": "following"
+        },
+        {
+          "wheel_up": "Message 25"
+        },
+        {
+          "trace": {
+            "group": "virtual-list-follow",
+            "group_fields": {
+              "following": false
+            },
+            "completed": true
+          }
+        },
+        {
+          "checkpoint": "paused"
+        },
+        {
+          "click": "Add message"
+        },
+        {
+          "click": "Add message"
+        },
+        {
+          "checkpoint": "appended"
+        },
+        {
+          "click": "Jump to bottom"
+        },
+        {
+          "trace": {
+            "group": "virtual-list-follow",
+            "group_fields": {
+              "following": true
+            },
+            "completed": true
+          }
+        },
+        {
+          "checkpoint": "jumped"
         }
       ]
     }

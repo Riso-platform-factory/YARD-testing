@@ -16,6 +16,63 @@ def trace(message, indices):
 
 
 class RevealCheckpoints(unittest.TestCase):
+    def test_single_table_exact_opening_sequence(self):
+        records = trace('', [])
+        key = dict(kind='group-start', name='table-activate', fields=dict(column=0, via='key'))
+        click = dict(key, fields=dict(column=0, via='click'))
+        def caption(active, opened=''):
+            return (f'Single selection\n{opened} · 1 selected · Active row: Record {active}\n'
+                    'Multiple selection\n0 selected · Active row: Record 1')
+        selected = caption(3)
+        entered = caption(3, 'Opened Record 3 with Enter')
+        double = caption(4, 'Opened Record 4 with a double click')
+        single = caption(5, 'Opened Record 4 with a double click')
+        checks.selection_checkpoint('selected', selected, records)
+        checks.selection_checkpoint('enter', entered, records + [key])
+        checks.selection_checkpoint('double', double, records + [key, click])
+        checks.selection_checkpoint('single', single, records + [key, click])
+        for stage, text, groups in [
+            ('selected', selected, [click]), ('enter', entered, [click]),
+            ('enter', selected + entered, [key]), ('enter', entered.replace('Record 3 with', 'Record 4 with'), [key]),
+            ('double', double, [key]), ('double', double, [key, dict(click, fields=dict(column=1, via='click'))]),
+            ('single', double, [key, click]), ('single', single, [key, click, click]),
+        ]:
+            with self.subTest(stage=stage, groups=groups), self.assertRaises(ValueError):
+                checks.selection_checkpoint(stage, text, records + groups)
+
+    def test_chat_requires_viewport_and_fresh_follow_transitions(self):
+        def follow(value):
+            return dict(kind='group-start', name='virtual-list-follow', fields=dict(following=value))
+        start = [follow(True)] + trace('', [])
+        pause = start + [follow(False)]
+        jump = pause + [follow(True)]
+        saved = {}
+        following = 'Message 23\nLine 4 of Message 26\n27 messages · Following on'
+        paused = 'Line 2 of Message 19\nMessage 20\nJump to bottom\n27 messages · Following paused'
+        appended = paused.replace('27 messages', '29 messages')
+        jumped = 'Message 25\nMessage 28\n29 messages · Following on'
+        for stage, text, records in [('following', following, start), ('paused', paused, pause),
+                                     ('appended', appended, pause), ('jumped', jumped, jump)]:
+            saved[stage] = checks.chat_checkpoint(stage, text, saved, records)
+        self.assertEqual(saved['paused']['first'], 19)
+        for stage, text, records in [
+            ('following', following.replace('26', '25'), start), ('paused', paused, start),
+            ('paused', paused.replace('Jump to bottom', ''), pause),
+            ('appended', appended.replace('19', '18'), pause), ('appended', paused, pause),
+            ('appended', appended, jump), ('jumped', jumped, pause), ('jumped', jumped, start),
+            ('jumped', jumped.replace('28', '27'), jump),
+        ]:
+            with self.subTest(stage=stage, text=text), self.assertRaises(ValueError):
+                checks.chat_checkpoint(stage, text, saved, records)
+
+    def test_warnings_scoped_to_running(self):
+        for level in ('WARN', 'ERROR'):
+            other = dict(kind='line', level=level, group=2)
+            records = trace('', []) + [dict(kind='group-start', id=2, name='app-startup'), other]
+            self.assertEqual(checks.checked_running_lines(records), [])
+            with self.assertRaisesRegex(ValueError, level):
+                checks.checked_running_lines(records + [dict(other, group=1)])
+
     def test_table_first_row_comes_from_body_not_status(self):
         text = 'Record 0 1 2 3\nRecord 3 4 5 6\n100003 rows · 1 selected · Active row: Record 3'
         self.assertEqual(checks.snapshot('data-table', text), dict(rows=100003, active=3, first=0))

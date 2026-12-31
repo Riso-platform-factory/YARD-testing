@@ -1,6 +1,6 @@
 # managed-config runner coverage
 
-YARD `7284e0bcb86a7eae6d3fa93cebc397afcf269987`.
+YARD `781179c76b42f6c53aafc348ca32f72f2c704aad`.
 
 Linux and Windows now require the Settings page pane and focused search before selecting Theme, Network or Updates. The locked-row name/value/lock reason, absence of edit/reset affordances, editable siblings, refused policy writes, load diagnostics and privacy checks remain. Escape returns to the tour card before the refused-write action. Existing Linux adapter value findings remain failures, pending fresh runner evidence.
 
@@ -10,7 +10,7 @@ A person still checks screen-reader speech, administrator-installed policy locat
 
 # managed-config runner coverage
 
-YARD commit: `7284e0bcb86a7eae6d3fa93cebc397afcf269987` (lead must replace with a full SHA before selection).
+YARD commit: `781179c76b42f6c53aafc348ca32f72f2c704aad` (lead must replace with a full SHA before selection).
 Tour: `MANAGED_CONFIG_TOUR`; each case starts with a fresh frame-provided
 `YARD_HOME` and `YARD_POLICY_FILE` pointing to the matching upstream tour policy.
 The file source exists only in dev builds. No settings file, policy result,

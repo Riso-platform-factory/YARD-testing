@@ -35,6 +35,49 @@ managed_spec.loader.exec_module(managed)
 
 class RunnerEvidence(unittest.TestCase):
 
+    def test_tour_drags_cross_only_the_requested_edge_and_release_on_error(self):
+        desktop = module('linux-desktop')
+        box = SimpleNamespace(x=100, y=200, width=500, height=120)
+        for action, end in [('drag_inside', '300'), ('drag_past', '352')]:
+            with self.subTest(action=action), patch.object(desktop.subprocess, 'run') as run:
+                desktop.pointer_action(action, box)
+                down, move, up = [call.args[0] for call in run.call_args_list]
+                self.assertEqual(down[1:], ['mousemove', '112', '220', 'mousedown', '1'])
+                self.assertEqual(move[-6:-4], ['350', end])
+                self.assertEqual(up[1:], ['mouseup', '1'])
+        with patch.object(desktop.subprocess, 'run', side_effect=[None, OSError, None]) as run:
+            with self.assertRaises(OSError):
+                desktop.pointer_action('drag_inside', box)
+            self.assertEqual(run.call_args.args[0][-2:], ['mouseup', '1'])
+
+    def test_tour_clipboard_length_keeps_the_final_newline_and_rejects_the_sentinel(self):
+        source = Path(__file__).with_name('tour-case.sh')
+        command = """
+source "$1"
+case_dir=$2
+timeout() { printf '%s' "$fixture"; }
+fixture='?'
+if tour_clipboard_length selection; then exit 1; fi
+fixture=$'one\\ntwo\\n'
+tour_clipboard_length selection
+"""
+        with tempfile.TemporaryDirectory() as folder:
+            subprocess.run(['bash', '-ec', command, 'test', source, folder], check=True)
+            self.assertEqual(int((Path(folder) / 'selection-length.txt').read_text()), 8)
+
+    def test_selection_and_list_cases_are_in_both_default_plans(self):
+        cases = {'text-area': 'text-area-select-all-keeps-view',
+                 'text-area-grow': 'text-area-grow-drag-keeps-parent',
+                 'data-table': 'data-table-selection-open',
+                 'virtual-list': 'virtual-list-chat-follow'}
+        plan = {f['slug']: f for f in features.selected_features((features.REPO / 'features.txt').read_text())}
+        for slug, case in cases.items():
+            feature = plan[slug]
+            for system in features.SYSTEMS:
+                self.assertIn(case, feature['cases'][system])
+            self.assertTrue(feature['runner'][case]['steps'])
+            self.assertNotIn('yard_ui', feature['lifecycle_trace_targets'])
+
     def test_atspi_frame_retries_with_new_native_bounds_and_retains_rejected_image(self):
         frame = module('atspi_frame')
         with tempfile.TemporaryDirectory() as temporary:
@@ -309,7 +352,7 @@ if ($value -cne 'copied' -or $script:copies -ne 1 -or $script:reads -ne 2) { thr
 
     def test_all_manifests_and_readme_use_round22_pin(self):
         root = Path(__file__).resolve().parents[1]
-        pin = "7284e0bcb86a7eae6d3fa93cebc397afcf269987"
+        pin = "781179c76b42f6c53aafc348ca32f72f2c704aad"
         manifests = list((root / "features").glob("*/feature.json"))
         self.assertGreater(len(manifests), 60)
         for path in manifests:
@@ -1477,7 +1520,7 @@ sample_find_second_window
 
     def test_tours_sidebar_manifest_scripts_and_s47_pin(self):
         repo = Path(__file__).parents[1]
-        pin = '7284e0bcb86a7eae6d3fa93cebc397afcf269987'
+        pin = '781179c76b42f6c53aafc348ca32f72f2c704aad'
         plan = features.selected_features('tours-sidebar')
         self.assertEqual(len(plan), 1)
         manifest = plan[0]
@@ -1593,7 +1636,7 @@ sample_find_second_window
 
     def test_tabs_trailing_actions_manifest_scripts_and_pin(self):
         repo = Path(__file__).parents[1]
-        pin = '7284e0bcb86a7eae6d3fa93cebc397afcf269987'
+        pin = '781179c76b42f6c53aafc348ca32f72f2c704aad'
         plan = features.selected_features('tabs-trailing-actions')
         self.assertEqual(len(plan), 1)
         manifest = plan[0]
@@ -1627,7 +1670,7 @@ sample_find_second_window
 
     def test_list_row_controls_manifest_scripts_and_pin(self):
         repo = Path(__file__).parents[1]
-        pin = '7284e0bcb86a7eae6d3fa93cebc397afcf269987'
+        pin = '781179c76b42f6c53aafc348ca32f72f2c704aad'
         plan = features.selected_features('list-row-controls')
         self.assertEqual(len(plan), 1)
         manifest = plan[0]
@@ -1659,7 +1702,7 @@ sample_find_second_window
 
     def test_text_area_grow_manifest_scripts_and_pin(self):
         repo = Path(__file__).parents[1]
-        pin = '7284e0bcb86a7eae6d3fa93cebc397afcf269987'
+        pin = '781179c76b42f6c53aafc348ca32f72f2c704aad'
         plan = features.selected_features('text-area-grow')
         self.assertEqual(len(plan), 1)
         manifest = plan[0]
@@ -1673,6 +1716,7 @@ sample_find_second_window
             'grow-send',
             'grow-width',
             'grow-notes',
+            'text-area-grow-drag-keeps-parent',
         ]
         self.assertEqual(manifest['cases']['linux'], expected_cases)
         self.assertEqual(manifest['cases']['windows'], expected_cases)
@@ -1692,7 +1736,7 @@ sample_find_second_window
 
     def test_text_completion_manifest_scripts_and_pin(self):
         repo = Path(__file__).parents[1]
-        pin = '7284e0bcb86a7eae6d3fa93cebc397afcf269987'
+        pin = '781179c76b42f6c53aafc348ca32f72f2c704aad'
         plan = features.selected_features('text-completion')
         self.assertEqual(len(plan), 1)
         manifest = plan[0]
@@ -1726,7 +1770,7 @@ sample_find_second_window
     def test_markdown_manifest_scripts_and_pin(self):
         repo = Path(__file__).parents[1]
         manifest = features.selected_features('markdown')[0]
-        self.assertEqual(manifest['commit'], '7284e0bcb86a7eae6d3fa93cebc397afcf269987')
+        self.assertEqual(manifest['commit'], '781179c76b42f6c53aafc348ca32f72f2c704aad')
         self.assertEqual(manifest['tour'], 'MARKDOWN_TOUR')
         self.assertEqual(manifest['issues'], {'linux': 0, 'windows': 0})
         cases = ['markdown-render', 'markdown-select-copy', 'markdown-copy-code', 'markdown-stream', 'markdown-large']

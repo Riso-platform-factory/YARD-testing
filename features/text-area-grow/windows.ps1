@@ -328,12 +328,26 @@ function Close-GrowClean {
     $script:yardHandle = [IntPtr]::Zero
 }
 
+. (Join-Path $PSScriptRoot '../../scripts/tour-case.ps1')
+
+function Invoke-TourCheckpoint([string]$Stage) {
+    $refs = @()
+    if ($Stage -eq 'after-drag') {
+        $refs = @('--ref', "before-drag=$(Join-Path $caseDir 'before-drag-uia.json')")
+    }
+    [void](Assert-Grow $Stage $Stage $refs)
+}
+
 function Run-FeatureCase([string]$Name) {
     [void](Run-Case $Name {
-        $slug = $Name.Substring('grow-'.Length)
+        $slug = $Name -replace '^grow-', ''
         Set-GrowLocale en
         Start-Yard $feature.tour 'grow'
         switch ($Name) {
+            text-area-grow-drag-keeps-parent {
+                Trace text-area-tour-init
+                Invoke-TourSteps $Name
+            }
             grow-type {
                 $initial = Assert-Grow 'initial'
                 Focus-GrowField 'Message'

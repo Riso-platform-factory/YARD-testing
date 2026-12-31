@@ -1,8 +1,14 @@
 # data-table runner coverage
 
-YARD `7284e0bcb86a7eae6d3fa93cebc397afcf269987`; `DATA_TABLE_TOUR`; target `data_table_tour`.
+YARD `781179c76b42f6c53aafc348ca32f72f2c704aad`; `DATA_TABLE_TOUR`; target `data_table_tour`.
 
 Each named smoke case checks the rendered title by OCR and its init lifecycle group; captures a screenshot; checks operation fields for private data; the frame checks diagnostic ERRORs. No application evidence is staged.
+
+## Row activation on Linux and Windows
+
+`data-table-selection-open` runs on both systems. The `selection` case clicks Record 3 in Single selection. Enter must display “Opened Record 3 with Enter” and log one `table-activate` with `column=0` and `via=key`. A native double click on Record 4 must display “Opened Record 4 with a double click” and add one activation with `via=click`. A single click on Record 5 must move the active row while keeping Record 4 as the last opening and adding no activation. The runner reads the first table’s status at each step.
+
+A person still checks opening from other columns, header sorting without activation, pointer timing, scrolling smoothness and what a screen reader announces.
 
 ## linux
 
