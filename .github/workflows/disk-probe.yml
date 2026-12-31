@@ -44,8 +44,9 @@ jobs:
         shell: bash
     steps:
       - name: Measure initial disks and install the probe recorder
-        shell: ${{ matrix.python }} {0}
+        shell: bash
         run: |
+          cat > "$RUNNER_TEMP/disk-probe-init.py" <<'PY'
           import glob
           import json
           import os
@@ -217,6 +218,8 @@ jobs:
           elif mode == "final":
               snapshot("final", data)
               record(data, {"label": "job", "seconds": time.time() - data["started_at"]})
+          PY
+          "$PROBE_PYTHON" "$RUNNER_TEMP/disk-probe-init.py"
 
       - name: Measure Linux disk cleanup
         if: runner.os == 'Linux'
