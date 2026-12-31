@@ -1,6 +1,6 @@
 # windows-forced-colors (#52) runner coverage
 
-YARD commit: `239282a78112d994d8621320d17e078914319792`.
+YARD commit: `35b4f802e59727782a7d8681a2d05ecef9fc4e8f`.
 Tour: `WINDOWS_FORCED_COLORS_TOUR` (`examples/windows_forced_colors_tour`, built in `yard --features dev`).
 Hand tests: Windows [#106](../../issues/106); no Linux issue (the feature changes nothing on Linux, and the runner covers the fixed palettes there).
 
@@ -41,7 +41,7 @@ The CI runners are `ubuntu-24.04` (Xorg dummy + xfwm4) and `windows-2025` (Windo
 S44 selected-row color sampling targets the Appearance page option instead of the removed Theme section; Down/Up still exercises its focus ring.
 
 
-S45 runner update, YARD `239282a78112d994d8621320d17e078914319792`:
+S45 runner update, YARD `35b4f802e59727782a7d8681a2d05ecef9fc4e8f`:
 
 - Fixed palettes are applied by selecting their Cases tab, not at init.
 - Fixed palette fixtures require explicit case selection.

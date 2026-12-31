@@ -9,7 +9,7 @@ import tempfile
 import unittest
 
 ROOT = Path(__file__).resolve().parents[2]
-PIN = "239282a78112d994d8621320d17e078914319792"
+PIN = "35b4f802e59727782a7d8681a2d05ecef9fc4e8f"
 TARGETS = [
     "file_watch",
     "file_watch_native_loss",

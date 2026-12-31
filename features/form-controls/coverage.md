@@ -1,6 +1,6 @@
 # Form controls
 
-Pin: `239282a78112d994d8621320d17e078914319792`.
+Pin: `35b4f802e59727782a7d8681a2d05ecef9fc4e8f`.
 
 ## Slider input on Linux and Windows
 

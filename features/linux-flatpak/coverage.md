@@ -1,6 +1,6 @@
 # linux-flatpak (#39) runner coverage
 
-YARD `239282a78112d994d8621320d17e078914319792`; `cargo xtask bundle linux` (parts A–D; no desktop tour).
+YARD `35b4f802e59727782a7d8681a2d05ecef9fc4e8f`; `cargo xtask bundle linux` (parts A–D; no desktop tour).
 No Linux or Windows hand-test issues are opened (`issues: {"linux": 0, "windows": 0}`).
 
 Part A covers Linux desktop entry metadata (`Comment`, `Categories`, `StartupWMClass`) and AppStream metainfo (`share/metainfo/<identifier>.metainfo.xml`) generated from `[release.linux]` in `product.toml`. Part B covers Flatpak manifest generation (`cargo xtask bundle linux --format flatpak`) using `cargo vendor --locked --versioned-dirs` packed into a deterministic uncompressed `vendor.tar` archive plus `cargo-config.toml`, and a real offline Flatpak build (`flatpak-builder` with host `elfutils`/`eu-strip`), user install, permission check, headless X11 launch, and lifecycle check. Part C covers `.deb` (`cargo-deb --no-build`) and `.rpm` (`cargo-generate-rpm`) packaging, package metadata/layout/dependency inspection, and install/run/upgrade/remove in disposable `debian:stable-slim` and `fedora:latest` containers. Part D packages directly from `examples/linux_packaging_fixture/product.toml` across tarball, Flatpak (including the README's `--manifest-only` preview), `.deb`, and `.rpm`, and verifies sandboxed Flatpak portal interactions (`flatpak-portals`) under X11 with the GTK portal. On Linux, `features/linux-flatpak/checks.py` builds `xtask` once and runs all eight cases in one shared `CARGO_TARGET_DIR`.
@@ -54,10 +54,10 @@ with the container evidence; missing or incorrect refusal evidence fails.
 
 # S44 pin update
 
-The registration regression test expects `239282a78112d994d8621320d17e078914319792`, matching every feature's current pin.
+The registration regression test expects `35b4f802e59727782a7d8681a2d05ecef9fc4e8f`, matching every feature's current pin.
 
 
-S45 runner update, YARD `239282a78112d994d8621320d17e078914319792`:
+S45 runner update, YARD `35b4f802e59727782a7d8681a2d05ecef9fc4e8f`:
 
 - All feature issue destinations are explicitly zero for this task.
 - Update hardcoded manifest pin assertions to S45.
