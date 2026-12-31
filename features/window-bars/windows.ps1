@@ -262,7 +262,7 @@ function Run-WbCase([string]$Name) {
             # verify none of window_bars_tour's own bars, toggles, views, or items register.
             Wait-WbAbsent -Name 'Status Bar'
             Wait-WbAbsent -Name 'Toggle Right Side Bar'
-            Wait-WbAbsent -Name 'Title Bar · Left'
+            Wait-WbAbsent -Name 'Toggle Search'
             Wait-WbAbsent -Name 'Search' -ControlType 'ControlType.Button'
             Wait-WbAbsent -Name 'Tasks' -ControlType 'ControlType.Button'
             Wait-WbAbsent -Name 'Workspace' -ControlType 'ControlType.Button'
@@ -413,11 +413,11 @@ function Run-WbCase([string]$Name) {
             # On 1024x768 Windows runners, default bounds extend behind the taskbar and hide the Status Bar.
             Fit-WbWindowToWorkArea
 
-            [void](Wait-WbNode -Name 'Title Bar · Left')
+            [void](Wait-WbNode -Name 'Toggle Search')
             [void](Wait-WbNode -Name 'Title Bar · Middle')
-            [void](Wait-WbNode -Name 'Title Bar · Right')
+            [void](Wait-WbNode -Name 'Focus Search')
             $statusLeft = Wait-WbNode -Name 'Status Bar · Left'
-            [void](Wait-WbNode -Name 'Status Bar · Middle')
+            [void](Wait-WbNode -Name 'Status Bar · Middle, a text that is too long for its place')
             Trace window-bars-tour-update --field seconds=1 --timeout 8
             $tick1 = Wait-WbNode -Prefix 'Status Bar · Right · ' -Seconds 6
             $tick1Name = $tick1.Current.Name
@@ -512,7 +512,7 @@ function Run-WbCase([string]$Name) {
             [void](Wait-WbNode -Name 'Close Workspace' -ControlType 'ControlType.Button')
 
             [void](Wait-WbNode -Name 'Workspace' -ControlType 'ControlType.TabItem')
-            $statusMiddle = Wait-WbNode -Name 'Status Bar · Middle'
+            $statusMiddle = Wait-WbNode -Name 'Status Bar · Middle, a text that is too long for its place'
             $statusFirstTab = Wait-WbNode -Name 'a.rs' -ControlType 'ControlType.TabItem'
             if ($statusMiddle.Current.BoundingRectangle.X -ge $statusFirstTab.Current.BoundingRectangle.X) {
                 throw 'Status Bar · Middle did not move before the claimed tabs'
@@ -561,8 +561,63 @@ function Run-WbCase([string]$Name) {
             Wait-WbAbsent -Name 'a.rs'
             Wait-WbAbsent -Name 'Pages' -ControlType 'ControlType.Tab'
             [void](Wait-WbNode -Name 'Title Bar · Middle')
-            [void](Wait-WbNode -Name 'Status Bar · Middle')
+            [void](Wait-WbNode -Name 'Status Bar · Middle, a text that is too long for its place')
             Capture page-closed $script:yardWindow
+        }
+
+        wb-show-a-view {
+            Start-Yard $feature.tour plain
+            Trace window-bars-tour-register
+            Fit-WbWindowToWorkArea
+
+            # Toggle Search opens left side bar on Search.
+            Click-WbNode (Wait-WbNode -Name 'Toggle Search')
+            Trace view-show --field extension=window_bars_tour --field id=search --field by=toggle
+            [void](Wait-WbNode -Name 'Search' -ControlType 'ControlType.Edit')
+
+            # Clicking Toggle Search again closes left side bar.
+            Click-WbNode (Wait-WbNode -Name 'Toggle Search')
+            Trace view-show --field extension=window_bars_tour --field id=search --field by=toggle --minimum 2
+            Wait-WbAbsent -Name 'Search' -ControlType 'ControlType.Edit'
+
+            # With Tasks shown, Toggle Search switches to Search.
+            Click-WbNode (Wait-WbNode -Name 'Tasks' -ControlType 'ControlType.Button')
+            Trace side-bar-show --field side_bar=left --field view=tasks --field open=True
+            [void](Wait-WbNode -Name 'Tasks' -NotControlType 'ControlType.Button')
+            Click-WbNode (Wait-WbNode -Name 'Toggle Search')
+            Trace view-show --field extension=window_bars_tour --field id=search --field by=toggle --minimum 3
+            [void](Wait-WbNode -Name 'Search' -ControlType 'ControlType.Edit')
+            Wait-WbAbsent -Name 'Tasks' -NotControlType 'ControlType.Button'
+
+            # Close left side bar, then Focus Search opens it and focuses its field.
+            Send-WbKey B @('Ctrl')
+            Trace side-bar-show --field side_bar=left --field open=False
+            Wait-WbAbsent -Name 'Search' -ControlType 'ControlType.Edit'
+            Click-WbNode (Wait-WbNode -Name 'Focus Search')
+            Trace view-show --field extension=window_bars_tour --field id=search --field by=focus
+            $searchEl = Wait-Observation "focused UIA Edit 'Search'" {
+                $el = Find-WbNode -Name 'Search' -ControlType 'ControlType.Edit'
+                if ($el -and (Get-WbFocusIdentity) -ceq ($el.GetRuntimeId() -join '.')) { $el }
+            } 6
+            [System.Windows.Forms.SendKeys]::SendWait('yard-search-check')
+            $null = Wait-Observation "UIA Search field text 'yard-search-check'" {
+                $el = Find-WbNode -Name 'Search' -ControlType 'ControlType.Edit'
+                if (-not $el) { return $false }
+                $vp = Get-Pattern $el ([System.Windows.Automation.ValuePattern]::Pattern)
+                if ($vp) { return ($vp.Current.Value -ceq 'yard-search-check') }
+                $tp = Get-Pattern $el ([System.Windows.Automation.TextPattern]::Pattern)
+                if ($tp) { return ($tp.DocumentRange.GetText(-1).TrimEnd("`r", "`n") -ceq 'yard-search-check') }
+                return $false
+            } 6
+            Capture show-view-focused $script:yardWindow
+
+            # Quit with Search open, verify session.json, and restart with same YARD_HOME.
+            Close-WbClean
+            Invoke-WbCheck trace search-session $homePath
+            Start-Yard $feature.tour plain
+            Trace window-bars-tour-register --minimum 2
+            [void](Wait-WbNode -Name 'Search' -ControlType 'ControlType.Edit')
+            Capture show-view-restored $script:yardWindow
         }
 
         default { throw "Unknown window-bars case '$Name'" }

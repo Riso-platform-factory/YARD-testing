@@ -1,0 +1,25 @@
+{
+  "commit": "0447ce433e6b12b0fc39244772fd9a2829454cbf",
+  "tour": "LAYOUT_TOUR",
+  "lifecycle": "layout_tour",
+  "lifecycle_targets": [
+    "yard_shell",
+    "yard_ui",
+    "yard_layout"
+  ],
+  "build_log": "tab-close",
+  "label": "tab-close",
+  "issues": {
+    "linux": 0,
+    "windows": 0
+  },
+  "cases": {
+    "linux": [
+      "tab-close-keys-and-guards"
+    ],
+    "windows": [
+      "tab-close-keys-and-guards"
+    ]
+  },
+  "check_trace_errors": true
+}

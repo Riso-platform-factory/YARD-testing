@@ -57,12 +57,20 @@ def describe(node, path):
     if comp is not None:
         ext = comp.get_extents(Atspi.CoordType.SCREEN)
         bounds = {"x": ext.x, "y": ext.y, "w": ext.width, "h": ext.height}
+    text = None
+    text_iface = node.get_text_iface()
+    if text_iface is not None:
+        try:
+            text = text_iface.get_text(0, -1)
+        except GLib.Error:
+            text = None
     obj_path = getattr(node, "path", None) or "/".join(str(p) for p in path)
     return {
         "identity": f"{obj_path}@{'.'.join(str(p) for p in path)}",
         "role": role,
         "name": name,
         "description": desc,
+        "text": text,
         "focused": state.contains(Atspi.StateType.FOCUSED),
         "expanded": state.contains(Atspi.StateType.EXPANDED),
         "selected": state.contains(Atspi.StateType.SELECTED),
@@ -137,7 +145,7 @@ def current_focus(pid, timeout=5.0):
     raise SystemExit(f"No AT-SPI focused node for PID {pid}")
 
 
-def wait_focus(pid, *, name=None, identity=None, timeout=5.0):
+def wait_focus(pid, *, name=None, role=None, identity=None, timeout=5.0):
     deadline = time.monotonic() + timeout
     last = None
     while time.monotonic() < deadline:
@@ -149,20 +157,44 @@ def wait_focus(pid, *, name=None, identity=None, timeout=5.0):
                 last = info
                 if name is not None and info["name"] != name:
                     continue
+                if role is not None and info["role"] not in role.split(","):
+                    continue
                 if identity is not None and info["identity"] != identity:
                     continue
                 return info
             except GLib.Error:
                 continue
         time.sleep(0.08)
-    raise SystemExit(f"Timed out waiting for focus (name={name!r}, identity={identity!r}); last={last}")
+    raise SystemExit(
+        f"Timed out waiting for focus (name={name!r}, role={role!r}, identity={identity!r}); last={last}"
+    )
+
+
+def wait_text(pid, *, name=None, role=None, expected="", timeout=6.0):
+    deadline = time.monotonic() + timeout
+    last = None
+    while time.monotonic() < deadline:
+        for node, path in iter_app_nodes(pid):
+            try:
+                info = describe(node, path)
+                if not matches(info, name=name, role=role):
+                    continue
+                last = info
+                if info.get("text") == expected:
+                    return info
+            except GLib.Error:
+                continue
+        time.sleep(0.08)
+    raise SystemExit(
+        f"Timed out waiting for text {expected!r} (name={name!r}, role={role!r}); last={last}"
+    )
 
 
 def main():
     parser = argparse.ArgumentParser()
     parser.add_argument(
         "op",
-        choices=("find", "absent", "click", "hover", "focus", "wait-focus", "window-bounds"),
+        choices=("find", "absent", "click", "hover", "focus", "wait-focus", "wait-text", "window-bounds"),
     )
     parser.add_argument("--pid", type=int, required=True)
     parser.add_argument("--name")
@@ -170,6 +202,7 @@ def main():
     parser.add_argument("--role")
     parser.add_argument("--not-role")
     parser.add_argument("--identity")
+    parser.add_argument("--value")
     parser.add_argument("--timeout", type=float, default=6.0)
     args = parser.parse_args()
 
@@ -210,7 +243,13 @@ def main():
     elif args.op == "focus":
         print(json.dumps(current_focus(args.pid, args.timeout)))
     elif args.op == "wait-focus":
-        print(json.dumps(wait_focus(args.pid, name=args.name, identity=args.identity, timeout=args.timeout)))
+        print(json.dumps(wait_focus(
+            args.pid, name=args.name, role=args.role, identity=args.identity, timeout=args.timeout,
+        )))
+    elif args.op == "wait-text":
+        print(json.dumps(wait_text(
+            args.pid, name=args.name, role=args.role, expected=args.value or "", timeout=args.timeout,
+        )))
     elif args.op == "window-bounds":
         frame_bounds = None
         min_x = min_y = None

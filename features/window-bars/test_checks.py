@@ -109,5 +109,29 @@ class JoinedColorsTests(unittest.TestCase):
             self.assertIn("title bar over left side bar", str(ctx.exception))
 
 
+class SearchSessionTraceTests(unittest.TestCase):
+    def test_search_session_accepts_open_search_and_rejects_other_states(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            home = Path(tmp)
+            data_dir = home / "data"
+            data_dir.mkdir(parents=True)
+            (home / "logs").mkdir(parents=True)
+            (home / "logs" / "lifecycle.jsonl").write_text("", encoding="utf-8")
+
+            session = {"windows": [{"side_bars": [{"open": True, "view": "search", "width_rems": 16.0}, None]}]}
+            (data_dir / "session.json").write_text(json.dumps(session), encoding="utf-8")
+            checks.check_trace(["search-session", str(home)])
+
+            closed = {"windows": [{"side_bars": [{"open": False, "view": "search", "width_rems": 16.0}, None]}]}
+            (data_dir / "session.json").write_text(json.dumps(closed), encoding="utf-8")
+            with self.assertRaises(SystemExit):
+                checks.check_trace(["search-session", str(home)])
+
+            tasks = {"windows": [{"side_bars": [{"open": True, "view": "tasks", "width_rems": 16.0}, None]}]}
+            (data_dir / "session.json").write_text(json.dumps(tasks), encoding="utf-8")
+            with self.assertRaises(SystemExit):
+                checks.check_trace(["search-session", str(home)])
+
+
 if __name__ == "__main__":
     unittest.main()

@@ -9,6 +9,7 @@ def rows(report, feature, os_name):
         "wb-joined": "Joined mode matched title/status bar segments to open side bar backgrounds and restored the plain title bar color when closed.",
         "wb-items-and-popups": "Bar items, ticking counter, keyboard activation, popup placement, and Escape/F6/row/outside/modal dismissal worked and restored focus.",
         "wb-page-and-remembered": "Workspace page claimed the status middle, switched/closed tabs, refused ToggleZoom, persisted in session.json with open side bars across restart, and restored bar middles on close.",
+        "wb-show-a-view": "Toggle Search opened, closed, and switched from Tasks to Search; Focus Search showed Search and focused its input where typed text landed; view-show logged by=toggle and by=focus; Search restored open after restart.",
     }
     for row in cases:
         if row["status"] == "PASS" and row["case"] in observations:

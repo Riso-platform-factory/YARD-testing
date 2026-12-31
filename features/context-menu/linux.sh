@@ -170,6 +170,16 @@ cm_case() {
             spec_json=$(cm_build_placement_spec pointer-right-below "$win_box" \
                 "{\"pointer\":{\"x\":$px,\"y\":$py},\"a11y_menu\":$(printf '%s' "$menu_info" | "$python" -c 'import json,sys; print(json.dumps(json.load(sys.stdin)["items_bounds"]))')}")
             cm_check placement "$case_dir/before-rclick.png" "$case_dir/after-rclick.png" "$spec_json"
+            # Pointer open starts with no row highlighted: Enter and Right do nothing; Down selects first row.
+            "$python" -c 'import json,sys; m=json.loads(sys.argv[1]); bad=[it["name"] for it in m["items"] if it["focused"]]; assert not bad, f"expected no row focused after pointer open, got {bad}"' "$menu_info"
+            cm_key Return
+            cm_atspi find-menu --contains Rename >/dev/null
+            cm_check trace menu-run-count "$case_dir/home" 0
+            cm_key Right
+            cm_atspi find-menu --contains Rename >/dev/null
+            cm_atspi menu-absent --contains Mail >/dev/null
+            cm_key Down
+            cm_atspi wait-focus --name Rename >/dev/null
             cm_key Escape
             cm_atspi menu-absent >/dev/null
 
@@ -187,6 +197,9 @@ cm_case() {
             spec_json=$(cm_build_placement_spec pointer-flip-left "$win_box" \
                 "{\"pointer\":{\"x\":$px,\"y\":$py},\"a11y_menu\":$(printf '%s' "$menu_info" | "$python" -c 'import json,sys; print(json.dumps(json.load(sys.stdin)["items_bounds"]))')}")
             cm_check placement "$case_dir/before-rclick-edge.png" "$case_dir/after-rclick-edge.png" "$spec_json"
+            "$python" -c 'import json,sys; m=json.loads(sys.argv[1]); bad=[it["name"] for it in m["items"] if it["focused"]]; assert not bad, f"expected no row focused after edge pointer open, got {bad}"' "$menu_info"
+            cm_key Up
+            cm_atspi wait-focus --name Share >/dev/null
             cm_key Escape
             cm_atspi menu-absent >/dev/null
 
@@ -229,29 +242,33 @@ cm_case() {
             spec_json=$(cm_build_placement_spec below-trigger "$win_box" \
                 "{\"trigger\":$(printf '%s' "$actions_info" | "$python" -c 'import json,sys; print(json.dumps(json.load(sys.stdin)["bounds"]))')}")
             cm_check placement "$case_dir/before-menubutton.png" "$case_dir/after-menubutton.png" "$spec_json"
+            "$python" -c 'import json,sys; m=json.loads(sys.argv[1]); bad=[it["name"] for it in m["items"] if it["focused"]]; assert not bad, f"expected no row focused after pointer button open, got {bad}"' "$menu_info"
 
             # Second click closes it (toggle).
             cm_atspi click --name Actions --role 'push button' >/dev/null
             cm_atspi menu-absent >/dev/null
             cm_check trace closed-menu "$case_dir/home" toggle 1
 
-            # Focus Actions via keyboard and open with Enter, Space, Down.
+            # Focus Actions via keyboard and open with Enter, Space, Down (each selects first row).
             cm_tab_to_target Actions 'push button' >/dev/null
             cm_key Return
             trace menu-open --field id=context-tour-menu --field via=button --minimum 2
             cm_atspi find-menu --contains Rename >/dev/null
+            cm_atspi wait-focus --name Rename >/dev/null
             cm_key Escape
             cm_atspi menu-absent >/dev/null
 
             cm_key space
             trace menu-open --field id=context-tour-menu --field via=button --minimum 3
             cm_atspi find-menu --contains Rename >/dev/null
+            cm_atspi wait-focus --name Rename >/dev/null
             cm_key Escape
             cm_atspi menu-absent >/dev/null
 
             cm_key Down
             trace menu-open --field id=context-tour-menu --field via=button --minimum 4
             cm_atspi find-menu --contains Rename >/dev/null
+            cm_atspi wait-focus --name Rename >/dev/null
             cm_key Escape
             cm_atspi menu-absent >/dev/null
 

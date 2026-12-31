@@ -217,6 +217,12 @@ amb_case() {
             amb_assert_item "$menu_info" 'Run Sample' 'it["role"] == "check menu item" and it["checkable"] is True and it["checked"] is True and it["n_actions"] == 1' 'Run Sample checked'
             amb_assert_item "$menu_info" 'Unavailable Command' 'it["role"] == "menu item" and it["n_actions"] == 0' 'Unavailable Command has no actions'
             amb_assert_item "$menu_info" 'Samples' 'it["role"] == "menu item" and it["n_actions"] == 1' 'Samples submenu item'
+            # Pointer open starts with no row highlighted: Enter does nothing; Down selects first row.
+            "$python" -c 'import json,sys; m=json.loads(sys.argv[1]); bad=[it["name"] for it in m["items"] if it["focused"]]; assert not bad, f"expected no row focused after pointer open, got {bad}"' "$menu_info"
+            amb_key Return
+            amb_atspi find-menu --contains 'Run Sample' >/dev/null
+            amb_key Down
+            amb_atspi wait-focus --name 'Run Sample' >/dev/null
             shot review-open
 
             amb_atspi click --name Review --role 'menu item' >/dev/null

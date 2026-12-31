@@ -14,14 +14,16 @@
       "wb-plain-sidebars",
       "wb-joined",
       "wb-items-and-popups",
-      "wb-page-and-remembered"
+      "wb-page-and-remembered",
+      "wb-show-a-view"
     ],
     "windows": [
       "wb-off",
       "wb-plain-sidebars",
       "wb-joined",
       "wb-items-and-popups",
-      "wb-page-and-remembered"
+      "wb-page-and-remembered",
+      "wb-show-a-view"
     ]
   }
 }

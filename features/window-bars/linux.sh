@@ -107,7 +107,7 @@ wb_case() {
             # verify none of window_bars_tour's own bars, toggles, views, or items register.
             wb_atspi absent --name 'Status Bar' >/dev/null
             wb_atspi absent --name 'Toggle Right Side Bar' >/dev/null
-            wb_atspi absent --name 'Title Bar · Left' >/dev/null
+            wb_atspi absent --name 'Toggle Search' >/dev/null
             wb_atspi absent --name Search --role 'push button,toggle button' >/dev/null
             wb_atspi absent --name Tasks --role 'push button,toggle button' >/dev/null
             wb_atspi absent --name Workspace --role 'push button' >/dev/null
@@ -267,11 +267,11 @@ print(json.dumps({
             trace window-bars-tour-register
 
             # Verify bar items and ticking status bar item.
-            wb_atspi find --name 'Title Bar · Left' >/dev/null
+            wb_atspi find --name 'Toggle Search' >/dev/null
             wb_atspi find --name 'Title Bar · Middle' >/dev/null
-            wb_atspi find --name 'Title Bar · Right' >/dev/null
+            wb_atspi find --name 'Focus Search' >/dev/null
             item_box=$(wb_atspi find --name 'Status Bar · Left')
-            wb_atspi find --name 'Status Bar · Middle' >/dev/null
+            wb_atspi find --name 'Status Bar · Middle, a text that is too long for its place' >/dev/null
             trace window-bars-tour-update --field seconds=1 --timeout 8
             tick1=$(wb_atspi find --prefix 'Status Bar · Right · ' --timeout 6)
             trace window-bars-tour-update --field seconds=2 --timeout 8
@@ -376,7 +376,7 @@ print(json.dumps({
             # The page claims status-bar tabs; the title bar keeps page tabs.
             wb_atspi find --name Workspace --role 'page tab' >/dev/null
             # A status claim moves the center item to the left group.
-            info=$(wb_atspi find --name 'Status Bar · Middle')
+            info=$(wb_atspi find --name 'Status Bar · Middle, a text that is too long for its place')
             mid_x=$(wb_json_field "$info" bounds.x)
             info=$(wb_atspi find --name 'a.rs' --role 'page tab')
             (( mid_x < $(wb_json_field "$info" bounds.x) )) || {
@@ -427,8 +427,51 @@ print(json.dumps({
             wb_atspi absent --name 'a.rs' >/dev/null
             wb_atspi absent --name Pages --role 'page tab list' >/dev/null
             wb_atspi find --name 'Title Bar · Middle' >/dev/null
-            wb_atspi find --name 'Status Bar · Middle' >/dev/null
+            wb_atspi find --name 'Status Bar · Middle, a text that is too long for its place' >/dev/null
             shot page-closed
+            ;;
+
+        wb-show-a-view)
+            wb_start plain
+            trace window-bars-tour-register
+
+            # Toggle Search opens left side bar on Search.
+            wb_atspi click --name 'Toggle Search' >/dev/null
+            trace view-show --field extension=window_bars_tour --field id=search --field by=toggle
+            wb_atspi find --name Search --role 'entry,text' >/dev/null
+
+            # Clicking Toggle Search again closes left side bar.
+            wb_atspi click --name 'Toggle Search' >/dev/null
+            trace view-show --field extension=window_bars_tour --field id=search --field by=toggle --minimum 2
+            wb_atspi absent --name Search --role 'entry,text' >/dev/null
+
+            # With Tasks shown, Toggle Search switches to Search.
+            wb_atspi click --name Tasks --role 'push button,toggle button' >/dev/null
+            trace side-bar-show --field side_bar=left --field view=tasks --field open=True
+            wb_atspi find --name Tasks --not-role 'push button,toggle button' >/dev/null
+            wb_atspi click --name 'Toggle Search' >/dev/null
+            trace view-show --field extension=window_bars_tour --field id=search --field by=toggle --minimum 3
+            wb_atspi find --name Search --role 'entry,text' >/dev/null
+            wb_atspi absent --name Tasks --not-role 'push button,toggle button' >/dev/null
+
+            # Close left side bar, then Focus Search opens it and focuses its field.
+            wb_key ctrl+b
+            trace side-bar-show --field side_bar=left --field open=False
+            wb_atspi absent --name Search --role 'entry,text' >/dev/null
+            wb_atspi click --name 'Focus Search' >/dev/null
+            trace view-show --field extension=window_bars_tour --field id=search --field by=focus
+            wb_atspi wait-focus --name Search --role 'entry,text' >/dev/null
+            timeout 8s xdotool type --delay 30 --clearmodifiers 'yard-search-check'
+            wb_atspi wait-text --name Search --role 'entry,text' --value 'yard-search-check' >/dev/null
+            shot show-view-focused
+
+            # Quit with Search open, verify session.json, and restart with same YARD_HOME.
+            wb_close_clean
+            wb_check trace search-session "$case_dir/home"
+            wb_start plain
+            trace window-bars-tour-register --minimum 2
+            wb_atspi find --name Search --role 'entry,text' >/dev/null
+            shot show-view-restored
             ;;
         *)
             printf 'Unknown window-bars case %s\n' "$case_name" >&2

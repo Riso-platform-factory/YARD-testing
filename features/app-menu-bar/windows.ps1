@@ -712,6 +712,15 @@ function Run-FeatureCase([string]$Name) {
                     throw 'Expected Unavailable Command IsEnabled=false.'
                 }
                 [void](Find-AmbMenuItem $menu 'Samples')
+                # Pointer open starts with no row highlighted: Enter does nothing; Down selects first row.
+                $f = Get-AmbFocusInfo
+                if ($f -and ($menu.items | Where-Object { ($_.GetRuntimeId() -join '.') -ceq $f.identity })) {
+                    throw "Expected no menu row focused after pointer open, got $($f | ConvertTo-Json -Compress)"
+                }
+                Send-AmbKey Return
+                [void](Wait-AmbMenu 'Run Sample')
+                Send-AmbKey Down
+                [void](Wait-AmbFocus -Name 'Run Sample')
                 [void](Capture-AmbWindow review-open)
 
                 [void](Click-AmbElement $reviewBtn)

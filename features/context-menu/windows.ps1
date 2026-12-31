@@ -544,6 +544,19 @@ function Run-CmCase([string]$Name) {
                 pointer = @{ x = $px; y = $py }; a11y_menu = $menu.items_bounds
             } | ConvertTo-Json -Depth 5 -Compress)
             Invoke-CmCheck placement (Join-Path $caseDir before-rclick.png) (Join-Path $caseDir after-rclick.png) $spec
+            # Pointer open starts with no row highlighted: Enter and Right do nothing; Down selects first row.
+            $f = Get-CmFocusInfo
+            if ($f -and ($menu.items | Where-Object { ($_.GetRuntimeId() -join '.') -ceq $f.identity })) {
+                throw "Expected no menu row focused after pointer open, got $($f | ConvertTo-Json -Compress)"
+            }
+            Send-CmKey Return
+            [void](Wait-CmMenu 'Rename')
+            Invoke-CmCheck trace menu-run-count $homePath 0
+            Send-CmKey Right
+            [void](Wait-CmMenu 'Rename')
+            Wait-CmMenuAbsent 'Mail'
+            Send-CmKey Down
+            [void](Wait-CmFocus 'Rename')
             Send-CmKey Escape
             Wait-CmMenuAbsent
 
@@ -563,6 +576,12 @@ function Run-CmCase([string]$Name) {
                 pointer = @{ x = $px; y = $py }; a11y_menu = $menu.items_bounds
             } | ConvertTo-Json -Depth 5 -Compress)
             Invoke-CmCheck placement (Join-Path $caseDir before-rclick-edge.png) (Join-Path $caseDir after-rclick-edge.png) $spec
+            $f = Get-CmFocusInfo
+            if ($f -and ($menu.items | Where-Object { ($_.GetRuntimeId() -join '.') -ceq $f.identity })) {
+                throw "Expected no menu row focused after edge pointer open, got $($f | ConvertTo-Json -Compress)"
+            }
+            Send-CmKey Up
+            [void](Wait-CmFocus 'Share')
             Send-CmKey Escape
             Wait-CmMenuAbsent
 
@@ -600,13 +619,17 @@ function Run-CmCase([string]$Name) {
             $origin = Capture-CmScreen before-menubutton
             Click-CmNode (Wait-CmNode 'Actions' 'ControlType.Button')
             Trace menu-open --field id=context-tour-menu --field via=button
-            [void](Wait-CmMenu 'Rename')
+            $menu = Wait-CmMenu 'Rename'
             Start-Sleep -Milliseconds 150
             [void](Capture-CmScreen after-menubutton)
             $spec = (@{
                 mode = 'below-trigger'; origin = $origin; window = $winRect; trigger = $ab
             } | ConvertTo-Json -Depth 5 -Compress)
             Invoke-CmCheck placement (Join-Path $caseDir before-menubutton.png) (Join-Path $caseDir after-menubutton.png) $spec
+            $f = Get-CmFocusInfo
+            if ($f -and ($menu.items | Where-Object { ($_.GetRuntimeId() -join '.') -ceq $f.identity })) {
+                throw "Expected no menu row focused after pointer button open, got $($f | ConvertTo-Json -Compress)"
+            }
 
             Click-CmNode (Wait-CmNode 'Actions' 'ControlType.Button')
             Wait-CmMenuAbsent
@@ -616,18 +639,21 @@ function Run-CmCase([string]$Name) {
             Send-CmKey Return
             Trace menu-open --field id=context-tour-menu --field via=button --minimum 2
             [void](Wait-CmMenu 'Rename')
+            [void](Wait-CmFocus 'Rename')
             Send-CmKey Escape
             Wait-CmMenuAbsent
 
             Send-CmKey Space
             Trace menu-open --field id=context-tour-menu --field via=button --minimum 3
             [void](Wait-CmMenu 'Rename')
+            [void](Wait-CmFocus 'Rename')
             Send-CmKey Escape
             Wait-CmMenuAbsent
 
             Send-CmKey Down
             Trace menu-open --field id=context-tour-menu --field via=button --minimum 4
             [void](Wait-CmMenu 'Rename')
+            [void](Wait-CmFocus 'Rename')
             Send-CmKey Escape
             Wait-CmMenuAbsent
 

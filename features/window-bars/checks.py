@@ -304,6 +304,21 @@ def check_trace(args):
         print(f"Verified session.json: side_bars={side_bars}, pages={pages}.")
         return
 
+    if mode == "search-session":
+        session_path = Path(home) / "data/session.json"
+        if not session_path.is_file():
+            raise SystemExit(f"Missing {session_path}")
+        data = json.loads(session_path.read_text(encoding="utf-8"))
+        windows = data.get("windows", [])
+        if not windows:
+            raise SystemExit(f"session.json has no windows: {data}")
+        side_bars = windows[0].get("side_bars", [])
+        left = side_bars[0] if side_bars else None
+        if not left or not left.get("open") or left.get("view") != "search":
+            raise SystemExit(f"Expected left side bar open on 'search' in session.json, got {side_bars}")
+        print(f"Verified session.json left side bar: {left}.")
+        return
+
     raise SystemExit(f"Unknown trace check mode {mode!r}")
 
 
