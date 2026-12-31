@@ -35,6 +35,10 @@ public static class TaInput {
     static extern uint MapVirtualKeyW(uint code, uint mapType);
     [DllImport("user32.dll")]
     static extern bool SetCursorPos(int x, int y);
+    [DllImport("user32.dll")]
+    public static extern bool IsIconic(IntPtr window);
+    [DllImport("user32.dll")]
+    public static extern IntPtr GetForegroundWindow();
 
     static bool IsExtended(ushort vk) {
         return vk == 0x21 || vk == 0x22 || vk == 0x23 || vk == 0x24 ||
@@ -120,7 +124,7 @@ public static class TaInput {
 }
 
 $taVk = @{
-    Return = 0x0D; Escape = 0x1B; Space = 0x20
+    Tab = 0x09; Return = 0x0D; Escape = 0x1B; Space = 0x20
     PageUp = 0x21; PageDown = 0x22; End = 0x23; Home = 0x24
     Left = 0x25; Up = 0x26; Right = 0x27; Down = 0x28
     A = 0x41; C = 0x43; V = 0x56; X = 0x58; Y = 0x59; Z = 0x5A
@@ -241,9 +245,82 @@ function Invoke-TourCheckpoint([string]$Stage) {
     Wait-TaCropOcr "notes-$Stage" (Wait-TaNode 'Notes' 'ControlType.Edit') @('--checkpoint', $Stage)
 }
 
+function Invoke-TaTraceCount([string]$HomePath) {
+    $ErrorActionPreference = 'Continue'
+    $output = & python $taChecks trace-count $HomePath 2>&1
+    if ($LASTEXITCODE -ne 0) { throw ($output -join ' ') }
+    return [int]($output -join '').Trim()
+}
+
+function Wait-TaNotesFocus([bool]$Focused) {
+    [void](Wait-Observation "Notes HasKeyboardFocus=$Focused" {
+        $el = Find-TaNode 'Notes' 'ControlType.Edit'
+        if ($el -and [bool]$el.Current.HasKeyboardFocus -eq $Focused) { $true }
+    } 8)
+}
+
+function Wait-TaCaretBlink([string]$HomePath, [int]$After, [string]$Phase, [int]$Seconds = 3) {
+    $timer = [Diagnostics.Stopwatch]::StartNew()
+    do {
+        $ErrorActionPreference = 'Continue'
+        $output = & python $taChecks trace caret-blink $HomePath $After $Phase 2>&1
+        if ($LASTEXITCODE -eq 0) {
+            Driver-Log ($output -join ' ')
+            return
+        }
+        $last = ($output -join ' ')
+        Start-Sleep -Milliseconds 150
+    } while ($timer.Elapsed.TotalSeconds -lt $Seconds)
+    throw $last
+}
+
 function Run-TaCase([string]$Name) {
     $homePath = Join-Path $caseDir home
     switch ($Name) {
+        ta-caret-blink {
+            Start-Yard $feature.tour 1
+            Trace text-area-tour-init
+            [void](Wait-TaNode 'Notes' 'ControlType.Edit')
+            Wait-TaNotesFocus $false
+
+            # Start unfocused: no caret blink line in 2 s.
+            $after = Invoke-TaTraceCount $homePath
+            Start-Sleep -Seconds 2
+            Invoke-TaCheck trace caret-blink $homePath $after none
+
+            # Focus Notes: at least 3 alternating lines in 3 s.
+            $after = Invoke-TaTraceCount $homePath
+            Click-TaNode (Wait-TaNode 'Notes' 'ControlType.Edit')
+            Wait-TaNotesFocus $true
+            Wait-TaCaretBlink $homePath $after alternating 3
+
+            # Move focus to another control: no new line in 2 s.
+            Send-TaKey Tab
+            Wait-TaNotesFocus $false
+            $after = Invoke-TaTraceCount $homePath
+            Start-Sleep -Seconds 2
+            Invoke-TaCheck trace caret-blink $homePath $after none
+
+            # Focus Notes again, then take focus away from the window.
+            Click-TaNode (Wait-TaNode 'Notes' 'ControlType.Edit')
+            Wait-TaNotesFocus $true
+            $after = Invoke-TaTraceCount $homePath
+            Wait-TaCaretBlink $homePath $after alternating 3
+
+            [void][DesktopInput]::ShowWindow($script:yardHandle, 6) # SW_MINIMIZE
+            [void](Wait-Observation 'YARD window minimized or inactive' {
+                [TaInput]::IsIconic($script:yardHandle) -or ([TaInput]::GetForegroundWindow() -ne $script:yardHandle)
+            } 5)
+            $after = Invoke-TaTraceCount $homePath
+            Start-Sleep -Seconds 2
+            Invoke-TaCheck trace caret-blink $homePath $after none
+
+            # Bring focus back to the window: blinking starts again.
+            $after = Invoke-TaTraceCount $homePath
+            [void][DesktopInput]::ShowWindow($script:yardHandle, 9) # SW_RESTORE
+            Focus-Window $script:yardHandle
+            Wait-TaCaretBlink $homePath $after alternating 3
+        }
         text-area-select-all-keeps-view {
             Start-Yard $feature.tour (Get-TourSpec $Name value)
             Trace text-area-tour-init
@@ -276,8 +353,8 @@ function Run-TaCase([string]$Name) {
             Type-TaUnicode $cafe
             Start-Sleep -Milliseconds 250
 
-            Trace text-area-edit --field kind=type --message edited
-            Trace text-area-edit --field kind=newline --message edited
+            Trace text-area-edit --level TRACE --field kind=type --message edited
+            Trace text-area-edit --level TRACE --field kind=newline --message edited
             Invoke-TaCheck trace multibyte-type $homePath 2
 
             # Confirm with Ctrl+Enter.
@@ -328,21 +405,21 @@ function Run-TaCase([string]$Name) {
             Send-TaKey End @('Ctrl')
             Send-TaKey Return
             Send-TaKey V @('Ctrl')
-            Trace text-area-edit --field kind=paste --message edited
+            Trace text-area-edit --level TRACE --field kind=paste --message edited
 
             # Select last word and cut.
             Send-TaKey Left @('Ctrl', 'Shift')
             Start-Sleep -Milliseconds 100
             Send-TaKey X @('Ctrl')
-            Trace text-area-edit --field kind=cut --message edited
+            Trace text-area-edit --level TRACE --field kind=cut --message edited
 
             # Undo cut, undo paste, redo paste.
             Send-TaKey Z @('Ctrl')
-            Trace text-area-edit --field kind=undo --message history
+            Trace text-area-edit --level TRACE --field kind=undo --message history
             Send-TaKey Z @('Ctrl')
-            Trace text-area-edit --field kind=undo --message history --minimum 2
+            Trace text-area-edit --level TRACE --field kind=undo --message history --minimum 2
             Send-TaKey Y @('Ctrl')
-            Trace text-area-edit --field kind=redo --message history
+            Trace text-area-edit --level TRACE --field kind=redo --message history
 
             $after = Read-TaValueAndText (Wait-TaNode 'Notes')
             $want = "alpha beta`ngamma delta`nalpha beta`ngamma delta"
@@ -382,7 +459,7 @@ function Run-TaCase([string]$Name) {
             Click-TaNode $notes
             Start-Sleep -Milliseconds 150
             Send-TaKey V @('Ctrl')
-            Trace text-area-edit --field kind=paste --message edited
+            Trace text-area-edit --level TRACE --field kind=paste --message edited
             $pasted = Read-TaValueAndText (Wait-TaNode 'Notes')
             if ($pasted.Value -notlike '*This area is read-only.*') {
                 throw "Expected Read-only sample text pasted into Notes, got '$($pasted.Value)'"
@@ -408,7 +485,7 @@ function Run-TaCase([string]$Name) {
 
             # Type after scrolling reveals caret and edits.
             Type-TaUnicode 'Z'
-            Trace text-area-edit --field kind=type --message edited
+            Trace text-area-edit --level TRACE --field kind=type --message edited
 
             # Load 100 KB (paragraph), Ctrl+End, type.
             Click-TaNode (Wait-TaNode 'Load 100 KB (paragraph)' 'ControlType.Button')
@@ -417,7 +494,7 @@ function Run-TaCase([string]$Name) {
             Click-TaNode (Wait-TaNode 'Notes')
             Send-TaKey End @('Ctrl')
             Type-TaUnicode '!'
-            Trace text-area-edit --field kind=type --message edited --minimum 2
+            Trace text-area-edit --level TRACE --field kind=type --message edited --minimum 2
 
             # Clear restores empty value and placeholder.
             Click-TaNode (Wait-TaNode 'Clear' 'ControlType.Button')

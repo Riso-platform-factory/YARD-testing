@@ -19,14 +19,16 @@
       "tree-view-lazy-smoke",
       "tree-view-selection-smoke",
       "tree-view-empty-smoke",
-      "tree-view-large-reveal"
+      "tree-view-large-reveal",
+      "tree-view-edit"
     ],
     "windows": [
       "tree-view-large-smoke",
       "tree-view-lazy-smoke",
       "tree-view-selection-smoke",
       "tree-view-empty-smoke",
-      "tree-view-large-reveal"
+      "tree-view-large-reveal",
+      "tree-view-edit"
     ]
   },
   "runner": {
@@ -91,6 +93,10 @@
           "screen": "0 nodes"
         }
       ]
+    },
+    "tree-view-edit": {
+      "value": "edit",
+      "steps": []
     },
     "tree-view-large-reveal": {
       "value": "large",

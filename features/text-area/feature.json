@@ -15,7 +15,8 @@
       "ta-select-clipboard-undo",
       "ta-readonly-load-scroll-clear",
       "ta-ime",
-      "text-area-select-all-keeps-view"
+      "text-area-select-all-keeps-view",
+      "ta-caret-blink"
     ],
     "windows": [
       "ta-inactive",
@@ -23,7 +24,8 @@
       "ta-select-clipboard-undo",
       "ta-readonly-load-scroll-clear",
       "ta-ime",
-      "text-area-select-all-keeps-view"
+      "text-area-select-all-keeps-view",
+      "ta-caret-blink"
     ]
   },
   "runner": {
@@ -87,6 +89,7 @@
     }
   },
   "lifecycle_trace_targets": [
-    "yard_ui::text_area"
+    "yard_ui::text_area",
+    "yard_ui::text_input::blink"
   ]
 }

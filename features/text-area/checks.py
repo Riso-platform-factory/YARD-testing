@@ -220,12 +220,49 @@ def load_trace(home):
     return rows
 
 
+def caret_blink_events(rows, after=0):
+    return [
+        r for idx, r in enumerate(rows, 1)
+        if idx > after
+        and r.get("kind") == "line"
+        and r.get("level") == "TRACE"
+        and r.get("target") == "yard_ui::text_input::blink"
+        and r.get("message") == "caret blink"
+    ]
+
+
+def check_caret_blink(rows, after, phase):
+    blinks = caret_blink_events(rows, after)
+    states = [r.get("fields", {}).get("on") for r in blinks]
+    if phase == "none":
+        if blinks:
+            raise ValueError(f"Expected no caret blink lines after record {after}, found {len(blinks)}: {states}")
+        return f"Verified no caret blink lines after record {after}."
+    if phase == "alternating":
+        if len(blinks) < 3:
+            raise ValueError(f"Expected at least 3 caret blink lines after record {after}, found {len(blinks)}: {states}")
+        if not all(isinstance(state, bool) for state in states):
+            raise ValueError(f"Expected boolean 'on' field on every caret blink line, found {states}")
+        if not all(a != b for a, b in zip(states, states[1:])):
+            raise ValueError(f"Expected alternating 'on' values on caret blink lines, found {states}")
+        return f"Verified {len(blinks)} alternating caret blink lines after record {after}: {states}"
+    raise ValueError(f"Unknown caret-blink phase {phase!r}")
+
+
 def check_trace(args):
     mode, home = args[0], args[1]
     rows = load_trace(home)
     groups = [r for r in rows if r.get("kind") == "group-start"]
     events = [r for r in rows if r.get("kind") == "line"]
     group_by_id = {g["id"]: g for g in groups}
+
+    if mode == "caret-blink":
+        after, phase = int(args[2]), args[3]
+        try:
+            print(check_caret_blink(rows, after, phase))
+        except ValueError as error:
+            raise SystemExit(str(error)) from error
+        return
 
     if mode == "inactive":
         if any(g.get("name") == "text-area-tour-init" for g in groups):
@@ -285,6 +322,8 @@ def main():
         check_ocr(sys.argv[2:])
     elif cmd == "diff-images":
         check_diff_images(sys.argv[2:])
+    elif cmd == "trace-count":
+        print(len(load_trace(sys.argv[2])))
     elif cmd == "trace":
         check_trace(sys.argv[2:])
     else:
