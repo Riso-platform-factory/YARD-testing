@@ -1,12 +1,12 @@
 # keyboard-navigation runner coverage
 
-YARD `bdebd49128415c26965bdf5b61bab13130fecd27`.
+YARD `b00443d1000d2a167c900af75107b5170d7f93a8`.
 
 On Linux and Windows, kbnav-palette-and-settings retains the palette Tab/Shift+Tab query-focus check. Opening Settings now requires a page pane and focused search, then Tab must visit at least three distinct controls. The separate kbnav-modal case still tests actual tour modals; it is not a Settings modal. The new settings-page feature checks Escape retention and previous-input focus restoration after Ctrl+W.
 
 A person still judges focus-ring appearance throughout Settings, complete traversal of structured list/map actions, narrow layouts, and spoken navigation in VoiceOver, Narrator and Orca.
 
-S47 runner update, YARD `bdebd49128415c26965bdf5b61bab13130fecd27`:
+S47 runner update, YARD `b00443d1000d2a167c900af75107b5170d7f93a8`:
 
 - The root no longer has a page tab; page tours started with a variable have the left side bar closed with `Toggle Left Side Bar` in the title bar and the `Tours` icon in the Activity Bar.
 - `F6` enters the Title Bar on `Toggle Left Side Bar`, then `Tab` visits `Keyboard navigation` (active page tab), `Tours` (Activity Bar icon), the tour's `Cases` tab, and the card controls in drawing order (and `Shift+Tab` walks the exact reverse). `kbnav-controls`, `kbnav-dropdown`, `kbnav-modal`, and `kbnav-composites` assert this order on initial entry and forward/backward wrapping.
