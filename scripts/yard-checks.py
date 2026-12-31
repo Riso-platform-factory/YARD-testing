@@ -246,8 +246,8 @@ def commands(data, job):
     if job["kind"] == "lint" or job.get("lint"):
         if job["system"] == "linux":
             yield ["cargo", "fmt", "--all", "--check"], "", "", {}
-        yield ["cargo", "clippy", "--workspace", "--all-targets", "--", "-D", "warnings"], "", "", {}
-        yield ["cargo", "clippy", "--workspace", "--lib", "--bins", "--", "-D",
+        yield ["cargo", "clippy", "--workspace", "--all-targets", "--keep-going", "--", "-D", "warnings"], "", "", {}
+        yield ["cargo", "clippy", "--workspace", "--lib", "--bins", "--keep-going", "--", "-D",
                "clippy::disallowed_methods"], "", "", {}
         yield ["cargo", "check", "-p", "yard", "--no-default-features"], "", "", {}
     if job["kind"] == "app" or job.get("app"):
@@ -479,7 +479,7 @@ def counts(expected, run, passed, failed, ignored=0):
 def aggregate(data, results, statuses, problems):
     report = dict(yard_ref=data["yard_ref"], mode=data["mode"], errors=problems, systems={},
                   jobs={}, failures=[], stages=[], diagnostics=[], skips=[], ignored=[], inventory=data["inventory"])
-    first_errors = {}
+    command_errors = {}
     if statuses is None:
         report["errors"].append("GitHub job conclusions unavailable")
     for system in data["systems"]:
@@ -518,8 +518,10 @@ def aggregate(data, results, statuses, problems):
                     run["diagnostic"] = clean_diagnostic(run["diagnostic"])
                     report["diagnostics"].append(dict(job=key, command=run["command"], text=run["diagnostic"]))
                 if run["exit_code"]:
-                    group = first_errors.setdefault(first_error(run), set())
-                    group.add(f"{system} {name or ' '.join(run['command'])}")
+                    messages = diagnostic_errors(run) if run["command"][:2] == ["cargo", "clippy"] else [first_error(run)]
+                    for message in messages:
+                        group = command_errors.setdefault(message, set())
+                        group.add(f"{system} {name or ' '.join(run['command'])}")
                 if not name:
                     continue
                 coverage = packages.setdefault(name, set())
@@ -562,7 +564,7 @@ def aggregate(data, results, statuses, problems):
             targets=counts(sum(map(len, inventory.values())) * variants, stats["targets_run"],
                            stats["targets_passed"], stats["targets_failed"], stats["targets_ignored"]),
             tests={f: stats[f] for f in ("passed", "failed", "ignored")})
-    report["command_errors"] = {error: sorted(hits) for error, hits in first_errors.items()}
+    report["command_errors"] = {error: sorted(hits) for error, hits in command_errors.items()}
     report["passed"] = bool(data["systems"]) and not report["errors"]
     return report
 
@@ -693,7 +695,11 @@ def failure_index(report):
             failures.add((system, "job", key, error))
         for run in job.get("runs", []):
             package, feature = run["package"], run["features"]
-            command = (system, "command", package or " ".join(run["command"]), feature)
+            # Keep the same check identity when comparing with runs before --keep-going.
+            cmd = run["command"]
+            if cmd[:2] == ["cargo", "clippy"]:
+                cmd = [arg for arg in cmd if arg != "--keep-going"]
+            command = (system, "command", package or " ".join(cmd), feature)
             rows = run.get("targets", {})
             checked.add(command)
             if run["exit_code"] and not any(t["failures"] for t in rows.values()):

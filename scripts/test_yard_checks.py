@@ -1,6 +1,7 @@
 """Offline checks. No Rust compilation, GitHub credentials or network needed."""
 
 from collections import Counter
+from copy import deepcopy
 import importlib.util
 import io
 import json
@@ -93,7 +94,10 @@ class Checks(unittest.TestCase):
                 if j["packages"]:
                     self.assertEqual(next(checks.commands(data, j))[0], ["cargo", "fetch", "--locked"])
             self.assertEqual(sum(c[0][1] == "fmt" for c in commands), int(system == "linux"))
-            self.assertEqual(sum(c[0][1] == "clippy" for c in commands), 2)
+            lints = [cmd for cmd, *_ in commands if cmd[1] == "clippy"]
+            self.assertEqual(len(lints), 2)
+            for cmd in lints:
+                self.assertIn("--keep-going", cmd[:cmd.index("--")])
             for feature in checks.FEATURES["full"]:
                 actual = Counter()
                 for cmd, p, f, targets in commands:
@@ -320,6 +324,25 @@ test result: FAILED. 0 passed; 2 failed; 0 ignored; 0 measured;
         self.assertIn("error: another error", page)
         self.assertNotIn("Compiling", page)
         self.assertNotIn("Downloading", page)
+
+    def test_clippy_groups_all_crate_errors_and_compares_with_older_runs(self):
+        data = self.quick()
+        results, statuses = self.success(data)
+        lints = [r for r in results["linux-lint"]["runs"] if r["command"][1] == "clippy"]
+        for run in lints:
+            run.update(exit_code=101, diagnostic="error: shared\nerror: could not compile `one`")
+        before = deepcopy(checks.aggregate(data, results, statuses, []))
+        for run in before["jobs"]["linux-lint"]["runs"]:
+            if run["command"][1] == "clippy":
+                run["command"].remove("--keep-going")
+        lints[0]["diagnostic"] += "\nerror: second crate\nerror: could not compile `two`"
+        after = checks.aggregate(data, results, statuses, [])
+        commands = ["linux " + " ".join(r["command"]) for r in lints]
+        self.assertEqual(after["command_errors"], {
+            "error: shared": sorted(commands), "error: second crate": commands[:1]})
+        changes = checks.compare_reports(before, after)
+        self.assertEqual([row[-1] for row in changes["New failures"]], ["error: second crate"])
+        self.assertFalse(changes["Not rechecked"])
 
     def test_group_by_test_and_compare_by_feature_and_system(self):
         data = self.full()
