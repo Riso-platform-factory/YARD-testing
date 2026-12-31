@@ -28,15 +28,5 @@
       "overwrite",
       "cancel"
     ]
-  },
-  "expected_errors": {
-    "linux": {
-      "no-portal": [
-        {
-          "target": "yard_shell::dev::file_dialog",
-          "message": "could not show file dialog: Couldn't open file picker due to missing xdg-desktop-portal implementation."
-        }
-      ]
-    }
   }
 }

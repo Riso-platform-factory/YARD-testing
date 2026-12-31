@@ -76,11 +76,11 @@ function Confirm-RunValue([string]$Expected = '') {
     $pattern = '^\s*' + [regex]::Escape($identifier) + '\s+REG_SZ\s+(.*)$'
     foreach ($line in $output) {
         if ($line -match $pattern -and $Matches[1] -ceq $Expected) {
-            Driver-Log "reg query: $($line.Trim())"
+            Driver-Log 'reg query confirmed the expected quoted executable.'
             return
         }
     }
-    throw "The Run value does not match the quoted running executable: $($output -join ' ')"
+    throw 'The Run value does not match the expected quoted executable.'
 }
 
 function Confirm-ApprovalBytes($Key, [byte[]]$Expected) {
@@ -139,8 +139,12 @@ function Invoke-AutostartCase([string]$Name) {
         Confirm-RunValue
         Start-Yard $feature.tour '1'
         $executable = $script:app.MainModule.FileName
-        [IO.File]::WriteAllLines((Join-Path $caseDir privacy-paths.txt),
-            [string[]]@($executable, $env:USERPROFILE, $HOME, $env:YARD_HOME))
+        $privatePaths = @($executable, $env:USERPROFILE, $HOME, $env:YARD_HOME)
+        if ($Name -eq 'path-mismatch') {
+            $oldExecutable = 'C:\old\yard.exe'
+            $privatePaths += $oldExecutable
+        }
+        [IO.File]::WriteAllLines((Join-Path $caseDir privacy-paths.txt), [string[]]$privatePaths)
         $command = '"' + $executable + '"'
         Trace autostart-status --field extension=autostart_tour --message checked --event-field status=Disabled
         Read-AutostartCard buttons card
@@ -189,6 +193,25 @@ function Invoke-AutostartCase([string]$Name) {
                 $approval.DeleteValue($identifier, $true)
                 $approvalWritten = $false
                 Stop-AutostartNormally
+            }
+            'path-mismatch' {
+                Invoke-AutostartChange enable Enable Enabled
+                Confirm-RunValue $command
+                # reg.exe needs literal quotes in the REG_SZ data on Windows PowerShell 5.1.
+                $data = '\"' + $oldExecutable + '\"'
+                $write = Start-Process reg.exe -ArgumentList @('add', "HKCU\$runKey", '/v', $identifier,
+                    '/t', 'REG_SZ', '/d', $data, '/f') -NoNewWindow -Wait -PassThru
+                if ($write.ExitCode -ne 0) { throw "reg add failed with code $($write.ExitCode)." }
+                $oldCommand = '"' + $oldExecutable + '"'
+                Confirm-RunValue $oldCommand
+                Click-AutostartCard refresh Refresh
+                Trace autostart-status --field extension=autostart_tour --message checked --event-field status=PathMismatch
+                Confirm-AutostartCard refresh PathMismatch
+                Confirm-RunValue $oldCommand
+                Invoke-AutostartChange repair Enable Enabled 2
+                Confirm-RunValue $command
+                Stop-AutostartNormally
+                Confirm-RunValue $command
             }
             'quit-cleanup' {
                 Invoke-AutostartChange enable Enable Enabled

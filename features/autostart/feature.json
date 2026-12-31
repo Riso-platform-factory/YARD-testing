@@ -7,7 +7,7 @@
   "check_trace_errors": true,
   "issues": {"linux": 0, "windows": 0},
   "cases": {
-    "linux": ["enable-disable", "hidden-and-malformed", "quit-cleanup", "privacy-and-errors"],
-    "windows": ["enable-disable", "startup-approved", "quit-cleanup", "privacy-and-errors"]
+    "linux": ["enable-disable", "hidden-and-malformed", "path-mismatch", "quit-cleanup", "privacy-and-errors"],
+    "windows": ["enable-disable", "startup-approved", "path-mismatch", "quit-cleanup", "privacy-and-errors"]
   }
 }

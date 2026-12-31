@@ -25,6 +25,7 @@ autostart_start() {
     start_app
     executable=$(readlink -f "/proc/$app_pid/exe")
     printf '%s\n' "$executable" "$HOME" "$YARD_HOME" > privacy-paths.txt
+    if [[ $case_name == path-mismatch ]]; then printf '%s\n' "$old_executable" >> privacy-paths.txt; fi
     trace autostart-status --field extension=autostart_tour --message checked --event-field "status=Disabled"
     wait_until 10 autostart_capture buttons card
     autostart_status initial Disabled
@@ -36,12 +37,17 @@ autostart_updated() {
         --message updated --event-field "status=$status" --minimum "$minimum"
 }
 
-autostart_action() {
-    local step=$1 label=$2 status=$3 enabled=$4 minimum=$5 point x y
+autostart_click() {
+    local step=$1 label=$2 point x y
     point=$(wait_until 10 autostart_capture "$step-button" button "$label")
     read -r x y <<< "$point"
     timeout 5s xdotool mousemove --window "$yard_window" "$x" "$y" click 1
     printf 'Clicked %s\n' "$label"
+}
+
+autostart_action() {
+    local step=$1 label=$2 status=$3 enabled=$4 minimum=$5
+    autostart_click "$step" "$label"
     autostart_updated "$enabled" "$status" "$minimum"
     autostart_status "$step" "$status"
 }
@@ -119,6 +125,22 @@ autostart_case() {
             autostart_check desktop check "$entry" "$executable"
             cp -- "$entry" "$case_dir/replaced.desktop"
             autostart_quit
+            ;;
+        path-mismatch)
+            local old_executable=/old/yard
+            autostart_start
+            autostart_action enable Enable Enabled True 1
+            autostart_check desktop check "$entry" "$executable"
+            sed "s|^Exec=.*|Exec=\"$old_executable\"|" "$entry" > "$case_dir/mismatch.desktop"
+            cp -- "$case_dir/mismatch.desktop" "$entry"
+            autostart_click refresh Refresh
+            trace autostart-status --field extension=autostart_tour --message checked --event-field status=PathMismatch
+            autostart_status refresh PathMismatch
+            cmp -- "$case_dir/mismatch.desktop" "$entry"
+            autostart_action repair Enable Enabled True 2
+            autostart_check desktop check "$entry" "$executable"
+            autostart_quit
+            autostart_check desktop check "$entry" "$executable"
             ;;
         quit-cleanup)
             autostart_start

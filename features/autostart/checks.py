@@ -29,6 +29,11 @@ def screen(engine, image, mode, expected):
             rows.setdefault(key, []).append(word)
     lines = [words(" ".join(word["text"] for word in row)) for row in rows.values()]
     if mode == "status":
+        if expected == "PathMismatch":
+            text = " ".join(word for line in lines for word in line)
+            if re.search(r"\bpath\s*mismatch click enable to use this copy at login\b", text):
+                return
+            raise SystemExit(f"{image.name}: expected PathMismatch and repair instruction; OCR read {lines!r}")
         status = r"needs\s*approval" if expected == "NeedsApproval" else re.escape(expected.casefold())
         pattern = re.compile(r"^launch at login " + status + r"\b")
         # The refusal card can show an explanation after the status. OCR

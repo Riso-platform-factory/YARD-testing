@@ -2,6 +2,8 @@
 
 import re
 
+from logs import diagnostic_paths, lifecycle_paths, read_log_text
+
 
 AUDIT = "privacy-and-errors"
 LOG_LINE = re.compile(r"^\S+\s+(TRACE|DEBUG|INFO|WARN|ERROR)\s+\[([^]]+)\]\s+(.*)$")
@@ -25,6 +27,23 @@ def audit_process(report, directory, wanted, coverage, evidence, failures):
             failures.append(f"{path.relative_to(report.ROOT).as_posix()}:{number} contains a private path")
 
     logs = directory / "home/logs"
+    if label == "path-mismatch":
+        # The drivers record the running executable first and append the stale
+        # program last. Other groups legitimately record files under YARD_HOME.
+        if len(sensitive) < 4:
+            coverage.append(f"{label}: missing executable or fixture path")
+        else:
+            programs = (sensitive[0], sensitive[-1])
+            paths = [*diagnostic_paths(logs), *lifecycle_paths(logs),
+                     directory / "stdout.log", directory / "stderr.log"]
+            for path in paths:
+                if not path.is_file():
+                    continue
+                for number, line in enumerate(read_log_text(path).splitlines(), 1):
+                    if any(program in normalized(line) for program in programs):
+                        failures.append(f"{path.relative_to(report.ROOT).as_posix()}:{number} contains an executable path")
+                        break
+
     trace = logs / "lifecycle.jsonl"
     found = False
     for number, (_, group), event in report.trace_lines(trace):
@@ -109,6 +128,7 @@ def rows(report, feature, os_name):
         if os_name == "windows":
             detail = "Observed checked, updated, and refused in the trace."
         detail += " No private paths in autostart events or error text and no unlisted ERROR."
+        detail += " Neither executable path appeared in the path-mismatch logs."
 
     build_log = report.ROOT / f"build-{feature['build_log']}.log"
     if all("Checkout or build failed." in case["detail"] for case in cases) and build_log.is_file():

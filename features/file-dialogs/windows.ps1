@@ -3,9 +3,7 @@ function File-Trace {
 }
 
 function Assert-Chosen([string[]]$Paths) {
-    $options = @('--message', 'chosen')
-    foreach ($path in $Paths) { $options += @('--path', $path) }
-    File-Trace @options
+    File-Trace --message chosen --event-field "count=$($Paths.Count)" --event-field outcome=chosen
     Read-Card card $Paths
 }
 
@@ -119,7 +117,7 @@ function File-Case([string]$Name) {
     }
     $diagnostic = Join-Path $env:YARD_HOME 'logs/yard.log'
     [void](Wait-Observation 'yard.log' { Test-Path -LiteralPath $diagnostic })
-    $errors = Select-String -LiteralPath $diagnostic -Pattern 'error.*could not show file dialog:'
+    $errors = Select-String -LiteralPath $diagnostic -Pattern '(warn|error).*could not show file dialog:'
     if ($errors) { throw ($errors -join ' ') }
     Driver-Log 'yard.log contains no chooser error'
 }

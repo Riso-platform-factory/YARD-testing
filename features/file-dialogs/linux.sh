@@ -6,12 +6,7 @@ file_trace() {
 }
 
 chosen() {
-    local path
-    local args=()
-    for path in "$@"; do
-        args+=(--path "$path")
-    done
-    file_trace --message chosen "${args[@]}"
+    file_trace --message chosen --event-field "count=$#" --event-field outcome=chosen
     card card "$@"
 }
 
@@ -39,9 +34,8 @@ file_case() {
     file_trace --message shown
 
     if [[ $case_name == no-portal ]]; then
-        file_trace --level ERROR --message 'could not show file dialog:'
-        wait_until 5 grep -Ein 'error.*could not show file dialog:' home/logs/yard.log
-        card card cancelled
+        file_trace --level WARN --message 'could not show file dialog: unavailable'
+        card card 'No file chooser is available. On Linux, install xdg-desktop-portal and the backend for your desktop.' --wrapped-phrase
         return
     fi
 
@@ -103,7 +97,7 @@ file_case() {
             ;;
     esac
     wait_until 5 test -f home/logs/yard.log
-    if grep -Ein 'error.*could not show file dialog:' home/logs/yard.log; then
+    if grep -Ein '(warn|error).*could not show file dialog:' home/logs/yard.log; then
         return 1
     fi
     printf 'yard.log contains no chooser error\n'
