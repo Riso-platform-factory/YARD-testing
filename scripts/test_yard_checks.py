@@ -1,0 +1,319 @@
+"""Offline checks. No Rust compilation, GitHub credentials or network needed."""
+
+from collections import Counter
+import importlib.util
+import json
+import os
+from pathlib import Path
+import tempfile
+import unittest
+from unittest.mock import patch
+
+spec = importlib.util.spec_from_file_location("checks", Path(__file__).with_name("yard-checks.py"))
+checks = importlib.util.module_from_spec(spec)
+spec.loader.exec_module(checks)
+SHA = "a" * 40
+EMPTY = "\nrunning 0 tests\n\ntest result: ok. 0 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out;\n"
+STAGES = """     Running tests/stages.rs (target/debug/deps/stages-123)
+running 2 tests
+test what_is_outside_dev_is_in_production ... FAILED
+test other ... ignored, needs desktop
+
+failures:
+
+---- what_is_outside_dev_is_in_production stdout ----
+thread 'what_is_outside_dev_is_in_production' panicked at app/yard/tests/stages.rs:252:
+production code is not as the user approved it.
+  rule 8: yard_ui/foo: crates/yard_ui/src/foo.rs fingerprint differs
+  rule 8: yard_ui/bar: crates/yard_ui/src/bar.rs is gone
+
+failures:
+    what_is_outside_dev_is_in_production
+
+test result: FAILED. 0 passed; 1 failed; 1 ignored; 0 measured; 0 filtered out;
+"""
+
+
+class Checks(unittest.TestCase):
+    def setUp(self):
+        directory = tempfile.TemporaryDirectory(dir=".")
+        self.addCleanup(directory.cleanup)
+        self.folder = Path(directory.name)
+        self.meta = dict(packages=[], workspace_members=[])
+        self.package("yard", ["stages"])
+
+    def package(self, name, tests, units=False, custom=False):
+        path = self.folder / (name + ".toml")
+        path.write_text('[[test]]\nname = "own"\nharness = false\n' if custom else "")
+        targets = [dict(name=t, kind=["test"], test=True, doctest=False,
+                        src_path=str(self.folder / "tests" / (t + ".rs"))) for t in tests]
+        if units:
+            for kind in ["lib", "bin"]:
+                targets.append(dict(name=name, kind=[kind], test=True, doctest=kind == "lib",
+                                    src_path=str(self.folder / "src" / (kind + ".rs"))))
+        self.meta["packages"].append(dict(name=name, id=name, manifest_path=str(path), targets=targets))
+        self.meta["workspace_members"].append(name)
+
+    def full(self):
+        return checks.plan(self.meta, SHA, "full", [], list(checks.RUNNERS))
+
+    def test_inputs(self):
+        for sha in ["main", "a"*39, "a"*41, "0"*39+"z", SHA+"\n", SHA+";ls"]:
+            with self.assertRaises(ValueError):
+                checks.validate(sha, "full", [], ["linux"])
+        for mode, packages, systems in [
+            ("full", ["yard"], ["linux"]), ("quick", [], ["macos"]),
+            ("quick", ["absent"], ["windows"]), ("quick", ["yard", "yard"], ["linux"]),
+            ("quick", ["--workspace"], ["linux"]), ("quick", ["yard;ls"], ["linux"]),
+            ("full", [], []), ("full", [], ["linux", "linux"]), ("full", [], ["ubuntu"]),
+            ("something", [], ["macos"]),
+        ]:
+            with self.assertRaises(ValueError):
+                checks.plan(self.meta, SHA, mode, packages, systems)
+
+    def test_exactly_once_per_system_and_feature(self):
+        big = ["t" + str(i) for i in range(301)]
+        self.package("new-package", big + ["own"], units=True, custom=True)
+        self.package("empty", [])
+        for i in range(9):
+            self.package(f"lib{i}", [], units=True)
+        data = self.full()
+        jobs = data["jobs"]
+        self.assertLessEqual(len(jobs), 18)
+        self.assertLessEqual(sum(j["system"] == "macos" for j in jobs.values()), 5)
+        self.assertEqual(sum(j["kind"] == "app" for j in jobs.values()), 1)
+        for system in checks.RUNNERS:
+            group = [j for j in jobs.values() if j["system"] == system]
+            self.assertCountEqual([p for j in group for p in j["packages"]], self.meta["workspace_members"])
+            commands = [c for j in group for c in checks.commands(data, j)]
+            self.assertEqual(sum(c[0][1] == "fmt" for c in commands), int(system == "linux"))
+            self.assertEqual(sum(c[0][1] == "clippy" for c in commands), 2)
+            for feature in checks.FEATURES["full"]:
+                actual = Counter()
+                for cmd, p, f, targets in commands:
+                    if f != feature:
+                        continue
+                    self.assertEqual(cmd[:6], ["cargo", "test", "--locked", "--no-fail-fast", "-p", p])
+                    self.assertEqual("--no-default-features" in cmd, f != "default")
+                    self.assertLessEqual(cmd.count("--test"), checks.BATCH[system])
+                    actual.update((p, key) for key in targets)
+                    if p == "new-package":
+                        for key in targets:
+                            kind, name = key.split(":")
+                            if kind == "test":
+                                self.assertIn(name, cmd)
+                            else:
+                                self.assertIn("--bins" if kind == "bin" else "--" + kind, cmd)
+                expected = {(p["name"], t["kind"][0] + ":" + t["name"])
+                            for p in self.meta["packages"] for t in p["targets"]}
+                expected.update((p["name"], "doc:" + p["name"]) for p in self.meta["packages"]
+                                if any(t["doctest"] for t in p["targets"]))
+                self.assertEqual(actual, Counter(expected))
+
+    def quick(self):
+        return checks.plan(self.meta, SHA, "quick", ["yard"], ["linux"])
+
+    def success(self, data):
+        results, statuses = {}, {}
+        for key, job in data["jobs"].items():
+            runs = []
+            for cmd, name, feature, ts in checks.commands(data, job):
+                targets = checks.parse_tests("     Running tests\\stages.rs (C:\\t.exe)\n" + EMPTY, ts) if ts else {}
+                runs.append(dict(command=cmd, package=name, features=feature, targets=targets, exit_code=0))
+            results[key] = dict(job=key, yard_ref=SHA, finished=True, minimum_free_bytes=2**31,
+                                runs=runs, errors=[])
+            statuses[key] = dict(conclusion="success", started_at="2026-12-01T00:00:00Z",
+                                 completed_at="2026-12-01T00:02:00Z")
+        return results, statuses
+
+    def test_quick_empty_harness_and_timing(self):
+        self.package("unselected", ["x"])
+        data = self.quick()
+        self.assertEqual(list(data["inventory"]), ["yard"])
+        self.assertEqual(data["features"], ["default"])
+        report = checks.aggregate(data, *self.success(data), [])
+        self.assertTrue(report["passed"])
+        system = report["systems"]["linux"]
+        self.assertEqual(system["targets"]["run"], 1)
+        self.assertEqual(system["tests"]["passed"], 0)
+        self.assertEqual(report["jobs"]["linux-test-1"]["seconds"], 120)
+        self.assertIn("2.0", checks.summary(report))
+
+    def test_missing_cancelled_disk_and_time(self):
+        for reason in ("cancelled", "timed_out", "out of disk", "missing", "partial", "target"):
+            data = self.quick()
+            results, statuses = self.success(data)
+            key = "linux-test-1"
+            if reason == "missing":
+                del results[key], statuses[key]
+            elif reason == "target":
+                results[key]["runs"][0]["targets"] = {}
+            elif reason == "partial":
+                results[key]["finished"] = False
+            elif reason == "out of disk":
+                results[key]["errors"].append(reason)
+            else:
+                statuses[key]["conclusion"] = reason
+            report = checks.aggregate(data, results, statuses, [])
+            self.assertFalse(report["passed"], reason)
+            self.assertEqual(report["systems"]["linux"]["jobs"]["failed"], 1)
+            self.assertIn(key, checks.summary(report))
+
+    def test_panics_stages_and_lints(self):
+        data = self.quick()
+        results, statuses = self.success(data)
+        run = results["linux-test-1"]["runs"][0]
+        run.update(exit_code=101, targets=checks.parse_tests(STAGES, data["inventory"]["yard"]))
+        for lint in results["linux-lint"]["runs"]:
+            lint.update(exit_code=1, diagnostic="error in <crate>")
+        report = checks.aggregate(data, results, statuses, [])
+        self.assertFalse(report["passed"])
+        self.assertEqual(report["stages"][0]["files"], ["crates/yard_ui/src/foo.rs", "crates/yard_ui/src/bar.rs"])
+        self.assertEqual(len(report["diagnostics"]), 4)
+        failure = report["failures"][0]
+        self.assertIn("panicked at", failure["panic"])
+        self.assertEqual([failure[k] for k in ("package", "target", "features", "system")],
+                         ["yard", "test:stages", "default", "linux"])
+        self.assertEqual(report["systems"]["linux"]["tests"], dict(passed=0, ignored=1, failed=1))
+        self.assertIn("&lt;crate&gt;", checks.summary(report))
+        self.assertIn("needs desktop", checks.summary(report))
+
+    def test_empty_package_is_still_run(self):
+        self.package("empty", [])
+        data = checks.plan(self.meta, SHA, "quick", ["empty"], ["linux"])
+        results, statuses = self.success(data)
+        report = checks.aggregate(data, results, statuses, [])
+        self.assertTrue(report["passed"])
+        self.assertEqual(report["systems"]["linux"]["packages"]["passed"], 1)
+        self.assertEqual(report["systems"]["linux"]["targets"]["expected"], 0)
+
+    def test_multiple_failures_have_separate_panic_messages(self):
+        output = """     Running tests/two.rs (bin)
+test one ... FAILED
+test two ... FAILED
+---- one stdout ----
+panic first
+---- two stdout ----
+panic second
+failures:
+test result: FAILED. 0 passed; 2 failed; 0 ignored; 0 measured;
+"""
+        row = checks.parse_tests(output, {"test:two": "tests/two.rs"})["test:two"]
+        self.assertEqual([f["panic"] for f in row["failures"]], ["panic first", "panic second"])
+        self.assertTrue(row["complete"])
+
+    def test_custom_doc_and_incomplete(self):
+        output = ("     Running tests/own.rs (bin)\ntest scenario ... ok\n"
+                  "     Running tests/unstarted.rs (other)\n   Doc-tests yard\n" + EMPTY)
+        rows = checks.parse_tests(output, {"test:own": "tests/own.rs", "test:other": "tests/unstarted.rs",
+                                           "doc:yard": None}, ["test:own"])
+        self.assertEqual(rows["test:own"]["passed"], 1)
+        self.assertFalse(rows["test:other"]["complete"])
+        self.assertTrue(rows["doc:yard"]["complete"])
+        silent = checks.parse_tests("     Running tests/own.rs (bin)\n", {"test:own": "own.rs"}, ["test:own"])
+        self.assertTrue(silent["test:own"]["complete"])
+
+    def test_absent_plan_and_malformed_artifact(self):
+        report = checks.collect(self.folder, {}, [], SHA, "full")
+        self.assertFalse(report["passed"])
+        checks.write(self.folder / "plan.json", self.quick())
+        checks.write(self.folder / "linux-lint.json", {"finished": True})
+        self.assertFalse(checks.collect(self.folder, {}, [], SHA, "quick")["passed"])
+
+    def test_cleanup_confined_to_test_outputs(self):
+        target = self.folder.resolve()
+        group = target / "debug/build/yard/abc/out"
+        group.mkdir(parents=True)
+        other = target / "outside-1234567890123456"
+        other.touch()
+        checks.remove_binaries(target, "yard", f"     Running tests/a.rs ({other})\n")
+        self.assertFalse(group.exists())
+        self.assertTrue(other.exists())
+
+    def test_no_retry_and_continue_after_failure(self):
+        data = checks.plan(self.meta, SHA, "full", [], ["linux"])
+        key = "linux-test-1"
+        checks.write(self.folder / "plan.json", data)
+        env = dict(JOB_ID=key, CARGO_TARGET_DIR=str(self.folder.resolve()))
+        success = "     Running tests/stages.rs (bin)\n" + EMPTY
+        with patch.object(checks, "DATA", self.folder), patch.dict(os.environ, env), \
+                patch.object(checks.subprocess, "check_output", return_value=SHA), \
+                patch.object(checks, "free_disk", return_value=2**34), \
+                patch.object(checks, "execute", side_effect=[(101, STAGES), (0, success)]) as execute, \
+                patch("builtins.print"):
+            self.assertTrue(checks.run_job())
+        self.assertEqual(execute.call_count, 2)
+        result = checks.read(self.folder / (key + ".json"))
+        self.assertTrue(result["finished"])
+        self.assertEqual([r["features"] for r in result["runs"]], ["default", "no-default-features"])
+        self.assertEqual([r["exit_code"] for r in result["runs"]], [101, 0])
+
+    def test_app_archive_preserves_mode(self):
+        data = self.full()
+        checks.write(self.folder / "plan.json", data)
+        binary = self.folder / "debug/yard"
+        binary.parent.mkdir()
+        binary.write_text("executable")
+        binary.chmod(0o755)
+        env = dict(JOB_ID="macos-app", CARGO_TARGET_DIR=str(self.folder.resolve()))
+        saved = Path.cwd()
+        try:
+            os.chdir(self.folder)
+            with patch.object(checks, "DATA", Path.cwd()), patch.dict(os.environ, env), \
+                    patch.object(checks.subprocess, "check_output", return_value=SHA), \
+                    patch.object(checks, "free_disk", side_effect=lambda job: job.setdefault("minimum_free_bytes", 2**34)), \
+                    patch.object(checks, "execute", return_value=(0, "")), patch("builtins.print"):
+                self.assertFalse(checks.run_job())
+            with checks.tarfile.open(f"yard-{SHA}.tar") as archive:
+                self.assertEqual(archive.getnames(), ["yard"])
+                self.assertTrue(archive.getmember("yard").mode & 0o111)
+        finally:
+            os.chdir(saved)
+
+    def test_helper_recovers_cancelled_run_without_report(self):
+        def download(cmd):
+            if "--pattern" in cmd:
+                plan = Path(cmd[cmd.index("--dir")+1]) / "yard-result-plan/plan.json"
+                checks.write(plan, self.quick())
+            return checks.subprocess.CompletedProcess(cmd, int("--name" in cmd))
+
+        argv = ["script", "lead", "quick", SHA, "yard", "--out", str(self.folder)]
+        info = dict(status="completed", conclusion="cancelled", jobs=[
+            dict(name="linux-test-1", conclusion="cancelled", startedAt=None, completedAt=None)])
+        with patch.object(checks.sys, "argv", argv), patch.object(checks.subprocess, "check_output",
+                side_effect=[json.dumps(dict(workflow_run_id=321)), json.dumps(info)]), \
+                patch.object(checks.subprocess, "run", side_effect=download), patch("builtins.print"):
+            self.assertTrue(checks.lead())
+        report = checks.read(self.folder / "report.json")
+        self.assertFalse(report["passed"])
+        self.assertIn("cancelled", report["jobs"]["linux-test-1"]["errors"])
+        self.assertEqual(report["systems"]["linux"]["targets"]["run"], 0)
+
+    def test_skip_notes_and_redaction(self):
+        output = "     Running tests/x.rs (bin)\nskipping optional check\n" + EMPTY
+        row = checks.parse_tests(output, {"test:x": "tests/x.rs"})["test:x"]
+        self.assertEqual(row["skips"], ["skipping optional check"])
+        for value in ["token=private", "GITHUB_TOKEN=private", "ghp_private", "Authorization: Bearer private", "https://private@repo"]:
+            self.assertNotIn("private", checks.public(value))
+
+    def test_helper_uses_dispatch_id_and_rejects_failed_conclusion(self):
+        def download(cmd, **kwargs):
+            self.assertEqual(cmd[3], "321")
+            checks.write(Path(cmd[cmd.index("--dir")+1]) / "report.json",
+                         dict(yard_ref=SHA, mode="quick", passed=True, errors=[], systems={}, jobs={},
+                              stages=[], failures=[], skips=[], ignored=[], diagnostics=[]))
+            (Path(cmd[cmd.index("--dir")+1]) / "summary.txt").touch()
+            return checks.subprocess.CompletedProcess(cmd, 0)
+
+        argv = ["script", "lead", "quick", SHA, "yard", "--out", str(self.folder)]
+        with patch.object(checks.sys, "argv", argv), patch.object(checks.subprocess, "check_output",
+                side_effect=[json.dumps(dict(workflow_run_id=321)),
+                             json.dumps(dict(status="completed", conclusion="failure"))]) as output, \
+                patch.object(checks.subprocess, "run", side_effect=download), patch("builtins.print"):
+            self.assertTrue(checks.lead())
+            self.assertEqual(output.call_args.args[0][3], "321")
+            self.assertTrue((self.folder / "report.json").exists())
+
+
+if __name__ == "__main__":
+    unittest.main()
