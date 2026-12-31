@@ -190,8 +190,8 @@ amb_case() {
             amb_atspi absent --name Unavailable --role 'menu item' >/dev/null
 
             win_box=$(amb_atspi window-box --wid "$yard_window")
-            bar_info=$(amb_atspi find-menubar --name 'Application menu' --count 5)
-            amb_check_geometry "$win_box" "$bar_info" '["yard","File","Edit","View","Window"]'
+            bar_info=$(amb_atspi find-menubar --name 'Application menu' --count 6)
+            amb_check_geometry "$win_box" "$bar_info" '["yard","File","Edit","View","Window","Help"]'
             shot inactive
             amb_check trace inactive "$case_dir/home"
             amb_no_labels
@@ -204,15 +204,15 @@ amb_case() {
             amb_resize_window 1000 640 120 100
 
             win_box=$(amb_atspi window-box --wid "$yard_window")
-            bar_info=$(amb_atspi find-menubar --name 'Application menu' --count 7)
-            amb_check_geometry "$win_box" "$bar_info" '["yard","File","Edit","View","Window","Review","Unavailable"]'
-            trace menu-bar-build --field menus=7 --field collapsed=False
+            bar_info=$(amb_atspi find-menubar --name 'Application menu' --count 8)
+            amb_check_geometry "$win_box" "$bar_info" '["yard","File","Edit","View","Window","Help","Review","Unavailable"]'
+            trace menu-bar-build --field menus=8 --field collapsed=False
             shot bar-wide
 
             # Click Review -> opens; second click -> closes (toggle).
             amb_atspi click --name Review --role 'menu item' >/dev/null
             trace menu-bar-enter --field via=pointer
-            trace menu-open --field id=app-menu-5 --field via=pointer
+            trace menu-open --field id=app-menu-6 --field via=pointer
             menu_info=$(amb_atspi find-menu --contains 'Run Sample')
             amb_assert_item "$menu_info" 'Run Sample' 'it["role"] == "check menu item" and it["checkable"] is True and it["checked"] is True and it["n_actions"] == 1' 'Run Sample checked'
             amb_assert_item "$menu_info" 'Unavailable Command' 'it["role"] == "menu item" and it["n_actions"] == 0' 'Unavailable Command has no actions'
@@ -234,12 +234,12 @@ amb_case() {
             amb_atspi find-menu --contains Copy >/dev/null
 
             amb_atspi hover --name Review --role 'menu item' >/dev/null
-            trace menu-open --field id=app-menu-5 --field via=hover
+            trace menu-open --field id=app-menu-6 --field via=hover
             amb_atspi find-menu --contains 'Run Sample' >/dev/null
 
             amb_atspi click --name 'Run Sample' --role 'check menu item' >/dev/null
             amb_atspi menu-absent >/dev/null
-            trace menu-run --field id=app-menu-5 --field item=0
+            trace menu-run --field id=app-menu-6 --field item=0
             amb_check trace left-bar "$case_dir/home" run 1
             amb_wait_runs runs-1 'Sample runs:\s*1'
 
@@ -392,22 +392,22 @@ amb_case() {
 
             # 4. Redraw in Vietnamese, test Alt+K access key, then return to English.
             amb_atspi click --name 'Switch to Vietnamese' --role 'push button' >/dev/null
-            bar_info=$(amb_atspi find-menubar --name 'Trình đơn ứng dụng' --count 7 --timeout 8)
+            bar_info=$(amb_atspi find-menubar --name 'Trình đơn ứng dụng' --count 8 --timeout 8)
             win_box=$(amb_atspi window-box --wid "$yard_window")
-            amb_check_geometry "$win_box" "$bar_info" '["yard","Tệp","Sửa","Xem","Cửa sổ","Kiểm tra","Không khả dụng"]'
+            amb_check_geometry "$win_box" "$bar_info" '["yard","Tệp","Sửa","Xem","Cửa sổ","Trợ giúp","Kiểm tra","Không khả dụng"]'
             amb_atspi find --name 'Chuyển sang tiếng Anh' --role 'push button' >/dev/null
             shot bar-vietnamese
 
             amb_key alt+k
-            trace menu-open --field id=app-menu-5 --field via=access-key
+            trace menu-open --field id=app-menu-6 --field via=access-key
             amb_atspi find-menu --contains 'Chạy mẫu' >/dev/null
             amb_key Escape
             amb_atspi menu-absent >/dev/null
             amb_key Escape
 
             amb_atspi click --name 'Chuyển sang tiếng Anh' --role 'push button' >/dev/null
-            bar_info=$(amb_atspi find-menubar --name 'Application menu' --count 7 --timeout 8)
-            amb_check_geometry "$win_box" "$bar_info" '["yard","File","Edit","View","Window","Review","Unavailable"]'
+            bar_info=$(amb_atspi find-menubar --name 'Application menu' --count 8 --timeout 8)
+            amb_check_geometry "$win_box" "$bar_info" '["yard","File","Edit","View","Window","Help","Review","Unavailable"]'
             amb_atspi find --name 'Switch to Vietnamese' --role 'push button' >/dev/null
 
             amb_no_labels
@@ -418,11 +418,11 @@ amb_case() {
             amb_start 1
             trace app-menu-bar-tour-init
             amb_resize_window 1000 640 120 100
-            amb_atspi find-menubar --name 'Application menu' --count 7 >/dev/null
+            amb_atspi find-menubar --name 'Application menu' --count 8 >/dev/null
 
             # Make window narrow -> collapses to one "Application menu" button clear of caption buttons.
             amb_resize_window 360 640 120 100
-            trace menu-bar-build --field menus=7 --field collapsed=True
+            trace menu-bar-build --field menus=8 --field collapsed=True
             bar_info=$(amb_atspi find-menubar --name 'Application menu' --count 1 --timeout 8)
             win_box=$(amb_atspi window-box --wid "$yard_window")
             amb_check_geometry "$win_box" "$bar_info" '["Application menu"]'
@@ -444,10 +444,10 @@ amb_case() {
             amb_atspi menu-absent >/dev/null
             amb_wait_runs collapsed-runs-1 'Sample runs:\s*1'
 
-            # Widen window again -> expands back to 7 menus.
+            # Widen window again -> expands back to 8 menus.
             amb_resize_window 1000 640 120 100
-            trace menu-bar-build --field menus=7 --field collapsed=False --minimum 2
-            amb_atspi find-menubar --name 'Application menu' --count 7 --timeout 8 >/dev/null
+            trace menu-bar-build --field menus=8 --field collapsed=False --minimum 2
+            amb_atspi find-menubar --name 'Application menu' --count 8 --timeout 8 >/dev/null
 
             amb_no_labels
             amb_close_clean
@@ -510,7 +510,7 @@ amb_case() {
             amb_atspi wait-focus --identity "$field_id" >/dev/null
             amb_move $((wx + ww - 40)) $((wy + wh - 40))
             sleep 0.2
-            bar_info=$(amb_atspi find-menubar --name 'Application menu' --count 7)
+            bar_info=$(amb_atspi find-menubar --name 'Application menu' --count 8)
             local underline_spec
             underline_spec=$("$python" -c '
 import json, sys
@@ -591,9 +591,12 @@ print(json.dumps({"origin": {"x": 0, "y": 0}, "buttons": btns, "expect_present":
             # 5. Alt+R opens Review; Left/Right switch across menus; Samples Right opens submenu; 'r' runs Run Sample.
             amb_key alt+r
             trace menu-bar-enter --field via=access-key
-            trace menu-open --field id=app-menu-5 --field via=access-key
+            trace menu-open --field id=app-menu-6 --field via=access-key
             amb_atspi find-menu --contains 'Run Sample' >/dev/null
 
+            amb_key Left
+            trace menu-open --field id=app-menu-5 --field via=keyboard
+            amb_atspi find-menu --contains 'Copy System Information' >/dev/null
             amb_key Left
             trace menu-open --field id=app-menu-4 --field via=keyboard
             amb_atspi find-menu --contains 'Select Next Page' > "$case_dir/window-menu.json"
@@ -601,6 +604,9 @@ print(json.dumps({"origin": {"x": 0, "y": 0}, "buttons": btns, "expect_present":
 
             amb_key Right
             trace menu-open --field id=app-menu-5 --field via=keyboard
+            amb_atspi find-menu --contains 'Copy System Information' >/dev/null
+            amb_key Right
+            trace menu-open --field id=app-menu-6 --field via=keyboard
             amb_atspi find-menu --contains 'Run Sample' >/dev/null
 
             amb_key Down
@@ -694,15 +700,15 @@ print(json.dumps({"origin": {"x": 0, "y": 0}, "buttons": btns, "expect_present":
             trace app-menu-bar-tour-init
             amb_resize_window 1000 640 120 100
 
-            bar_info=$(amb_atspi find-menubar --name 'Application menu' --count 7)
+            bar_info=$(amb_atspi find-menubar --name 'Application menu' --count 8)
             printf 'AT-SPI MenuBar: %s\n' "$bar_info"
 
-            # Verify role, names without &, 1-based positions (1..7 of 7), and actions.
+            # Verify role, names without &, 1-based positions (1..8 of 8), and actions.
             local setsize_error=''
             setsize_error=$("$python" -c '
 import json, sys
 bar = json.loads(sys.argv[1])
-expected = ["yard", "File", "Edit", "View", "Window", "Review", "Unavailable"]
+expected = ["yard", "File", "Edit", "View", "Window", "Help", "Review", "Unavailable"]
 assert bar["role"] == "menu bar", f"expected menu bar role, got {bar}"
 assert bar["name"] == "Application menu", f"expected Application menu name, got {bar}"
 items = bar["items"]
@@ -727,7 +733,7 @@ if setsize_errors:
             if [[ -n $setsize_error ]]; then
                 printf 'AT-SPI MenuBar setsize mismatch (continuing with remaining accessibility checks): %s\n' "$setsize_error"
             else
-                printf 'Verified AT-SPI MenuBar items, clean names, posinset/setsize 1..7, and actions.\n'
+                printf 'Verified AT-SPI MenuBar items, clean names, posinset/setsize 1..8, and actions.\n'
             fi
 
             # Check AT-SPI enabled/sensitive state on disabled Unavailable (known: YARD#27).

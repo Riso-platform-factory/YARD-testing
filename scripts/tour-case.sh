@@ -28,6 +28,7 @@ tour_case() {
             key) timeout 5s xdotool key --clearmodifiers "$value" ;;
             type) timeout 5s xdotool type --clearmodifiers -- "$value" ;;
             screen) wait_until 10 tour_caption "$value" ;;
+            checkpoint) tour_checkpoint "$value" ;;
             trace) tour_spec check --home "$case_dir/home" --step "$index" --after "$after" ;;
             *) printf 'Unknown tour step\n' >&2; return 1 ;;
         esac

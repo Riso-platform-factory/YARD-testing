@@ -48,6 +48,7 @@ documents_drafts_case() {
     card initial Documents
     wait_until 10 doc_caption launch-a-ready "Edit the note to save a draft."
     timeout 16s "$python" "$feature_root/app-menu-bar/linux-atspi.py" click --pid "$app_pid" --wid "$yard_window" --name "Draft note" >/dev/null
+    timeout 5s xdotool key --clearmodifiers ctrl+a
     timeout 5s xdotool type --clearmodifiers -- "$sentinel"
     wait_until 10 doc_caption launch-a-saved "Draft saved"
     if ! wait_until 10 doc_drafts_wait after-a; then

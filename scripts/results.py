@@ -14,6 +14,10 @@ import sys
 import time
 import zlib
 
+SCRIPTS_DIR = str(Path(__file__).resolve().parent)
+if SCRIPTS_DIR not in sys.path:
+    sys.path.insert(0, SCRIPTS_DIR)
+
 from features import REPO, selected_features
 from logs import diagnostic_paths, iter_lifecycle_lines, lifecycle_paths
 from case_errors import CASE as JOB_FAILURE_CASE, JobFailureTrace, simulated_job_error, linux_client_shutdown

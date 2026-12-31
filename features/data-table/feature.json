@@ -1,5 +1,5 @@
 {
-  "commit": "ddcdbb225d59ce656c8844c5489651dae838b5f8",
+  "commit": "7284e0bcb86a7eae6d3fa93cebc397afcf269987",
   "tour": "DATA_TABLE_TOUR",
   "lifecycle": "data_table_tour",
   "lifecycle_targets": [
@@ -18,13 +18,15 @@
       "data-table-wide-smoke",
       "data-table-selection-smoke",
       "data-table-copy-smoke",
-      "data-table-empty-smoke"
+      "data-table-empty-smoke",
+      "data-table-wide-new-rows"
     ],
     "windows": [
       "data-table-wide-smoke",
       "data-table-selection-smoke",
       "data-table-copy-smoke",
-      "data-table-empty-smoke"
+      "data-table-empty-smoke",
+      "data-table-wide-new-rows"
     ]
   },
   "runner": {
@@ -76,6 +78,35 @@
           }
         }
       ]
+    },
+    "data-table-wide-new-rows": {
+      "value": "wide",
+      "steps": [
+        {
+          "select": "Record 3"
+        },
+        {
+          "checkpoint": "before"
+        },
+        {
+          "click": "Insert row at top"
+        },
+        {
+          "click": "Insert row at top"
+        },
+        {
+          "click": "Insert row at top"
+        },
+        {
+          "checkpoint": "inserted"
+        },
+        {
+          "key": "Down"
+        },
+        {
+          "checkpoint": "down"
+        }
+      ]
     }
   },
   "title": "Data table",
@@ -84,5 +115,8 @@
     "table-"
   ],
   "check_trace_errors": true,
-  "private_markers": []
+  "private_markers": [],
+  "lifecycle_trace_targets": [
+    "yard_ui"
+  ]
 }

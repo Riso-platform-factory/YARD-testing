@@ -280,8 +280,10 @@ def check_logs(args):
     from logs import diagnostic_paths, iter_lifecycle_lines
     mode, home = args[0], Path(args[1])
     logs = home / "logs"
+    trace_lines = list(iter_lifecycle_lines(logs))
+    trace_text = "\n".join(trace_lines)
     rows = []
-    for raw in iter_lifecycle_lines(logs):
+    for raw in trace_lines:
         try:
             rows.append(json.loads(raw))
         except json.JSONDecodeError:

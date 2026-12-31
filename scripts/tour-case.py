@@ -4,8 +4,13 @@ This never writes application state or manufactures lifecycle evidence.
 """
 import argparse
 import json
+import sys
 from pathlib import Path
 import time
+SCRIPTS_DIR = str(Path(__file__).resolve().parent)
+if SCRIPTS_DIR not in sys.path:
+    sys.path.insert(0, SCRIPTS_DIR)
+
 from case_errors import JobFailureTrace
 from logs import diagnostic_paths, iter_lifecycle_lines, lifecycle_paths
 

@@ -2,7 +2,7 @@
 import unittest
 from checks import find_swatches
 from checks import DERIVED_THEME, seed_derived, derived_logs
-from checks import derived_pixels
+from checks import derived_pixels, check_logs
 from unittest.mock import patch
 import json
 from pathlib import Path
@@ -10,6 +10,27 @@ import tempfile
 
 
 class SwatchEvidence(unittest.TestCase):
+    def test_log_checks_read_rotated_trace_and_reject_color_leaks(self):
+        with tempfile.TemporaryDirectory() as folder:
+            home = Path(folder)
+            logs = home / 'logs'
+            logs.mkdir()
+            (home / 'config').mkdir()
+            (home / 'config/settings.json').write_text(json.dumps({'theme': {'dark': 'Mine'}}))
+            for mode, color, diagnostic in (
+                    ('no-missing-dark-modern', '#3ba4cb', ''),
+                    ('missing-mine', '#221133', '1 WARN [yard_ui::theme_catalog] theme Mine is not registered\n')):
+                (logs / 'yard.log').write_text(diagnostic)
+                (logs / 'lifecycle.jsonl').write_text('{}\n')
+                old = logs / 'lifecycle.old.jsonl'
+                old.write_text('{}\n')
+                check_logs([mode, str(home)])
+                for source in (old, logs / 'lifecycle.jsonl'):
+                    source.write_text(json.dumps({'kind': 'line', 'fields': {'color': color}}) + '\n')
+                    with self.subTest(mode=mode, source=source.name), self.assertRaises(SystemExit):
+                        check_logs([mode, str(home)])
+                    source.write_text('{}\n')
+
     def test_derived_case_checks_actual_heading_and_fixture_background(self):
         root = Path(__file__).resolve().parent
         self.assertIn("card derived-theme 'Registered themes'", (root/'linux.sh').read_text())

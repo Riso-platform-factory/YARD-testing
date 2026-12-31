@@ -343,15 +343,15 @@ def check_trace(args):
         builds = [
             g for g in groups
             if g.get("name") == "menu-bar-build"
-            and g.get("fields", {}).get("menus") == 5
+            and g.get("fields", {}).get("menus") == 6
             and g.get("fields", {}).get("collapsed") is False
         ]
         if not builds:
             observed = [g for g in groups if g.get("name") == "menu-bar-build"]
             raise SystemExit(
-                f"Expected production menu-bar-build{{menus=5, collapsed=false}}, observed={observed}"
+                f"Expected production menu-bar-build{{menus=6, collapsed=false}}, observed={observed}"
             )
-        print(f"Verified inactive tour (no app-menu-bar-tour-init) and production menu-bar-build(menus=5, collapsed=false) count={len(builds)}.")
+        print(f"Verified inactive tour (no app-menu-bar-tour-init) and production menu-bar-build(menus=6, collapsed=false) count={len(builds)}.")
         return
 
     if mode == "count-group":

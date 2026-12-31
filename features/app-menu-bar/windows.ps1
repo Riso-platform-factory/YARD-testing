@@ -678,8 +678,8 @@ function Run-FeatureCase([string]$Name) {
                 if (Find-AmbNode -Name 'Unavailable' -ControlType 'ControlType.MenuItem') {
                     throw 'Inactive APP_MENU_BAR_TOUR exposed Unavailable menu.'
                 }
-                $bar = Wait-AmbMenuBar -ExpectedName 'Application menu' -ExpectedCount 5
-                Assert-AmbBarGeometry $bar @('yard', 'File', 'Edit', 'View', 'Window')
+                $bar = Wait-AmbMenuBar -ExpectedName 'Application menu' -ExpectedCount 6
+                Assert-AmbBarGeometry $bar @('yard', 'File', 'Edit', 'View', 'Window', 'Help')
                 [void](Capture-AmbWindow inactive)
                 Invoke-AmbCheck trace inactive $homePath
                 Assert-AmbNoLabels $homePath
@@ -691,16 +691,16 @@ function Run-FeatureCase([string]$Name) {
                 Trace app-menu-bar-tour-init
                 Set-AmbWindowBox 1000 640 80 60
 
-                $bar = Wait-AmbMenuBar -ExpectedName 'Application menu' -ExpectedCount 7
-                Assert-AmbBarGeometry $bar @('yard', 'File', 'Edit', 'View', 'Window', 'Review', 'Unavailable')
-                Trace menu-bar-build --field menus=7 --field collapsed=False
+                $bar = Wait-AmbMenuBar -ExpectedName 'Application menu' -ExpectedCount 8
+                Assert-AmbBarGeometry $bar @('yard', 'File', 'Edit', 'View', 'Window', 'Help', 'Review', 'Unavailable')
+                Trace menu-bar-build --field menus=8 --field collapsed=False
                 [void](Capture-AmbWindow bar-wide)
 
                 # Click Review -> opens; second click -> closes (toggle).
                 $reviewBtn = Wait-AmbNode -Name 'Review' -ControlType 'ControlType.MenuItem'
                 [void](Click-AmbElement $reviewBtn)
                 Trace menu-bar-enter --field via=pointer
-                Trace menu-open --field id=app-menu-5 --field via=pointer
+                Trace menu-open --field id=app-menu-6 --field via=pointer
                 $menu = Wait-AmbMenu 'Run Sample'
                 $runSample = Find-AmbMenuItem $menu 'Run Sample'
                 $tp = Get-Pattern $runSample ([System.Windows.Automation.TogglePattern]::Pattern)
@@ -732,11 +732,11 @@ function Run-FeatureCase([string]$Name) {
                 [void](Wait-AmbMenu 'Copy')
 
                 [void](Hover-AmbElement $reviewBtn)
-                Trace menu-open --field id=app-menu-5 --field via=hover
+                Trace menu-open --field id=app-menu-6 --field via=hover
                 $menu = Wait-AmbMenu 'Run Sample'
                 [void](Click-AmbElement (Find-AmbMenuItem $menu 'Run Sample'))
                 Wait-AmbMenuAbsent
-                Trace menu-run --field id=app-menu-5 --field item=0
+                Trace menu-run --field id=app-menu-6 --field item=0
                 Invoke-AmbCheck trace left-bar $homePath run 1
                 Wait-AmbRunsOcr runs-1 'Sample runs:\s*1'
 
@@ -885,21 +885,21 @@ function Run-FeatureCase([string]$Name) {
                 # 4. Redraw in Vietnamese, Alt+K opens Kiểm tra, then return to English.
                 $switchBtn = Wait-AmbNode -Name 'Switch to Vietnamese' -ControlType 'ControlType.Button'
                 [void](Click-AmbElement $switchBtn)
-                $viBar = Wait-AmbMenuBar -ExpectedName 'Trình đơn ứng dụng' -ExpectedCount 7
-                Assert-AmbBarGeometry $viBar @('yard', 'Tệp', 'Sửa', 'Xem', 'Cửa sổ', 'Kiểm tra', 'Không khả dụng')
+                $viBar = Wait-AmbMenuBar -ExpectedName 'Trình đơn ứng dụng' -ExpectedCount 8
+                Assert-AmbBarGeometry $viBar @('yard', 'Tệp', 'Sửa', 'Xem', 'Cửa sổ', 'Trợ giúp', 'Kiểm tra', 'Không khả dụng')
                 $backBtn = Wait-AmbNode -Name 'Chuyển sang tiếng Anh' -ControlType 'ControlType.Button'
                 [void](Capture-AmbWindow bar-vietnamese)
 
                 Send-AmbKey K @('LAlt')
-                Trace menu-open --field id=app-menu-5 --field via=access-key
+                Trace menu-open --field id=app-menu-6 --field via=access-key
                 [void](Wait-AmbMenu 'Chạy mẫu')
                 Send-AmbKey Escape
                 Wait-AmbMenuAbsent
                 Send-AmbKey Escape
 
                 [void](Click-AmbElement $backBtn)
-                $enBar = Wait-AmbMenuBar -ExpectedName 'Application menu' -ExpectedCount 7
-                Assert-AmbBarGeometry $enBar @('yard', 'File', 'Edit', 'View', 'Window', 'Review', 'Unavailable')
+                $enBar = Wait-AmbMenuBar -ExpectedName 'Application menu' -ExpectedCount 8
+                Assert-AmbBarGeometry $enBar @('yard', 'File', 'Edit', 'View', 'Window', 'Help', 'Review', 'Unavailable')
                 [void](Wait-AmbNode -Name 'Switch to Vietnamese' -ControlType 'ControlType.Button')
 
                 Assert-AmbNoLabels $homePath
@@ -910,11 +910,11 @@ function Run-FeatureCase([string]$Name) {
                 Start-Yard $feature.tour '1'
                 Trace app-menu-bar-tour-init
                 Set-AmbWindowBox 1000 640 80 60
-                [void](Wait-AmbMenuBar -ExpectedName 'Application menu' -ExpectedCount 7)
+                [void](Wait-AmbMenuBar -ExpectedName 'Application menu' -ExpectedCount 8)
 
                 # Narrow window collapses to one "Application menu" button clear of caption buttons.
                 Set-AmbWindowBox 360 640 80 60
-                Trace menu-bar-build --field menus=7 --field collapsed=True
+                Trace menu-bar-build --field menus=8 --field collapsed=True
                 $collapsedBar = Wait-AmbMenuBar -ExpectedName 'Application menu' -ExpectedCount 1
                 Assert-AmbBarGeometry $collapsedBar @('Application menu')
                 [void](Capture-AmbWindow bar-collapsed)
@@ -934,10 +934,10 @@ function Run-FeatureCase([string]$Name) {
                 Wait-AmbMenuAbsent
                 Wait-AmbRunsOcr collapsed-runs-1 'Sample runs:\s*1'
 
-                # Widen again -> expands back to 7 menus.
+                # Widen again -> expands back to 8 menus.
                 Set-AmbWindowBox 1000 640 80 60
-                Trace menu-bar-build --field menus=7 --field collapsed=False --minimum 2
-                [void](Wait-AmbMenuBar -ExpectedName 'Application menu' -ExpectedCount 7)
+                Trace menu-bar-build --field menus=8 --field collapsed=False --minimum 2
+                [void](Wait-AmbMenuBar -ExpectedName 'Application menu' -ExpectedCount 8)
 
                 Assert-AmbNoLabels $homePath
                 Close-AmbAllWindows
@@ -983,7 +983,7 @@ function Run-FeatureCase([string]$Name) {
                 [void](Wait-AmbFocus -Identity $fieldId)
                 [void](Move-AmbCursor ($win.x + $win.w - 40) ($win.y + $win.h - 40))
                 Start-Sleep -Milliseconds 200
-                $bar = Wait-AmbMenuBar -ExpectedName 'Application menu' -ExpectedCount 7
+                $bar = Wait-AmbMenuBar -ExpectedName 'Application menu' -ExpectedCount 8
                 $origin = Capture-AmbWindow bar-rest
                 $uButtons = @($bar.items | Where-Object { $_.Current.Name -cin @('File', 'Edit', 'Review') } | ForEach-Object {
                     $r = Get-AmbRect $_.Current.BoundingRectangle
@@ -1057,9 +1057,12 @@ function Run-FeatureCase([string]$Name) {
                 # 5. Alt+R opens Review; Left/Right across menus; Samples Right opens submenu; 'r' runs Run Sample.
                 Send-AmbKey R @('LAlt')
                 Trace menu-bar-enter --field via=access-key
-                Trace menu-open --field id=app-menu-5 --field via=access-key
+                Trace menu-open --field id=app-menu-6 --field via=access-key
                 [void](Wait-AmbMenu 'Run Sample')
 
+                Send-AmbKey Left
+                Trace menu-open --field id=app-menu-5 --field via=keyboard
+                [void](Wait-AmbMenu 'Copy System Information')
                 Send-AmbKey Left
                 Trace menu-open --field id=app-menu-4 --field via=keyboard
                 $windowMenu = Wait-AmbMenu 'Select Next Page'
@@ -1069,6 +1072,9 @@ function Run-FeatureCase([string]$Name) {
 
                 Send-AmbKey Right
                 Trace menu-open --field id=app-menu-5 --field via=keyboard
+                [void](Wait-AmbMenu 'Copy System Information')
+                Send-AmbKey Right
+                Trace menu-open --field id=app-menu-6 --field via=keyboard
                 [void](Wait-AmbMenu 'Run Sample')
 
                 Send-AmbKey Down
@@ -1158,8 +1164,8 @@ function Run-FeatureCase([string]$Name) {
                 Trace app-menu-bar-tour-init
                 Set-AmbWindowBox 1000 640 80 60
 
-                $bar = Wait-AmbMenuBar -ExpectedName 'Application menu' -ExpectedCount 7
-                $expected = @('yard', 'File', 'Edit', 'View', 'Window', 'Review', 'Unavailable')
+                $bar = Wait-AmbMenuBar -ExpectedName 'Application menu' -ExpectedCount 8
+                $expected = @('yard', 'File', 'Edit', 'View', 'Window', 'Help', 'Review', 'Unavailable')
                 $setSizeErrors = [System.Collections.Generic.List[string]]::new()
                 for ($i = 0; $i -lt $expected.Count; $i++) {
                     $it = $bar.items[$i]
@@ -1186,7 +1192,7 @@ function Run-FeatureCase([string]$Name) {
                 if ($setSizeErrors.Count -gt 0) {
                     Driver-Log "UIA PositionInSet/SizeOfSet mismatch (continuing with remaining accessibility checks): $($setSizeErrors -join '; ')"
                 } else {
-                    Driver-Log 'Verified UIA MenuBar "Application menu", 7 clean MenuItem names, PositionInSet/SizeOfSet 1..7, and disabled Unavailable.'
+                    Driver-Log 'Verified UIA MenuBar "Application menu", 8 clean MenuItem names, PositionInSet/SizeOfSet 1..8, and disabled Unavailable.'
                 }
 
                 # Verify ExpandCollapsePattern on Review.
@@ -1266,7 +1272,7 @@ function Run-FeatureCase([string]$Name) {
                     [void](Move-AmbCursor ($win.x + $win.w - 40) ($win.y + $win.h - 40))
                     Start-Sleep -Milliseconds 200
 
-                    $bar = Wait-AmbMenuBar -ExpectedName 'Application menu' -ExpectedCount 7
+                    $bar = Wait-AmbMenuBar -ExpectedName 'Application menu' -ExpectedCount 8
                     $origin = Capture-AmbWindow bar-cues-off
                     $uButtons = @($bar.items | Where-Object { $_.Current.Name -cin @('File', 'Edit', 'Review') } | ForEach-Object {
                         $r = Get-AmbRect $_.Current.BoundingRectangle

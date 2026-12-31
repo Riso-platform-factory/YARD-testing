@@ -20,6 +20,13 @@ def write_jsonl(path, records):
 
 
 class DocumentsChecksTests(unittest.TestCase):
+    def test_draft_editor_is_selected_all_before_typing_on_both_systems(self):
+        root = Path(__file__).resolve().parent
+        linux = (root / 'linux.sh').read_text()
+        windows = (root / 'windows.ps1').read_text()
+        self.assertIn('xdotool key --clearmodifiers ctrl+a\n    timeout 5s xdotool type --clearmodifiers -- "$sentinel"', linux)
+        self.assertIn("[Windows.Forms.SendKeys]::SendWait('^a')\n    [Windows.Forms.SendKeys]::SendWait($sentinel)", windows)
+
     def test_manifest_includes_watch_folder_and_drafts(self):
         manifest = json.loads((ROOT / "features/documents/feature.json").read_text(encoding="utf-8"))
         for os_name in ("linux", "windows"):

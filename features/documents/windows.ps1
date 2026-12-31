@@ -68,6 +68,7 @@ function Run-DocumentsDrafts([string]$Name) {
         $focused = [System.Windows.Automation.AutomationElement]::FocusedElement
         $focused -and [System.Windows.Automation.Automation]::Compare($focused, $note)
     })
+    [Windows.Forms.SendKeys]::SendWait('^a')
     [Windows.Forms.SendKeys]::SendWait($sentinel)
     Read-Card 'launch-a-saved' @('Draft saved') -Phrase
     Wait-DocDraftsPhase 'after-a' $homeDir $sentinel

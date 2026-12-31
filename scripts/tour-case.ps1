@@ -49,13 +49,14 @@ function Run-FeatureCase([string]$Name) {
                     })
                 }
                 key {
-                    $keys = @{ 'ctrl+comma' = '^,'; 'ctrl+a' = '^a'; 'ctrl+c' = '^c'; 'ctrl+w' = '^w'; 'Return' = '{ENTER}'; 'Escape' = '{ESC}'; 'Tab' = '{TAB}'; 'space' = ' '; 'Down' = '{DOWN}'; 'Right' = '{RIGHT}' }
+                    $keys = @{ 'ctrl+comma' = '^,'; 'ctrl+a' = '^a'; 'ctrl+c' = '^c'; 'ctrl+w' = '^w'; 'Return' = '{ENTER}'; 'Escape' = '{ESC}'; 'Tab' = '{TAB}'; 'space' = ' '; 'Down' = '{DOWN}'; 'Up' = '{UP}'; 'Right' = '{RIGHT}' }
                     if (-not $keys.ContainsKey($value)) { throw 'Unsupported portable key' }
                     [Windows.Forms.SendKeys]::SendWait($keys[$value])
                 }
                 type { [Windows.Forms.SendKeys]::SendWait($value) }
                 cancel_print_dialog { Cancel-TourPrintDialog $value }
                 screen { Read-Card "step-$index" @($value) -Phrase }
+                checkpoint { Invoke-TourCheckpoint $value }
                 trace {
                     $manifest = Join-Path $PSScriptRoot "../features/$($feature.slug)/feature.json"
                     # Read JSON from the manifest, avoiding PowerShell 5.1 native

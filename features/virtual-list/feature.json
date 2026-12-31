@@ -1,5 +1,5 @@
 {
-  "commit": "ddcdbb225d59ce656c8844c5489651dae838b5f8",
+  "commit": "7284e0bcb86a7eae6d3fa93cebc397afcf269987",
   "tour": "VIRTUAL_LIST_TOUR",
   "lifecycle": "virtual_list_tour",
   "lifecycle_targets": [
@@ -18,13 +18,15 @@
       "virtual-list-large-smoke",
       "virtual-list-chat-smoke",
       "virtual-list-scroll-area-smoke",
-      "virtual-list-empty-smoke"
+      "virtual-list-empty-smoke",
+      "virtual-list-large-keys-reveal"
     ],
     "windows": [
       "virtual-list-large-smoke",
       "virtual-list-chat-smoke",
       "virtual-list-scroll-area-smoke",
-      "virtual-list-empty-smoke"
+      "virtual-list-empty-smoke",
+      "virtual-list-large-keys-reveal"
     ]
   },
   "runner": {
@@ -97,6 +99,38 @@
           }
         }
       ]
+    },
+    "virtual-list-large-keys-reveal": {
+      "value": "large",
+      "steps": [
+        {
+          "select": "Row 0"
+        },
+        {
+          "checkpoint": "before"
+        },
+        {
+          "key": "Down"
+        },
+        {
+          "key": "Down"
+        },
+        {
+          "key": "Down"
+        },
+        {
+          "key": "Down"
+        },
+        {
+          "checkpoint": "down"
+        },
+        {
+          "key": "Up"
+        },
+        {
+          "checkpoint": "up"
+        }
+      ]
     }
   },
   "title": "Virtual list",
@@ -105,5 +139,8 @@
     "virtual-list-"
   ],
   "check_trace_errors": true,
-  "private_markers": []
+  "private_markers": [],
+  "lifecycle_trace_targets": [
+    "yard_ui"
+  ]
 }

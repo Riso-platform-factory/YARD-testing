@@ -1,10 +1,12 @@
 # tree-view runner coverage
 
-YARD `ddcdbb225d59ce656c8844c5489651dae838b5f8`; `TREE_VIEW_TOUR`; target `tree_view_tour`.
+YARD `7284e0bcb86a7eae6d3fa93cebc397afcf269987`; `TREE_VIEW_TOUR`; target `tree_view_tour`.
 
 Each named smoke case checks the rendered title by OCR and its init lifecycle group; captures a screenshot; checks operation fields for private data; the frame checks diagnostic ERRORs. No application evidence is staged.
 
 ## linux
+
+- `tree-view-large-reveal`: Expands all 100000 nodes and clicks Workspace 1. Four Down keys must request indices 1, 2, 3, 4; the first rendered row (by its name) and the built-range start must advance by zero or one row. Any WARN or ERROR in the lifecycle trace fails the checkpoint.
 
 - `tree-view-large-smoke` (`large`): [{"click": "Expand all"}, {"trace": {"group": "tree-expand-all", "fields": {}}}, {"click": "Jump to deep node"}, {"click": "Collapse all"}, {"trace": {"group": "tree-collapse-all", "fields": {}}}, {"click": "Indent guides"}, {"screen": "Guides off"}]
 - `tree-view-lazy-smoke` (`lazy`): startup observation only; no interaction is certified.
@@ -14,6 +16,8 @@ Each named smoke case checks the rendered title by OCR and its init lifecycle gr
 All remaining actions, visual judgement, timing, assistive technology announcements, system integration and restarts in the following source cases remain for a person.
 
 ## windows
+
+- `tree-view-large-reveal`: Expands all 100000 nodes and clicks Workspace 1. Four Down keys must request indices 1, 2, 3, 4; the first rendered row (by its name) and the built-range start must advance by zero or one row. Any WARN or ERROR in the lifecycle trace fails the checkpoint.
 
 - `tree-view-large-smoke` (`large`): [{"click": "Expand all"}, {"trace": {"group": "tree-expand-all", "fields": {}}}, {"click": "Jump to deep node"}, {"click": "Collapse all"}, {"trace": {"group": "tree-collapse-all", "fields": {}}}, {"click": "Indent guides"}, {"screen": "Guides off"}]
 - `tree-view-lazy-smoke` (`lazy`): startup observation only; no interaction is certified.
@@ -40,3 +44,9 @@ The run 1 failure audit is recorded outside this public repository. These are th
 ## Run 2 harness correction
 
 `tree-view-empty-smoke`: [{"pointer": "The only node"}, {"click": "Remove active"}, {"trace": {"group": "tree-set-roots", "group_fields": {"roots": 0}}}, {"screen": "0 nodes"}]
+
+## Reveal rule checkpoints
+
+The new reveal case runs on Linux and Windows. Checkpoints retry fresh screenshots and OCR before sending further input, and keep the screenshots, OCR text, and parsed observations in local case evidence. These three features opt into `yard_ui=trace` through `lifecycle_trace_targets`; the previous debug level hid reveal lines. Trace checks use only TRACE lines inside `app-running`. No row names or values are expected in the trace.
+
+A person still checks the look of the scroll, smoothness during wheel and scrollbar use, and a screen reader reading the active row. The runner checks discrete rendered states, not animation or spoken announcements. Runner evidence must be collected again at this pin.

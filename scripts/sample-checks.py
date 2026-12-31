@@ -7,6 +7,10 @@ from pathlib import Path
 import subprocess
 import sys
 import time
+SCRIPTS_DIR = str(Path(__file__).resolve().parent)
+if SCRIPTS_DIR not in sys.path:
+    sys.path.insert(0, SCRIPTS_DIR)
+
 from logs import iter_lifecycle_lines
 
 

@@ -1,10 +1,12 @@
 # virtual-list runner coverage
 
-YARD `ddcdbb225d59ce656c8844c5489651dae838b5f8`; `VIRTUAL_LIST_TOUR`; target `virtual_list_tour`.
+YARD `7284e0bcb86a7eae6d3fa93cebc397afcf269987`; `VIRTUAL_LIST_TOUR`; target `virtual_list_tour`.
 
 Each named smoke case checks the rendered title by OCR and its init lifecycle group; captures a screenshot; checks operation fields for private data; the frame checks diagnostic ERRORs. No application evidence is staged.
 
 ## linux
+
+- `virtual-list-large-keys-reveal`: Clicks Row 0 and sends four Down keys. The rendered status must show Active 4 and Built 2..; Up must show Active 3 with exactly the same built range.
 
 - `virtual-list-large-smoke` (`large`): [{"click": "Middle"}, {"screen": "50000"}, {"click": "Last"}, {"screen": "99999"}, {"click": "Insert above"}, {"trace": {"group": "virtual-list-splice", "fields": {}}}, {"click": "First"}, {"screen": "Active 0"}]
 - `virtual-list-chat-smoke` (`chat`): [{"click": "Add message"}, {"click": "Grow last"}, {"trace": {"group": "virtual-list-splice", "fields": {}}}]
@@ -14,6 +16,8 @@ Each named smoke case checks the rendered title by OCR and its init lifecycle gr
 All remaining actions, visual judgement, timing, assistive technology announcements, system integration and restarts in the following source cases remain for a person.
 
 ## windows
+
+- `virtual-list-large-keys-reveal`: Clicks Row 0 and sends four Down keys. The rendered status must show Active 4 and Built 2..; Up must show Active 3 with exactly the same built range.
 
 - `virtual-list-large-smoke` (`large`): [{"click": "Middle"}, {"screen": "50000"}, {"click": "Last"}, {"screen": "99999"}, {"click": "Insert above"}, {"trace": {"group": "virtual-list-splice", "fields": {}}}, {"click": "First"}, {"screen": "Active 0"}]
 - `virtual-list-chat-smoke` (`chat`): [{"click": "Add message"}, {"click": "Grow last"}, {"trace": {"group": "virtual-list-splice", "fields": {}}}]
@@ -39,3 +43,9 @@ The run 1 failure audit is recorded outside this public repository. These are th
 - `virtual-list-large-smoke`: [{"click": "Middle"}, {"screen": "50000"}, {"click": "Last"}, {"screen": "99999"}, {"click": "Insert above"}, {"trace": {"group": "virtual-list-splice", "fields": {}}}, {"click": "First"}, {"screen": "Active 0"}]
 - `virtual-list-chat-smoke`: [{"click": "Add message"}, {"trace": {"group": "virtual-list-splice", "fields": {}}}, {"click": "Grow last"}, {"screen": "messages"}]
 - `virtual-list-empty-smoke`: [{"click": "Remove active"}, {"trace": {"group": "virtual-list-splice", "fields": {}}}]
+
+## Reveal rule checkpoints
+
+The new reveal case runs on Linux and Windows. Checkpoints retry fresh screenshots and OCR before sending further input, and keep the screenshots, OCR text, and parsed observations in local case evidence. These three features opt into `yard_ui=trace` through `lifecycle_trace_targets`; the previous debug level hid reveal lines. Trace checks use only TRACE lines inside `app-running`. No row names or values are expected in the trace.
+
+A person still checks the look of the scroll, smoothness during wheel and scrollbar use, and a screen reader reading the active row. The runner checks discrete rendered states, not animation or spoken announcements. Runner evidence must be collected again at this pin.

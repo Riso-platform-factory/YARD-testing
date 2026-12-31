@@ -1,10 +1,12 @@
 # data-table runner coverage
 
-YARD `ddcdbb225d59ce656c8844c5489651dae838b5f8`; `DATA_TABLE_TOUR`; target `data_table_tour`.
+YARD `7284e0bcb86a7eae6d3fa93cebc397afcf269987`; `DATA_TABLE_TOUR`; target `data_table_tour`.
 
 Each named smoke case checks the rendered title by OCR and its init lifecycle group; captures a screenshot; checks operation fields for private data; the frame checks diagnostic ERRORs. No application evidence is staged.
 
 ## linux
+
+- `data-table-wide-new-rows`: Clicks Record 3, records the first rendered Record row, inserts at the top three times, and requires 100003 rows with Active row: Record 3 and the same first row. Down must show Record 4 and exactly one new table reveal at display index 7. Data replacement must request no reveal.
 
 - `data-table-wide-smoke` (`wide`): [{"trace": {"group": "table-set-rows", "fields": {}}}, {"screen": "daily counts"}]
 - `data-table-selection-smoke` (`selection`): [{"trace": {"group": "table-set-rows", "fields": {}}}, {"screen": "selected"}]
@@ -14,6 +16,8 @@ Each named smoke case checks the rendered title by OCR and its init lifecycle gr
 All remaining actions, visual judgement, timing, assistive technology announcements, system integration and restarts in the following source cases remain for a person.
 
 ## windows
+
+- `data-table-wide-new-rows`: Clicks Record 3, records the first rendered Record row, inserts at the top three times, and requires 100003 rows with Active row: Record 3 and the same first row. Down must show Record 4 and exactly one new table reveal at display index 7. Data replacement must request no reveal.
 
 - `data-table-wide-smoke` (`wide`): [{"trace": {"group": "table-set-rows", "fields": {}}}, {"screen": "daily counts"}]
 - `data-table-selection-smoke` (`selection`): [{"trace": {"group": "table-set-rows", "fields": {}}}, {"screen": "selected"}]
@@ -33,3 +37,9 @@ All remaining actions, visual judgement, timing, assistive technology announceme
 | `copy`, menu | Right-click an unselected row; press `escape`. Press `shift-f10` (or the Menu key). With nothing selected, open the menu. | The row is selected before the menu opens. `escape` returns focus to the table at the same cell. `shift-f10` opens the menu at the active cell. With nothing selected, Copy is disabled and the clipboard is unchanged. | Partial: startup and only the configured actions above; all other expectations remain hand checks |
 | `empty` | Look at the empty table; `tab` into it. Then the one-row table: click its headers; press "Replace row". | The empty table keeps its header and shows "Nothing to show"; the header is reachable by keyboard. In the one-row table, the fixed "Name" column has no divider and does not sort. "Replace row" replaces the active row: the table keeps working and the nearest row becomes active. | Partial: startup and only the configured actions above; all other expectations remain hand checks |
 | Accessibility | Read the tree with VoiceOver (macOS), Accessibility Insights (Windows), or Accerciser (Linux). | A grid named after the table, a header row of column headers (the sorted one has its direction), rows of cells with the formatter's text, selected rows marked. The active cell's description says its position and selection; a header's says its sort state. The pinned adapters do not pass every property (see the contract); these gaps are known. | Hand: roles, properties and announcements remain |
+
+## Reveal rule checkpoints
+
+The new reveal case runs on Linux and Windows. Checkpoints retry fresh screenshots and OCR before sending further input, and keep the screenshots, OCR text, and parsed observations in local case evidence. These three features opt into `yard_ui=trace` through `lifecycle_trace_targets`; the previous debug level hid reveal lines. Trace checks use only TRACE lines inside `app-running`. No row names or values are expected in the trace.
+
+A person still checks the look of the scroll, smoothness during wheel and scrollbar use, and a screen reader reading the active row. The runner checks discrete rendered states, not animation or spoken announcements. Runner evidence must be collected again at this pin.

@@ -27,6 +27,8 @@ def check_clipboard(text, home=None, hostname=None, username=None, product=PRODU
     normalized = text.replace("\r\n", "\n").strip("\n")
     lines = [line for line in normalized.splitlines() if line.strip()]
     require(bool(lines), "Clipboard is empty after Copy System Information.")
+    require("yard-sysinfo-sentinel" not in normalized,
+            "Copy System Information did not replace the clipboard sentinel.")
     require(lines[0] == product, f"Expected first line {product!r}, saw {lines[0]!r}.")
 
     os_lines = [line for line in lines if line.startswith("OS: ")]

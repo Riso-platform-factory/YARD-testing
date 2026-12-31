@@ -7,6 +7,36 @@ from checks import check_trace
 
 
 class MenuPrivacy(unittest.TestCase):
+    def test_inactive_requires_six_production_menus(self):
+        with tempfile.TemporaryDirectory() as temporary:
+            home = Path(temporary)
+            (home / 'logs').mkdir()
+            trace = home / 'logs/lifecycle.jsonl'
+            for count in (5, 6, 7, 8):
+                trace.write_text(json.dumps(dict(kind='group-start', id=1,
+                    name='menu-bar-build', fields=dict(menus=count, collapsed=False))) + '\n')
+                with self.subTest(menus=count):
+                    if count == 6:
+                        check_trace(['inactive', str(home)])
+                    else:
+                        with self.assertRaises(SystemExit):
+                            check_trace(['inactive', str(home)])
+
+    def test_menu_drivers_include_help_and_cross_it_before_window(self):
+        root = Path(__file__).resolve().parent
+        for name in ('linux.sh', 'windows.ps1'):
+            text = (root / name).read_text()
+            with self.subTest(driver=name):
+                self.assertNotIn('menus=7', text)
+                self.assertIn('menus=8', text)
+                self.assertIn('app-menu-6', text)
+                self.assertIn('Trợ giúp', text)
+                start = text.index('# 5. Alt+R opens Review')
+                end = text.index('Select Next Page', start)
+                walk = text[start:end]
+                self.assertLess(walk.index('id=app-menu-6'), walk.index('id=app-menu-5'))
+                self.assertLess(walk.index('Copy System Information'), walk.index('id=app-menu-4'))
+
     def test_only_known_system_enum_value_is_not_a_menu_label(self):
         with tempfile.TemporaryDirectory() as temporary:
             home = Path(temporary)

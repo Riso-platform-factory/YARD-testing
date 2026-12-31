@@ -4,6 +4,7 @@ import json
 from pathlib import Path
 import tempfile
 import unittest
+import subprocess
 
 ROOT = Path(__file__).resolve().parents[2]
 SPEC = importlib.util.spec_from_file_location("system_info_checks", ROOT / "features/system-info/checks.py")
@@ -12,6 +13,37 @@ SPEC.loader.exec_module(checks)
 
 
 class SystemInfoTests(unittest.TestCase):
+    def test_clipboard_sentinel_has_specific_failure(self):
+        with self.assertRaisesRegex(AssertionError, 'did not replace the clipboard sentinel'):
+            checks.check_clipboard('yard-sysinfo-sentinel')
+
+    def test_linux_clipboard_wait_rejects_sentinel_and_keeps_evidence(self):
+        with tempfile.TemporaryDirectory() as folder:
+            driver = ROOT / 'features/system-info/linux.sh'
+            # The stub reads the captured fixture, independent of xclip arguments.
+            script = '''source "$1"
+case_dir=$2
+fixture=$3
+timeout() { shift; "$@"; }
+xclip() { printf '%s' "$fixture"; }
+sysinfo_read_clipboard
+'''
+            for fixture, success in (('yard-sysinfo-sentinel', False), ('yard 0.1.0\nOS: Linux', True)):
+                result = subprocess.run(['bash', '-c', script, 'sysinfo-test', str(driver), folder, fixture],
+                                        capture_output=True, text=True)
+                self.assertEqual(result.returncode == 0, success, result.stderr)
+                self.assertEqual((Path(folder) / 'clipboard.txt').read_text(), fixture)
+                if not success:
+                    self.assertIn('has not replaced the clipboard sentinel', result.stderr)
+
+    def test_linux_waits_for_ready_and_typed_native_query_before_return(self):
+        text = (ROOT / 'features/system-info/linux.sh').read_text()
+        self.assertLess(text.index('trace app-running'), text.index('ctrl+shift+p'))
+        self.assertIn('--delay 25', text)
+        self.assertLess(text.index('--text "Copy System Information"'),
+                        text.index('xdotool key --clearmodifiers Return'))
+        self.assertIn('--name "Copy System Information" --role \'list item\'', text)
+
     def test_clipboard_valid_and_rejections(self):
         good = (
             "yard 0.1.0\n"
