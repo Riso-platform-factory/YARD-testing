@@ -1,0 +1,284 @@
+name: YARD runner disk probe
+
+on:
+  workflow_dispatch:
+    inputs:
+      yard_ref:
+        description: YARD commit or ref to measure
+        type: string
+        default: 781179c76b42f6c53aafc348ca32f72f2c704aad
+        required: true
+
+permissions:
+  contents: read
+
+env:
+  CARGO_TARGET_DIR: ${{ github.workspace }}/target
+  RUSTUP_TOOLCHAIN: 1.100.0
+  CARGO_INCREMENTAL: '0'
+  CARGO_PROFILE_DEV_DEBUG: '0'
+  PROBE_YARD_REF: ${{ inputs.yard_ref }}
+
+jobs:
+  probe:
+    runs-on: ${{ matrix.runner }}
+    timeout-minutes: 120
+    env:
+      PROBE_OS: ${{ matrix.os }}
+      PROBE_PYTHON: ${{ matrix.python }}
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - os: macos
+            runner: macos-15
+            python: python3
+          - os: linux
+            runner: ubuntu-24.04
+            python: python3
+          - os: windows
+            runner: windows-2025
+            python: python
+    defaults:
+      run:
+        shell: bash
+    steps:
+      - name: Measure initial disks and install the probe recorder
+        shell: ${{ matrix.python }} {0}
+        run: |
+          import glob
+          import json
+          import os
+          from pathlib import Path
+          import platform
+          import signal
+          import shutil
+          import subprocess
+          import sys
+          import time
+
+          root = Path(os.environ["RUNNER_TEMP"])
+          helper = root / "disk-probe.py"
+          report = root / ("probe-" + os.environ["PROBE_OS"] + ".json")
+          minimum_free = 1_000_000_000
+
+          def emit(value):
+              print("PROBE " + json.dumps(value), flush=True)
+
+          def save(data):
+              report.write_text(json.dumps(data, indent=2) + "\n", encoding="utf-8")
+
+          def capture(command):
+              result = subprocess.run(command, text=True, stdout=subprocess.PIPE, stderr=subprocess.STDOUT)
+              return {"command": command, "exit_code": result.returncode, "output": result.stdout}
+
+          def usage(path):
+              path = Path(path).expanduser().resolve()
+              existing = path
+              while not existing.exists():
+                  existing = existing.parent
+              total, used, free = shutil.disk_usage(existing)
+              volume = (str(existing.anchor) if os.name == "nt" else
+                        capture(["df", "-Pk", str(existing)]))
+              return {"path": str(path), "measured_at": str(existing), "volume": volume,
+                      "total_bytes": total, "used_bytes": used, "free_bytes": free}
+
+          def tree_size(path):
+              logical = allocated = 0
+              errors = []
+              def onerror(error):
+                  errors.append(str(error))
+              for directory, _, files in os.walk(path, onerror=onerror):
+                  for name in files:
+                      try:
+                          stat = os.lstat(os.path.join(directory, name))
+                          logical += stat.st_size
+                          allocated += getattr(stat, "st_blocks", 0) * 512
+                      except OSError as error:
+                          errors.append(str(error))
+              return {"logical_bytes": logical,
+                      "allocated_bytes": allocated if os.name != "nt" else None,
+                      "errors": errors}
+
+          def snapshot(label, data):
+              started = time.monotonic()
+              if os.name == "nt":
+                  volumes = capture(["powershell", "-NoProfile", "-Command",
+                      "Get-PSDrive -PSProvider FileSystem | Select-Object Name,Root,Used,Free,DisplayRoot | ConvertTo-Json -Depth 3"])
+              else:
+                  volumes = {"human": capture(["df", "-h"]), "kib": capture(["df", "-Pk"])}
+              paths = {"workspace": usage(os.environ["GITHUB_WORKSPACE"]),
+                       "temp": usage(root), "cargo": usage(Path.home() / ".cargo"),
+                       "target": usage(os.environ["CARGO_TARGET_DIR"])}
+              result = {"label": label, "volumes": volumes, "paths": paths,
+                        "target": tree_size(os.environ["CARGO_TARGET_DIR"]),
+                        "measurement_seconds": time.monotonic() - started}
+              data["snapshots"].append(result)
+              emit(result)
+              save(data)
+              return min(path["free_bytes"] for path in paths.values())
+
+          def record(data, result):
+              data["steps"].append(result)
+              emit(result)
+              save(data)
+
+          def output(proceed):
+              with open(os.environ["GITHUB_OUTPUT"], "a", encoding="utf-8") as stream:
+                  stream.write("proceed=" + str(proceed).lower() + "\n")
+
+          if Path(__file__).resolve() != helper.resolve():
+              shutil.copyfile(__file__, helper)
+              data = {"os": os.environ["PROBE_OS"], "architecture": platform.machine(),
+                      "runner_arch": os.environ.get("RUNNER_ARCH"),
+                      "image_os": os.environ.get("ImageOS"), "image_version": os.environ.get("ImageVersion"),
+                      "yard_ref": os.environ["PROBE_YARD_REF"], "minimum_free_bytes": minimum_free,
+                      "cargo_incremental": os.environ["CARGO_INCREMENTAL"],
+                      "dev_debug": os.environ["CARGO_PROFILE_DEV_DEBUG"],
+                      "snapshots": [], "steps": [], "started_at": time.time()}
+              snapshot("initial", data)
+              if data["os"] == "macos" and platform.machine() != "arm64":
+                  raise SystemExit("PROBE expected macOS arm64")
+              sys.exit(0)
+
+          data = json.loads(report.read_text(encoding="utf-8"))
+          mode = sys.argv[1]
+          if mode == "run":
+              label, command = sys.argv[2], sys.argv[3:]
+              free = snapshot("before-" + label, data)
+              if command[0] == "cargo" and free < minimum_free:
+                  record(data, {"label": label, "status": "stopped-low-disk", "seconds": 0})
+                  output(False)
+                  sys.exit(0)
+              started = time.monotonic()
+              process = subprocess.Popen(command, cwd=Path(os.environ["GITHUB_WORKSPACE"]) / "yard",
+                                         start_new_session=os.name != "nt")
+              stopped = False
+              while process.poll() is None:
+                  try:
+                      process.wait(timeout=5)
+                  except subprocess.TimeoutExpired:
+                      if command[0] == "cargo" and min(usage(path)["free_bytes"] for path in
+                              [os.environ["CARGO_TARGET_DIR"], root, Path.home() / ".cargo"]) < minimum_free:
+                          stopped = True
+                          if os.name == "nt":
+                              subprocess.run(["taskkill", "/PID", str(process.pid), "/T", "/F"], check=True)
+                          else:
+                              os.killpg(process.pid, signal.SIGTERM)
+                              try:
+                                  process.wait(timeout=10)
+                              except subprocess.TimeoutExpired:
+                                  os.killpg(process.pid, signal.SIGKILL)
+                          process.wait()
+              record(data, {"label": label, "command": command, "exit_code": process.returncode,
+                            "stopped_low_disk": stopped,
+                            "seconds": time.monotonic() - started})
+              free = snapshot("after-" + label, data)
+              proceed = not stopped and free >= minimum_free
+              output(proceed)
+              if not proceed:
+                  record(data, {"label": label, "status": "stopped-low-disk", "free_bytes": free})
+              sys.exit(process.returncode if proceed else 0)
+          elif mode == "cleanup":
+              started = time.monotonic()
+              result = subprocess.run(["sudo", "rm", "-rf", "/usr/share/dotnet", "/usr/local/lib/android",
+                                       "/opt/ghc", "/opt/hostedtoolcache/CodeQL"])
+              record(data, {"label": "linux-cleanup", "exit_code": result.returncode,
+                            "seconds": time.monotonic() - started})
+              snapshot("after-linux-cleanup", data)
+              sys.exit(result.returncode)
+          elif mode == "macos-candidates":
+              started = time.monotonic()
+              selected = capture(["xcode-select", "-p"])
+              selected_path = Path(selected["output"].strip()).resolve()
+              candidates = [Path(p) for p in glob.glob("/Applications/Xcode_*.app")
+                            if Path(p).resolve() not in selected_path.parents]
+              candidates += [Path.home() / "Library/Android", Path.home() / "Library/Developer/CoreSimulator",
+                             Path("/Library/Developer/CoreSimulator")]
+              measured = []
+              for path in candidates:
+                  if path.exists():
+                      # du measures disk allocation without following symlinks or deleting anything.
+                      size = capture(["du", "-sk", str(path)])
+                      measured.append({"path": str(path), "du": size,
+                                       "allocated_bytes": int(size["output"].split()[0]) * 1024
+                                       if size["exit_code"] == 0 else None})
+              measured.sort(key=lambda item: item["allocated_bytes"] or 0, reverse=True)
+              record(data, {"label": "macos-removal-candidates", "selected_xcode": selected,
+                            "candidates": measured, "seconds": time.monotonic() - started})
+          elif mode == "checkout":
+              record(data, {"label": "checkout", "seconds": time.time() - data["checkout_started_at"],
+                            "yard_commit": capture(["git", "-C", str(Path(os.environ["GITHUB_WORKSPACE"]) / "yard"),
+                                                    "rev-parse", "HEAD"])})
+              snapshot("after-checkout", data)
+          elif mode == "checkout-start":
+              data["checkout_started_at"] = time.time()
+              save(data)
+          elif mode == "final":
+              snapshot("final", data)
+              record(data, {"label": "job", "seconds": time.time() - data["started_at"]})
+
+      - name: Measure Linux disk cleanup
+        if: runner.os == 'Linux'
+        run: '"$PROBE_PYTHON" "$RUNNER_TEMP/disk-probe.py" cleanup'
+
+      - name: Measure removable macOS folders without removing them
+        if: runner.os == 'macOS'
+        run: '"$PROBE_PYTHON" "$RUNNER_TEMP/disk-probe.py" macos-candidates'
+
+      - name: Start checkout timer
+        run: '"$PROBE_PYTHON" "$RUNNER_TEMP/disk-probe.py" checkout-start'
+
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+        with:
+          persist-credentials: false
+
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+        with:
+          repository: Riso-platform-factory/YARD
+          ref: ${{ inputs.yard_ref }}
+          fetch-depth: 0
+          path: yard
+          persist-credentials: false
+
+      - name: Measure checkout
+        run: '"$PROBE_PYTHON" "$RUNNER_TEMP/disk-probe.py" checkout'
+
+      - name: Install Linux build dependencies
+        if: runner.os == 'Linux'
+        run: |
+          "$PROBE_PYTHON" "$RUNNER_TEMP/disk-probe.py" run apt-update sudo apt-get update -q
+          "$PROBE_PYTHON" "$RUNNER_TEMP/disk-probe.py" run apt-install sudo apt-get install -y -q --no-install-recommends \
+            gcc g++ clang lld cmake pkg-config libasound2-dev libfontconfig-dev libglib2.0-dev \
+            libssl-dev libvulkan1 mesa-vulkan-drivers libegl1 libegl-mesa0 libgl1-mesa-dri \
+            libwayland-dev libx11-xcb-dev libxkbcommon-x11-dev libzstd-dev
+
+      - name: Install pinned Rust toolchain
+        run: '"$PROBE_PYTHON" "$RUNNER_TEMP/disk-probe.py" run rust-install rustup toolchain install "$RUSTUP_TOOLCHAIN" --profile minimal'
+
+      - name: Record Rust compiler version
+        run: '"$PROBE_PYTHON" "$RUNNER_TEMP/disk-probe.py" run rust-version rustc -Vv'
+
+      - name: Build yard_ui and test dependencies
+        id: build
+        run: '"$PROBE_PYTHON" "$RUNNER_TEMP/disk-probe.py" run build-yard-ui cargo build --locked -p yard_ui --tests'
+
+      - name: Compile yard_ui tests
+        id: ui
+        if: steps.build.outputs.proceed == 'true'
+        run: '"$PROBE_PYTHON" "$RUNNER_TEMP/disk-probe.py" run test-yard-ui cargo test --locked -p yard_ui --no-run'
+
+      - name: Compile yard_shell tests
+        if: steps.ui.outputs.proceed == 'true'
+        run: '"$PROBE_PYTHON" "$RUNNER_TEMP/disk-probe.py" run test-yard-shell cargo test --locked -p yard_shell --no-run'
+
+      - name: Record final disk usage
+        if: always()
+        run: '"$PROBE_PYTHON" "$RUNNER_TEMP/disk-probe.py" final'
+
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
+        if: always()
+        with:
+          name: probe-${{ matrix.os }}
+          path: ${{ runner.temp }}/probe-${{ matrix.os }}.json
+          if-no-files-found: error
