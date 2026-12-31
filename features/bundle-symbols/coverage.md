@@ -1,6 +1,6 @@
 # bundle-symbols (#200) runner coverage
 
-YARD `781179c76b42f6c53aafc348ca32f72f2c704aad`. Select `bundle-symbols,windows-msix` in **YARD desktop tours** for all five package formats. These checks are runner only. They open no tour and need no hand-test issues.
+YARD `239282a78112d994d8621320d17e078914319792`. Select `bundle-symbols,windows-msix` in **YARD desktop tours** for all five package formats. These checks are runner only. They open no tour and need no hand-test issues.
 
 | Case | Command and required observations |
 |---|---|
