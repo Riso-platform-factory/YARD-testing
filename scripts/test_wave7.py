@@ -304,19 +304,23 @@ if ($value -cne 'copied' -or $script:copies -ne 1 -or $script:reads -ne 2) { thr
         for command in linux + windows:
             self.assertLessEqual(command.count('--test'), 10)
 
-    def test_startup_safety_failures_stop_and_are_logged_without_changing_cache(self):
+    def test_startup_safety_failures_continue_and_are_logged_without_changing_cache(self):
         startup = module('startup-tests')
         with tempfile.TemporaryDirectory() as temporary:
             for phase, system, status, count in (
                 ('core', 'linux', 0, 5), ('core', 'win32', 0, 6),
-                ('core', 'linux', 42, 1), ('desktop', 'linux', 43, 1),
+                ('core', 'linux', 42, 5), ('desktop', 'linux', 43, 1),
             ):
                 with self.subTest(phase=phase, system=system, status=status), \
                      patch.dict(os.environ, RESULTS=temporary), \
                      patch.object(startup.subprocess, 'Popen') as launch:
                     process = launch.return_value.__enter__.return_value
-                    process.stdout = ['fake test output\n']
                     process.wait.return_value = status
+                    def write_output(*args, **kwargs):
+                        kwargs['stdout'].write('fake test output\n')
+                        kwargs['stdout'].flush()
+                        return launch.return_value
+                    launch.side_effect = write_output
                     self.assertEqual(startup.run(phase, system), status)
                     self.assertEqual(launch.call_count, count)
                     log = (Path(temporary) / f'startup-tests-{phase}.log').read_text()
@@ -905,11 +909,12 @@ if ($value -cne 'copied' -or $script:copies -ne 1 -or $script:reads -ne 2) { thr
                     report.ocr(args)
 
     def test_shell_tests_run_all_packages_on_both_platforms(self):
-        shell = ['cargo', 'test', '--locked', '-p', 'yard_shell']
+        shell = ['cargo', 'test', '--locked', '--no-fail-fast', '-p', 'yard_shell']
         packages = ['cargo', 'test', '--locked', '--no-fail-fast', '-p', 'yard_data', '-p', 'yard_keymap', '-p', 'yard_ui']
         log = ['cargo', 'test', '--locked', '--no-fail-fast', '-p', 'yard_log']
         settings = ['cargo', 'test', '--locked', '--no-fail-fast', '-p', 'yard_settings']
-        printing = shell + ['--test', 'printing_print_windows', '--', '--ignored', '--nocapture']
+        printing = ['cargo', 'test', '--locked', '-p', 'yard_shell',
+                    '--test', 'printing_print_windows', '--', '--ignored', '--nocapture']
         for platform, expected, env in (
                 ('linux', [shell, packages, log, settings], dict(os.environ, YARD_REQUIRE_DBUS='1')),
                 ('win32', [shell, packages, log, settings, printing], None)):
@@ -924,11 +929,12 @@ if ($value -cne 'copied' -or $script:copies -ne 1 -or $script:reads -ne 2) { thr
 
     def test_sample_test_command_failure_stays_a_failure(self):
         failure = subprocess.CalledProcessError(101, ['cargo', 'test'])
-        for outcomes in ([failure], [None, failure]):
+        for outcomes in ([failure, None, None, None], [None, failure, None, None]):
             with self.subTest(command=len(outcomes)), \
                  patch('sys.argv', ['sample-checks.py', 'shell-tests', str(self.home)]), \
+                 patch.object(sample.sys, 'platform', 'linux'), \
                  patch.object(sample.subprocess, 'run', side_effect=outcomes):
-                with self.assertRaises(subprocess.CalledProcessError):
+                with self.assertRaisesRegex(SystemExit, 'FAIL \\(exit 101\\): cargo test'):
                     sample.main()
 
     def test_profile_lock_runs_the_platform_acceptance_tests(self):
@@ -950,12 +956,12 @@ if ($value -cne 'copied' -or $script:copies -ne 1 -or $script:reads -ne 2) { thr
 
     def test_profile_lock_failure_in_either_linux_command_fails_the_case(self):
         failure = subprocess.CalledProcessError(101, ['cargo', 'test'])
-        for outcomes in ([failure], [None, failure]):
+        for outcomes in ([failure, None], [None, failure]):
             with self.subTest(command=len(outcomes)), \
                  patch('sys.argv', ['sample-checks.py', 'profile-lock', str(self.home)]), \
                  patch.object(sample.sys, 'platform', 'linux'), \
                  patch.object(sample.subprocess, 'run', side_effect=outcomes):
-                with self.assertRaises(subprocess.CalledProcessError):
+                with self.assertRaisesRegex(SystemExit, 'FAIL \\(exit 101\\): cargo test'):
                     sample.main()
 
     def test_profile_lock_is_a_no_app_case_with_test_output_evidence(self):

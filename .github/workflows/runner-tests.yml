@@ -51,7 +51,8 @@ jobs:
       YARD_FEATURES: ${{ needs.select.outputs.features }}
       RECORD_RESULTS: ${{ github.event_name == 'workflow_dispatch' && inputs.record && github.ref == 'refs/heads/main' }}
     runs-on: ubuntu-24.04
-    timeout-minutes: 150
+    # Startup: 5 x 10m; shell: 4 x 30m; profile-lock: 2 x 30m; 70m for other work.
+    timeout-minutes: 300
     steps:
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
         with:
@@ -188,7 +189,8 @@ jobs:
       YARD_FEATURES: ${{ needs.select.outputs.features }}
       RECORD_RESULTS: ${{ github.event_name == 'workflow_dispatch' && inputs.record && github.ref == 'refs/heads/main' }}
     runs-on: windows-2025
-    timeout-minutes: 120
+    # Startup: 6 x 10m; shell: 5 x 30m; profile-lock: 1 x 30m; 90m for other work.
+    timeout-minutes: 330
     defaults:
       run:
         shell: powershell

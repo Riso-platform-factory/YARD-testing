@@ -4,10 +4,7 @@ files_case() {
     local args=() count=0 ready=1
     local fixture="$case_dir/route-fixture-one.yardnote"
     if [[ $case_name == files-package ]]; then
-        if ! (cd "$source_dir" && cargo test --locked -p xtask --test bundle_linux \
-            file_types_are_listed_in_the_desktop_entry_and_mime_package -- --exact &&
-         cargo test --locked -p xtask --test bundle_linux_install \
-            mime_package_is_installed_and_removed_on_upgrade_without_types -- --exact) >package-checks.log 2>&1; then
+        if ! (cd "$source_dir" && files_package_tests) >package-checks.log 2>&1; then
             cat package-checks.log
             return 1
         fi
@@ -60,6 +57,25 @@ files_case() {
     wait "$app_pid"
     app_pid=''
     "$python" "$feature_root/file-associations/checks.py" "$case_name" "$YARD_HOME"
+}
+files_package_tests() {
+    local failed=() code
+    local command=(cargo test --locked -p xtask --test bundle_linux
+        file_types_are_listed_in_the_desktop_entry_and_mime_package -- --exact)
+    if timeout 1800s "${command[@]}"; then :; else
+        code=$?
+        failed+=("FAIL (exit $code): ${command[*]}")
+    fi
+    command=(cargo test --locked -p xtask --test bundle_linux_install
+        mime_package_is_installed_and_removed_on_upgrade_without_types -- --exact)
+    if timeout 1800s "${command[@]}"; then :; else
+        code=$?
+        failed+=("FAIL (exit $code): ${command[*]}")
+    fi
+    if (( ${#failed[@]} )); then
+        printf '%s\n' "${failed[@]}"
+        return 1
+    fi
 }
 files_exited() { ! kill -0 "$app_pid" 2>/dev/null; }
 

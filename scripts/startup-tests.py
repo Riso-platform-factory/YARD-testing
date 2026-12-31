@@ -9,6 +9,9 @@ import subprocess
 import sys
 
 
+COMMAND_TIMEOUT = 600
+
+
 def commands(phase, system):
     prefix = ['cargo', 'test', '--locked']
     if phase == 'desktop':
@@ -30,22 +33,37 @@ def commands(phase, system):
 def run(phase, system):
     results = Path(os.environ['RESULTS'])
     results.mkdir(parents=True, exist_ok=True)
-    with (results / f'startup-tests-{phase}.log').open('w', encoding='utf-8') as log:
+    failures = []
+    log_path = results / f'startup-tests-{phase}.log'
+    with log_path.open('w', encoding='utf-8') as log:
         for command in commands(phase, system):
             title = 'Running ' + ' '.join(command) + '\n'
             print(title, end='', flush=True)
             log.write(title)
             log.flush()
-            with subprocess.Popen(command, stdout=subprocess.PIPE, stderr=subprocess.STDOUT,
-                                  text=True, encoding='utf-8', errors='replace') as process:
-                for line in process.stdout:
+            output_start = log.tell()
+            # A test child can inherit stdout beyond Cargo's timeout; a file
+            # keeps that child from holding a pipe open and blocking collection.
+            with subprocess.Popen(command, stdout=log, stderr=subprocess.STDOUT) as process:
+                try:
+                    code = process.wait(timeout=COMMAND_TIMEOUT)
+                    reason = f'exit {code}'
+                except subprocess.TimeoutExpired:
+                    process.kill()
+                    process.wait()
+                    code = 124
+                    reason = f'timeout {COMMAND_TIMEOUT}s'
+            with log_path.open(encoding='utf-8', errors='replace') as output:
+                output.seek(output_start)
+                for line in output:
                     print(line, end='', flush=True)
-                    log.write(line)
-                code = process.wait()
             log.flush()
             if code:
-                return code
-    return 0
+                failures.append((code, f'FAIL ({reason}): ' + ' '.join(command)))
+        for _, failure in failures:
+            print(failure, file=sys.stderr, flush=True)
+            log.write(failure + '\n')
+    return failures[0][0] if failures else 0
 
 
 if __name__ == '__main__':

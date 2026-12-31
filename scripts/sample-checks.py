@@ -56,7 +56,7 @@ def main():
         commands = {
             'build': [['cargo', 'build', '--locked', '-p', 'pocket_tasks']],
             'shell-tests': [
-                ['cargo', 'test', '--locked', '-p', 'yard_shell'],
+                ['cargo', 'test', '--locked', '--no-fail-fast', '-p', 'yard_shell'],
                 ['cargo', 'test', '--locked', '--no-fail-fast', '-p', 'yard_data', '-p', 'yard_keymap', '-p', 'yard_ui'],
                 # Separate runs: dev-dependency features unify across one cargo invocation.
                 ['cargo', 'test', '--locked', '--no-fail-fast', '-p', 'yard_log'],
@@ -87,8 +87,17 @@ def main():
                 commands['shell-tests'].append(
                     ['cargo', 'test', '--locked', '-p', 'yard_shell',
                      '--test', 'printing_print_windows', '--', '--ignored', '--nocapture'])
+        failures = []
         for command in commands[args.mode]:
-            subprocess.run(command, cwd=args.path, check=True, timeout=1800, env=env)
+            print('Running ' + ' '.join(command), flush=True)
+            try:
+                subprocess.run(command, cwd=args.path, check=True, timeout=1800, env=env)
+            except subprocess.CalledProcessError as error:
+                failures.append(f'FAIL (exit {error.returncode}): ' + ' '.join(command))
+            except subprocess.TimeoutExpired as error:
+                failures.append(f'FAIL (timeout {error.timeout}s): ' + ' '.join(command))
+        if failures:
+            raise SystemExit('\n'.join(failures))
         return
     deadline = time.monotonic() + 12
     while True:
