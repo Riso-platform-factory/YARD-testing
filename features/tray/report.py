@@ -70,7 +70,7 @@ def rows(report, feature, os_name):
         cases.append(case)
         if diagnostic:
             errors.append(f"{name}: {diagnostic}")
-        if name == "watcher" and case["interaction_status"] == "BLOCKED" and "fixture" in case["detail"]:
+        if name in ("watcher", "late-watcher") and case["interaction_status"] == "BLOCKED" and "fixture" in case["detail"]:
             watcher_blocked = True
             continue
         for filename in ("yard.log.old", "yard.log", "lifecycle.old.jsonl", "lifecycle.jsonl"):

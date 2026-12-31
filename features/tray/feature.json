@@ -10,7 +10,7 @@
     "windows": 0
   },
   "cases": {
-    "linux": ["no-watcher", "watcher", "refusals", "privacy-and-errors"],
+    "linux": ["no-watcher", "watcher", "late-watcher", "refusals", "privacy-and-errors"],
     "windows": ["show-remove", "menu-actions", "refusals", "quit", "privacy-and-errors"]
   }
 }
