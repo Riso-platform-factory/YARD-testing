@@ -1069,7 +1069,8 @@ class CompleteDriverAndManifestTests(unittest.TestCase):
         self.assertEqual(manifest['commit'], PIN)
         self.assertEqual(manifest['tour'], 'TEXT_AREA_TOUR')
         self.assertEqual(manifest['lifecycle'], 'text_area_tour')
-        self.assertEqual(manifest['lifecycle_trace_targets'], ['yard_ui::text_input::completion'])
+        self.assertEqual(manifest['lifecycle_trace_targets'],
+                         ['yard_ui::text_input::completion', 'yard_ui::text_area'])
         self.assertEqual(manifest['issues'], {'linux': 0, 'windows': 0})
         self.assertTrue(manifest['check_trace_errors'])
         expected = [

@@ -7,7 +7,8 @@
     "yard_ui"
   ],
   "lifecycle_trace_targets": [
-    "yard_ui::text_input::completion"
+    "yard_ui::text_input::completion",
+    "yard_ui::text_area"
   ],
   "build_log": "text-completion",
   "label": "text-completion",

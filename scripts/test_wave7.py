@@ -801,7 +801,7 @@ if ($value -cne 'copied' -or $script:copies -ne 1 -or $script:reads -ne 2) { thr
             'tree-view': {'yard_ui::tree_view::interaction'},
             'virtual-list': {'yard_ui::virtual_list', 'yard_ui::scroll'},
             'text-area-grow': {'yard_ui::text_area'},
-            'text-completion': {'yard_ui::text_input::completion'},
+            'text-completion': {'yard_ui::text_input::completion', 'yard_ui::text_area'},
             'documents': {'yard_shell::file_watch'},
             'managed-config': set(), 'system-info': set(), 'markdown': set(), 'log-files-unclean-exit': set(),
         }
@@ -1743,7 +1743,8 @@ sample_find_second_window
         self.assertEqual(manifest['commit'], pin)
         self.assertEqual(manifest['tour'], 'TEXT_AREA_TOUR')
         self.assertEqual(manifest['issues'], {'linux': 0, 'windows': 0})
-        self.assertEqual(manifest['lifecycle_trace_targets'], ['yard_ui::text_input::completion'])
+        self.assertEqual(manifest['lifecycle_trace_targets'],
+                         ['yard_ui::text_input::completion', 'yard_ui::text_area'])
         expected_cases = [
             'complete-open',
             'complete-keys',
@@ -1766,6 +1767,14 @@ sample_find_second_window
         self.assertIn('`text-completion`', readme)
         self.assertTrue((repo / 'features/text-completion/coverage.md').is_file())
         self.assertIn('text-completion', (repo / 'features.txt').read_text(encoding='utf-8').strip().split(','))
+
+    def test_text_completion_lifecycle_filter_traces_text_area_edits(self):
+        result = subprocess.run(
+            [sys.executable, str(features.REPO / 'scripts/features.py'),
+             'lifecycle', '--feature', 'text-completion'],
+            capture_output=True, text=True, check=True,
+        )
+        self.assertIn('yard_ui::text_area=trace', result.stdout.strip().split(','))
 
     def test_markdown_manifest_scripts_and_pin(self):
         repo = Path(__file__).parents[1]
