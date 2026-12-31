@@ -1,6 +1,6 @@
 # icon-registry runner coverage
 
-YARD `b00443d1000d2a167c900af75107b5170d7f93a8`.
+YARD `fd1ae0196633d787343bfb4d098a9f165d43273a`.
 
 On Linux and Windows, icons-settings-editor opens the Settings page, requires its pane and focused search, selects Theme, and opens Product icon theme. Default and Tour Outline choices and a dropdown screenshot remain required. Existing icon shape/tint, theme reload, fallback and privacy cases retain their checks.
 
@@ -10,7 +10,7 @@ A person still checks icon accessibility speech, page layout at different sizes,
 S44 product icon selection opens Appearance instead of the removed Theme sidebar section on both systems.
 
 
-S45 runner update, YARD `b00443d1000d2a167c900af75107b5170d7f93a8`:
+S45 runner update, YARD `fd1ae0196633d787343bfb4d098a9f165d43273a`:
 
 - S45 permits inert resource registration without opening a tab; init trace must still be absent.
 
