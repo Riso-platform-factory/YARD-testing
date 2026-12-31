@@ -133,6 +133,6 @@
   "check_trace_errors": true,
   "private_markers": [],
   "lifecycle_trace_targets": [
-    "yard_ui"
+    "yard_ui::tree_view::interaction"
   ]
 }

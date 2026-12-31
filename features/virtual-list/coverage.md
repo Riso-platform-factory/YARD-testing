@@ -46,6 +46,6 @@ The run 1 failure audit is recorded outside this public repository. These are th
 
 ## Reveal rule checkpoints
 
-The new reveal case runs on Linux and Windows. Checkpoints retry fresh screenshots and OCR before sending further input, and keep the screenshots, OCR text, and parsed observations in local case evidence. These three features opt into `yard_ui=trace` through `lifecycle_trace_targets`; the previous debug level hid reveal lines. Trace checks use only TRACE lines inside `app-running`. No row names or values are expected in the trace.
+The new reveal case runs on Linux and Windows. Checkpoints retry fresh screenshots and OCR before sending further input, and keep the screenshots, OCR text, and parsed observations in local case evidence. The harness enables tracing for `yard_ui::virtual_list` and `yard_ui::scroll`. It checks the active row and built range in the rendered status. No row names or values are expected in the trace.
 
 A person still checks the look of the scroll, smoothness during wheel and scrollbar use, and a screen reader reading the active row. The runner checks discrete rendered states, not animation or spoken announcements. Runner evidence must be collected again at this pin.

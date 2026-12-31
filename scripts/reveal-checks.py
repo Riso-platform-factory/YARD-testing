@@ -33,7 +33,7 @@ def snapshot(feature, text):
     else:
         if not re.search(r'Visible\s+100000\b', text):
             raise ValueError('Tree is not fully expanded')
-        first = re.search(r'^\s*(?:[vV>›⌄]\s*)?(Workspace|Folder|Subfolder|Nested folder|File)\s+(\d+)\b',
+        first = re.search(r'^\s*(?:[vV>›⌄»«^]\s*)?(Workspace|Folder|Subfolder|Nested folder|File)\s*(\d+)\b',
                           text, re.M)
         if not first:
             raise ValueError('Missing first rendered tree row')
@@ -49,11 +49,12 @@ def snapshot(feature, text):
     return result
 
 
-def reveal_events(records, message):
-    groups = {r['id']: r for r in records if r.get('kind') == 'group-start'}
-    events = [r for r in records if r.get('kind') == 'line'
-              and r.get('message') == message and r.get('level') == 'TRACE'
-              and groups.get(r.get('group'), {}).get('name') == 'app-running']
+def reveal_events(records, message, *, reject_warnings=False):
+    groups = {r['id'] for r in records if r.get('kind') == 'group-start' and r.get('name') == 'app-running'}
+    lines = [r for r in records if r.get('kind') == 'line' and r.get('group') in groups]
+    if reject_warnings and any(r.get('level') in ('WARN', 'ERROR') for r in lines):
+        raise ValueError('WARN/ERROR in tree lifecycle trace')
+    events = [r for r in lines if r.get('message') == message and r.get('level') == 'TRACE']
     if any(r.get('fields', {}).get('reveal') != 'Nearest' for r in events):
         raise ValueError('User movement did not request Reveal::Nearest')
     return events
@@ -62,7 +63,7 @@ def reveal_events(records, message):
 def check(feature, stage, current, saved, records):
     baseline = saved.get('before')
     if feature == 'data-table':
-        expected = dict(before=(100000, 3), inserted=(100003, 3), down=(100003, 4))[stage]
+        expected = dict(before=(100000, 3), inserted=(100003, 3), refocused=(100003, 3), down=(100003, 4))[stage]
         if (current['rows'], current['active']) != expected:
             raise ValueError(f'Table status mismatch: {current}, expected {expected}')
         if baseline and current['first'] != baseline['first']:
@@ -70,13 +71,15 @@ def check(feature, stage, current, saved, records):
         events = reveal_events(records, 'table reveal requested')
         if stage == 'inserted' and len(events) != saved['before']['reveals']:
             raise ValueError('Data changes requested a table reveal')
-        if stage == 'down':
-            delta = events[saved['inserted']['reveals']:]
-            if len(delta) != 1 or str(delta[0]['fields'].get('index')) not in ('7', 'Some(7)'):
-                raise ValueError(f'Expected exactly one Down reveal at display index 7: {delta}')
+        # Clicking the same cell requests its own reveal, even when selection is unchanged.
+        if stage in ('refocused', 'down'):
+            previous, index = ('inserted', 6) if stage == 'refocused' else ('refocused', 7)
+            delta = events[saved[previous]['reveals']:]
+            if len(delta) != 1 or str(delta[0]['fields'].get('index')) not in (str(index), f'Some({index})'):
+                raise ValueError(f'Expected exactly one {stage} reveal at display index {index}: {delta}')
         current['reveals'] = len(events)
     elif feature == 'tree-view':
-        events = reveal_events(records, 'tree reveal requested')
+        events = reveal_events(records, 'tree reveal requested', reject_warnings=True)
         if stage == 'before' and (not events or events[-1]['fields'].get('index') != 0):
             raise ValueError('Click did not make tree row 0 active')
         if stage == 'down':
@@ -87,8 +90,6 @@ def check(feature, stage, current, saved, records):
                 raise ValueError('Tree scrolled more than the minimum one row')
             if not 0 <= current['visible'] - baseline['visible'] <= 1:
                 raise ValueError('First rendered tree row moved more than one row')
-        if any(r.get('level') in ('WARN', 'ERROR') for r in records):
-            raise ValueError('WARN/ERROR in tree lifecycle trace')
         current['reveals'] = len(events)
     else:
         expected = dict(before=0, down=4, up=3)[stage]

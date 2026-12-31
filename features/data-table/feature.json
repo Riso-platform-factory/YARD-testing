@@ -101,6 +101,12 @@
           "checkpoint": "inserted"
         },
         {
+          "select": "Record 3"
+        },
+        {
+          "checkpoint": "refocused"
+        },
+        {
           "key": "Down"
         },
         {
@@ -117,6 +123,6 @@
   "check_trace_errors": true,
   "private_markers": [],
   "lifecycle_trace_targets": [
-    "yard_ui"
+    "yard_ui::data_table"
   ]
 }

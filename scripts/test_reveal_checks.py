@@ -1,5 +1,6 @@
 """Reject the reveal regressions even when the final row looks plausible."""
 import importlib.util
+import json
 from pathlib import Path
 import unittest
 
@@ -32,12 +33,32 @@ class RevealCheckpoints(unittest.TestCase):
             checks.check('data-table', 'inserted', dict(rows=100003, active=3, first=0),
                          saved, trace('table reveal requested', [3, 6]))
 
-    def test_down_requires_exactly_one_new_table_reveal(self):
+    def test_refocus_checks_active_row_before_down_on_both_systems(self):
+        manifest = json.loads((Path(__file__).parents[1] / 'features/data-table/feature.json').read_text())
+        name = 'data-table-wide-new-rows'
+        for system in ('linux', 'windows'):
+            self.assertIn(name, manifest['cases'][system])
+        self.assertEqual(manifest['runner'][name]['steps'][-5:], [
+            {'checkpoint': 'inserted'}, {'select': 'Record 3'}, {'checkpoint': 'refocused'},
+            {'key': 'Down'}, {'checkpoint': 'down'}])
         saved = dict(before=dict(first=0), inserted=dict(reveals=1))
+        current = dict(rows=100003, active=3, first=0)
+        events = trace('table reveal requested', [3, 6])
+        checks.check('data-table', 'refocused', current, saved, events)
+        self.assertEqual(current['reveals'], 2)
+        for bad in (dict(current, active=4), dict(current, first=1)):
+            with self.assertRaises(ValueError):
+                checks.check('data-table', 'refocused', bad, saved, events)
+        for indices in ([3], [3, 7], [3, 6, 6]):
+            with self.assertRaises(ValueError):
+                checks.check('data-table', 'refocused', current, saved, trace('table reveal requested', indices))
+
+    def test_down_requires_exactly_one_new_table_reveal(self):
+        saved = dict(before=dict(first=0), inserted=dict(reveals=1), refocused=dict(reveals=2))
         current = dict(rows=100003, active=4, first=0)
         checks.check('data-table', 'down', current, saved,
-                     trace('table reveal requested', [3, 'Some(7)']))
-        for indices in ([3], [3, 7, 7], [3, 4]):
+                     trace('table reveal requested', [3, 6, 'Some(7)']))
+        for indices in ([3, 6], [3, 6, 7, 7], [3, 6, 4]):
             with self.assertRaises(ValueError):
                 checks.check('data-table', 'down', current, saved,
                              trace('table reveal requested', indices))
@@ -53,12 +74,25 @@ class RevealCheckpoints(unittest.TestCase):
         with self.assertRaises(ValueError):
             checks.check('tree-view', 'down', dict(first=0), saved,
                          trace('tree reveal requested', [0, 1, 2, 4]))
-        with self.assertRaises(ValueError):
-            checks.check('tree-view', 'down', dict(first=0, visible=0), saved, events + [dict(level='WARN')])
+
+    def test_tree_warn_and_error_only_fail_in_app_running(self):
+        events = trace('tree reveal requested', [0])
+        events.append(dict(kind='group-start', id=2, name='app-startup'))
+        for level in ('WARN', 'ERROR'):
+            line = dict(kind='line', group=2, level=level)
+            checks.check('tree-view', 'before', dict(first=0), {}, events + [line])
+            with self.assertRaisesRegex(ValueError, 'WARN/ERROR'):
+                checks.check('tree-view', 'before', dict(first=0), {}, events + [dict(line, group=1)])
+
+    def test_windows_tree_first_row_with_ocr_chevrons_and_joined_numbers(self):
+        for row, expected in [('» Workspace 1', 0), ('v Folder1', 1), ('« Subfolder1', 2), ('^ Nested folder1', 3)]:
+            text = f'{row}\nFile 4\nVisible 100000 - Active depth 0 - Built 0..10'
+            self.assertEqual(checks.snapshot('tree-view', text)['visible'], expected)
 
     def test_reveals_outside_running_group_are_not_evidence(self):
         events = trace('tree reveal requested', [0])
         events[0]['name'] = 'tree-view-tour-init'
+        self.assertEqual(checks.reveal_events(events, 'tree reveal requested'), [])
         with self.assertRaises(ValueError):
             checks.check('tree-view', 'before', dict(first=0), {}, events)
 

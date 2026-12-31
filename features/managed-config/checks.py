@@ -102,7 +102,10 @@ def logs_check(home, case, policies, os_name=None):
                 markers.append(urlsplit(value).hostname)
     for content in contents:
         for marker in markers:
-            assert not re.search(r'(?<![\w-])' + re.escape(marker) + r'(?![\w-])', content), 'Policy content leaked'
+            # A theme token can also be part of an element id such as field:theme.dark.
+            # Keep host:port and URL matches independent of that identifier syntax.
+            boundary = r'[\w.:-]' if marker == policies.get('ThemeMode') else r'[\w-]'
+            assert not re.search(rf'(?<!{boundary}){re.escape(marker)}(?!{boundary})', content), 'Policy content leaked'
     groups = [r for r in records if r['kind'] == 'group-start' and r['name'] == 'managed-config-load']
     assert len(groups) == 1 and groups[0]['fields'] == {'source': 'file'}, 'Expected one file policy load'
     lines = [r for r in records if r['kind'] == 'line' and r.get('group') == groups[0]['id']]

@@ -1840,6 +1840,9 @@ $env:YARD_LIFECYCLE = "info,yard_shell=debug,yard_ui=debug$lifecycle"
 $script:leftoverProcesses = [System.Collections.Generic.List[System.Diagnostics.Process]]::new()
 
 function Invoke-Feature($Feature) {
+    $lifecycle = & python (Join-Path $PSScriptRoot features.py) lifecycle --feature $feature.slug
+    if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+    $env:YARD_LIFECYCLE = "info,yard_shell=debug,yard_ui=debug$lifecycle"
     $names = $feature.cases.windows
     $buildApp = [bool]$feature.tour
     $buildScript = Join-Path $PSScriptRoot "../features/$($feature.slug)/build.py"

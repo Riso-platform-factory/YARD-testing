@@ -49,9 +49,13 @@ def issue_matrix(plan):
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("format", choices=(*SYSTEMS, "lifecycle", "workflow"))
-    mode = parser.parse_args().format
+    parser.add_argument("--feature", help="Include only this feature's debug and trace targets in lifecycle mode")
+    args = parser.parse_args()
+    mode = args.format
+    if args.feature is not None and (mode != "lifecycle" or "," in args.feature):
+        parser.error("--feature requires lifecycle mode and a single feature slug")
     try:
-        plan = selected_features(os.environ.get("REQUESTED_FEATURES") if mode == "workflow" else None)
+        plan = selected_features(os.environ.get("REQUESTED_FEATURES") if mode == "workflow" else args.feature)
     except ValueError as error:
         parser.error(str(error))
     if mode == "workflow":
@@ -75,8 +79,8 @@ def main():
             for target in [feature.get("lifecycle"), *feature.get("lifecycle_targets", [])]
             if target
         )
-        trace_targets = dict.fromkeys(target for feature in plan
-                                      for target in feature.get('lifecycle_trace_targets', []))
+        # The shared desktop setup never inherits trace targets from the tour plan.
+        trace_targets = dict.fromkeys(plan[0].get("lifecycle_trace_targets", [])) if args.feature else ()
         print("".join(f",{name}=debug" for name in names) +
               "".join(f",{name}=trace" for name in trace_targets))
     else:

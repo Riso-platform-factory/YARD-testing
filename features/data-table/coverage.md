@@ -6,7 +6,7 @@ Each named smoke case checks the rendered title by OCR and its init lifecycle gr
 
 ## linux
 
-- `data-table-wide-new-rows`: Clicks Record 3, records the first rendered Record row, inserts at the top three times, and requires 100003 rows with Active row: Record 3 and the same first row. Down must show Record 4 and exactly one new table reveal at display index 7. Data replacement must request no reveal.
+- `data-table-wide-new-rows`: Clicks Record 3, records the first rendered Record row, inserts at the top three times, and requires 100003 rows with Active row: Record 3 and the same first row. Data replacement must request no reveal. Clicking Record 3 again restores focus and must request one reveal at display index 6 with Record 3 still active. Down must show Record 4 and exactly one new table reveal at display index 7.
 
 - `data-table-wide-smoke` (`wide`): [{"trace": {"group": "table-set-rows", "fields": {}}}, {"screen": "daily counts"}]
 - `data-table-selection-smoke` (`selection`): [{"trace": {"group": "table-set-rows", "fields": {}}}, {"screen": "selected"}]
@@ -17,7 +17,7 @@ All remaining actions, visual judgement, timing, assistive technology announceme
 
 ## windows
 
-- `data-table-wide-new-rows`: Clicks Record 3, records the first rendered Record row, inserts at the top three times, and requires 100003 rows with Active row: Record 3 and the same first row. Down must show Record 4 and exactly one new table reveal at display index 7. Data replacement must request no reveal.
+- `data-table-wide-new-rows`: Clicks Record 3, records the first rendered Record row, inserts at the top three times, and requires 100003 rows with Active row: Record 3 and the same first row. Data replacement must request no reveal. Clicking Record 3 again restores focus and must request one reveal at display index 6 with Record 3 still active. Down must show Record 4 and exactly one new table reveal at display index 7.
 
 - `data-table-wide-smoke` (`wide`): [{"trace": {"group": "table-set-rows", "fields": {}}}, {"screen": "daily counts"}]
 - `data-table-selection-smoke` (`selection`): [{"trace": {"group": "table-set-rows", "fields": {}}}, {"screen": "selected"}]
@@ -40,6 +40,6 @@ All remaining actions, visual judgement, timing, assistive technology announceme
 
 ## Reveal rule checkpoints
 
-The new reveal case runs on Linux and Windows. Checkpoints retry fresh screenshots and OCR before sending further input, and keep the screenshots, OCR text, and parsed observations in local case evidence. These three features opt into `yard_ui=trace` through `lifecycle_trace_targets`; the previous debug level hid reveal lines. Trace checks use only TRACE lines inside `app-running`. No row names or values are expected in the trace.
+The new reveal case runs on Linux and Windows. Checkpoints retry fresh screenshots and OCR before sending further input, and keep the screenshots, OCR text, and parsed observations in local case evidence. The harness counts `table reveal requested` events from `yard_ui::data_table` in `app-running`. No row names or values are expected in the trace.
 
 A person still checks the look of the scroll, smoothness during wheel and scrollbar use, and a screen reader reading the active row. The runner checks discrete rendered states, not animation or spoken announcements. Runner evidence must be collected again at this pin.

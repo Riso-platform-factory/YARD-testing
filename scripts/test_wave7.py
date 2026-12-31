@@ -611,6 +611,24 @@ if ($value -cne 'copied' -or $script:copies -ne 1 -or $script:reads -ne 2) { thr
                         elif destination == 'diagnostic': path.write_text(log)
                         else: path.unlink()
 
+    def test_managed_theme_element_id_is_safe_but_policy_values_are_private(self):
+        policies = {'ThemeMode': 'dark', 'ProxyUrl': 'http://managed-tour-proxy.internal:8473'}
+        rows = [dict(kind='group-start', id=1, name='managed-config-load', fields={'source': 'file'}),
+                dict(kind='line', group=1, level='DEBUG', message='', target='yard_settings',
+                     fields=dict(accepted=2, refused=0, outcome='loaded')),
+                dict(kind='line', group=2, level='TRACE', message='rendering dropdown',
+                     target='yard_ui::dropdown', fields={'id': 'field:theme.dark'})]
+        (self.home / 'logs/yard.log').write_text('')
+        trace = self.home / 'logs/lifecycle.jsonl'
+        trace.write_text(''.join(json.dumps(r) + '\n' for r in rows))
+        managed.logs_check(self.home, 'locked', policies)
+        for value in (*policies.values(), 'managed-tour-proxy.internal:8473'):
+            with self.subTest(value=value):
+                rows[-1]['fields']['value'] = value
+                trace.write_text(''.join(json.dumps(r) + '\n' for r in rows))
+                with self.assertRaisesRegex(AssertionError, 'Policy content leaked'):
+                    managed.logs_check(self.home, 'locked', policies)
+
     def test_managed_updates_value_is_exact_editor_word(self):
         for role in ('label', 'ControlType.Text'):
             label = dict(name='Off', role=role, value='', editable=False,
@@ -733,6 +751,28 @@ if ($value -cne 'copied' -or $script:copies -ne 1 -or $script:reads -ne 2) { thr
         pending = features.selected_features('printing')
         pending[0]['issues'] = {'linux':0, 'windows':0}
         self.assertEqual(features.issue_matrix(pending), [])
+
+    def test_lifecycle_trace_targets_are_isolated_in_a_mixed_run(self):
+        targets = {
+            'data-table': {'yard_ui::data_table'},
+            'tree-view': {'yard_ui::tree_view::interaction'},
+            'virtual-list': {'yard_ui::virtual_list', 'yard_ui::scroll'},
+            'text-area-grow': {'yard_ui::text_area'},
+            'text-completion': {'yard_ui::text_input::completion'},
+            'documents': {'yard_shell::file_watch'},
+            'managed-config': set(), 'system-info': set(), 'markdown': set(), 'log-files-unclean-exit': set(),
+        }
+        env = dict(os.environ, YARD_FEATURES=','.join(targets))
+        command = [sys.executable, features.__file__, 'lifecycle']
+        shared = subprocess.check_output(command, env=env, text=True)
+        self.assertNotIn('=trace', shared)
+        for feature in features.selected_features(env['YARD_FEATURES']):
+            slug = feature['slug']
+            with self.subTest(feature=slug):
+                output = subprocess.check_output(command + ['--feature', slug], env=env, text=True)
+                expected = {name + '=debug' for name in [feature['lifecycle'], *feature['lifecycle_targets']]}
+                expected.update(name + '=trace' for name in targets[slug])
+                self.assertCountEqual(output.strip().split(','), ['', *expected])
 
     def test_completed_group_needs_no_debug_line(self):
         records = [dict(kind='group-start',id=1,name='locale-formatter-init',fields={'kind':'number'}),

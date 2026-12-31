@@ -141,6 +141,7 @@
   "check_trace_errors": true,
   "private_markers": [],
   "lifecycle_trace_targets": [
-    "yard_ui"
+    "yard_ui::virtual_list",
+    "yard_ui::scroll"
   ]
 }

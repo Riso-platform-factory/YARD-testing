@@ -282,6 +282,9 @@ load_case_file() {
 
 run_feature() {
     local slug=$1 commit=$2 build_log=$3 tour_variable=$4 case_name
+    local lifecycle
+    lifecycle=$("$python" "$scripts/features.py" lifecycle --feature "$slug")
+    local -x YARD_LIFECYCLE="info,yard_shell=debug,yard_ui=debug$lifecycle"
     local feature_build_script=''
     local yard_binary=yard yard_no_dev=no
     # The sourced feature reads its tour variable through Bash dynamic scope.
