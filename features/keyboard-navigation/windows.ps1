@@ -403,6 +403,10 @@ function Run-KbNavCase([string]$Name) {
                 $fFirst = Wait-KbNavFocus -Name 'First field'
                 Send-KbNavKey Tab
                 [void](Wait-KbNavFocus -Name 'Second field')
+                for ($fieldIndex = 3; $fieldIndex -le 20; $fieldIndex++) {
+                    Send-KbNavKey Tab
+                    [void](Wait-KbNavFocus -Name "Field $fieldIndex")
+                }
                 Send-KbNavKey Tab
                 $fDone = Wait-KbNavFocus -Name 'Done' -ControlType 'ControlType.Button'
                 Send-KbNavKey Tab

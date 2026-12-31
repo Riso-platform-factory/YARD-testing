@@ -114,9 +114,18 @@ def check_tree_edit_trace(records, after, expected_edits):
     if len(groups) != 1:
         raise ValueError(f"Expected 1 tree-edit group after record {after}, found {len(groups)}: {groups}")
     group = groups[0]
-    actual_edits = group.get("fields", {}).get("edits")
+    fields = dict(group.get("fields", {}))
+    for idx, r in enumerate(records, 1):
+        if (
+            idx > after
+            and r.get("kind") == "line"
+            and r.get("group") == group.get("id")
+            and r.get("message") == "fields recorded"
+        ):
+            fields.update(r.get("fields", {}))
+    actual_edits = fields.get("edits")
     if actual_edits != expected_edits:
-        raise ValueError(f"Expected tree-edit edits={expected_edits}, found {group.get('fields')}")
+        raise ValueError(f"Expected tree-edit edits={expected_edits}, found {fields}")
     applied = [
         r for idx, r in enumerate(records, 1)
         if idx > after

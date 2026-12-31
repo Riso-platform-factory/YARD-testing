@@ -242,13 +242,18 @@ kbnav_case() {
             kbnav_key Return
             a11y name Done --pid "$app_pid"
 
-            # Tab through First field -> Second field -> Done -> wraps to First field.
+            # Tab through First field -> Second field -> Field 3..20 -> Done -> wraps to First field.
             kbnav_key Tab
             info=$(kbnav_atspi wait-focus --name 'First field')
             id_b=$(kbnav_json "$info" identity)
             kbnav_key Tab
             info=$(kbnav_atspi wait-focus --name 'Second field')
             id_c=$(kbnav_json "$info" identity)
+            local field_idx
+            for field_idx in {3..20}; do
+                kbnav_key Tab
+                kbnav_atspi wait-focus --name "Field $field_idx" >/dev/null
+            done
             kbnav_key Tab
             info=$(kbnav_atspi wait-focus --name Done --role 'push button')
             id_d=$(kbnav_json "$info" identity)

@@ -73,6 +73,25 @@ class TreeEditCheckTests(unittest.TestCase):
         with self.assertRaises(ValueError):
             check_tree_edit_trace(records[:3], 2, 5)
 
+        recorded = [
+            dict(kind="group-start", id=3, name="tree-edit", fields={}),
+            dict(kind="line", group=3, level="DEBUG", message="fields recorded", fields=dict(edits=5)),
+            dict(kind="line", group=3, level="DEBUG", message="tree edits applied", fields={}),
+        ]
+        self.assertIn("edits=5", check_tree_edit_trace(recorded, 0, 5))
+        with self.assertRaises(ValueError):
+            check_tree_edit_trace(recorded, 0, 1)
+        with self.assertRaises(ValueError):
+            check_tree_edit_trace([recorded[0], recorded[2]], 0, 5)
+        # A 'fields recorded' line for another group must not satisfy this group.
+        wrong_group = [
+            recorded[0],
+            dict(kind="line", group=99, level="DEBUG", message="fields recorded", fields=dict(edits=5)),
+            recorded[2],
+        ]
+        with self.assertRaises(ValueError):
+            check_tree_edit_trace(wrong_group, 0, 5)
+
     def test_refresh_trace_requires_single_tree_set_roots(self):
         records = [
             dict(kind="group-start", id=1, name="tree-set-roots", fields=dict(roots=1)),
