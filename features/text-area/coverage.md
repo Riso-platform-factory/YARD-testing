@@ -1,6 +1,6 @@
 # Text area runner coverage
 
-YARD `35b4f802e59727782a7d8681a2d05ecef9fc4e8f` with `TEXT_AREA_TOUR=1` and `yard_ui::text_area=trace`.
+YARD `bdebd49128415c26965bdf5b61bab13130fecd27` with `TEXT_AREA_TOUR=1` and `yard_ui::text_area=trace`.
 
 ## Linux and Windows
 
@@ -9,6 +9,8 @@ YARD `35b4f802e59727782a7d8681a2d05ecef9fc4e8f` with `TEXT_AREA_TOUR=1` and `yar
 Right must reveal the end of the sample near Line 1849. Ctrl+Home returns to Line 1. The runner then holds a drag below the field and requires both visible progress and increasing `text area drag scroll` offsets in `app-running`. Linux uses AT-SPI, xdotool and xclip. Windows uses UI Automation, Win32 input and the clipboard sequence number.
 
 The existing `ta-*` cases cover startup with the tour disabled, typing, confirmation, clipboard edits, undo, read-only behavior, loading and clearing. The grow feature covers dragging in an unlimited area.
+
+`ta-caret-blink` sets `accessibility.reduce_motion` to `off` in its own home on Windows: Windows Server reports reduced motion, which keeps the caret solid.
 
 ## Hand checks
 

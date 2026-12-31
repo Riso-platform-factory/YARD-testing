@@ -50,13 +50,20 @@ function Get-TreeEditRows {
     return $rows
 }
 
+function Write-TreeEditRowsFile($Rows) {
+    $path = Join-Path $caseDir 'tree-edit-rows.json'
+    $json = ConvertTo-Json -InputObject @($Rows) -Compress -Depth 4
+    [IO.File]::WriteAllText($path, $json, [Text.UTF8Encoding]::new($false))
+    return $path
+}
+
 function Wait-TreeEditRows([string]$Stage, [string]$Selected = '') {
     $msg = Wait-Observation "tree rows stage=$Stage" {
         $rows = Get-TreeEditRows
         if ($null -eq $rows) { return $null }
-        $json = ConvertTo-Json -InputObject @($rows) -Compress -Depth 4
+        $rowsFile = Write-TreeEditRowsFile $rows
         $ErrorActionPreference = 'Continue'
-        $argsList = @('rows', $json, $Stage)
+        $argsList = @('rows-file', $rowsFile, $Stage)
         if ($Selected) { $argsList += $Selected }
         $output = & python $treeChecks @argsList 2>&1
         if ($LASTEXITCODE -eq 0) { ($output -join ' ') }
@@ -68,9 +75,9 @@ function Wait-TreeEditSelected([string]$RowName) {
     $msg = Wait-Observation "tree row selected=$RowName" {
         $rows = Get-TreeEditRows
         if ($null -eq $rows) { return $null }
-        $json = ConvertTo-Json -InputObject @($rows) -Compress -Depth 4
+        $rowsFile = Write-TreeEditRowsFile $rows
         $ErrorActionPreference = 'Continue'
-        $output = & python $treeChecks selected $json $RowName 2>&1
+        $output = & python $treeChecks selected-file $rowsFile $RowName 2>&1
         if ($LASTEXITCODE -eq 0) { ($output -join ' ') }
     } 8
     Driver-Log $msg
@@ -158,8 +165,8 @@ function Run-TreeEditCase([string]$Name) {
 
     Capture final
     Driver-Log (Invoke-TreeEditCheck privacy $homePath)
-    $manifest = Join-Path $PSScriptRoot "../features/$($feature.slug)/feature.json"
-    & python (Join-Path $PSScriptRoot tour-case.py) $manifest $Name privacy --home $homePath
+    $manifest = Join-Path $PSScriptRoot 'feature.json'
+    & python (Join-Path $PSScriptRoot '../../scripts/tour-case.py') $manifest $Name privacy --home $homePath
     if ($LASTEXITCODE -ne 0) { throw 'Feature privacy or ERROR check failed' }
 }
 
@@ -175,8 +182,8 @@ function Run-FeatureCase([string]$Name) {
         Invoke-TourSteps $Name
         if (Get-Command Test-TourNativeEvidence -CommandType Function -ErrorAction SilentlyContinue) { Test-TourNativeEvidence }
         Capture final
-        $manifest = Join-Path $PSScriptRoot "../features/$($feature.slug)/feature.json"
-        & python (Join-Path $PSScriptRoot tour-case.py) $manifest $Name privacy --home (Join-Path $caseDir home)
+        $manifest = Join-Path $PSScriptRoot 'feature.json'
+        & python (Join-Path $PSScriptRoot '../../scripts/tour-case.py') $manifest $Name privacy --home (Join-Path $caseDir home)
         if ($LASTEXITCODE -ne 0) { throw 'Feature privacy or ERROR check failed' }
     })
 }

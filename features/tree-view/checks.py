@@ -166,8 +166,16 @@ def main():
             stage = sys.argv[3]
             selected = sys.argv[4] if len(sys.argv) > 4 else None
             print(check_rows(rows, stage, selected))
+        elif cmd == "rows-file":
+            rows = json.loads(Path(sys.argv[2]).read_text(encoding="utf-8-sig"))
+            stage = sys.argv[3]
+            selected = sys.argv[4] if len(sys.argv) > 4 else None
+            print(check_rows(rows, stage, selected))
         elif cmd == "selected":
             print(check_selected(json.loads(sys.argv[2]), sys.argv[3]))
+        elif cmd == "selected-file":
+            rows = json.loads(Path(sys.argv[2]).read_text(encoding="utf-8-sig"))
+            print(check_selected(rows, sys.argv[3]))
         elif cmd == "trace-count":
             print(len(load_trace(sys.argv[2])))
         elif cmd == "trace-edit":

@@ -153,14 +153,40 @@ class RevealCheckpoints(unittest.TestCase):
         with self.assertRaises(ValueError):
             checks.check('tree-view', 'before', dict(first=0), {}, events)
 
-    def test_virtual_list_minimal_scroll_and_up_range(self):
-        saved = dict(down=dict(first=2, end=5))
-        checks.check('virtual-list', 'down', dict(rows=100000, active=4, first=2, end=5), {}, [])
-        checks.check('virtual-list', 'up', dict(rows=100000, active=3, first=2, end=5), saved, [])
-        for bad in (dict(rows=100000, active=4, first=4, end=7),
-                    dict(rows=100000, active=3, first=2, end=6)):
-            with self.assertRaises(ValueError):
-                checks.check('virtual-list', 'up', bad, saved, [])
+    def test_virtual_list_tall_row_scrolls_before_moving_on(self):
+        def scroll(index, delta):
+            return dict(kind='line', group=1, level='TRACE',
+                        message='virtual list row scrolled by key',
+                        fields=dict(index=index, delta=delta))
+        reveal2 = trace('virtual list row revealed', [2])
+        before_events = trace('', [])
+        down_events = reveal2 + [scroll(2, 78.0), scroll(2, 78.0)]
+        up_events = down_events + [scroll(2, -78.0)]
+        saved = {}
+        saved['before'] = dict(rows=100000, active=0, first=0, end=3)
+        checks.check('virtual-list', 'before', saved['before'], saved, before_events)
+        saved['down'] = dict(rows=100000, active=2, first=2, end=3)
+        checks.check('virtual-list', 'down', saved['down'], saved, down_events)
+        up = dict(rows=100000, active=2, first=2, end=3)
+        checks.check('virtual-list', 'up', up, saved, up_events)
+        for bad_current, bad_events in [
+            (dict(rows=100000, active=4, first=2, end=3), down_events),
+            (dict(rows=100000, active=2, first=3, end=4), down_events),
+            (dict(rows=100000, active=2, first=2, end=3), reveal2 + [scroll(2, 78.0)]),
+            (dict(rows=100000, active=2, first=2, end=3), reveal2 + [scroll(2, 78.0), scroll(2, -78.0)]),
+            (dict(rows=100000, active=2, first=2, end=3), down_events + [dict(kind='line', group=1, level='TRACE', message='virtual list row revealed', fields=dict(index=2, reveal='Nearest'))]),
+        ]:
+            with self.subTest(stage='down', current=bad_current), self.assertRaises(ValueError):
+                checks.check('virtual-list', 'down', bad_current, saved, bad_events)
+        for bad_current, bad_events in [
+            (dict(rows=100000, active=1, first=2, end=3), up_events),
+            (dict(rows=100000, active=2, first=2, end=4), up_events),
+            (dict(rows=100000, active=2, first=2, end=3), down_events),
+            (dict(rows=100000, active=2, first=2, end=3), down_events + [scroll(2, 78.0)]),
+            (dict(rows=100000, active=2, first=2, end=3), up_events + [dict(kind='line', group=1, level='TRACE', message='virtual list row revealed', fields=dict(index=2, reveal='Nearest'))]),
+        ]:
+            with self.subTest(stage='up', current=bad_current), self.assertRaises(ValueError):
+                checks.check('virtual-list', 'up', bad_current, saved, bad_events)
 
     def test_captions_require_complete_status(self):
         self.assertEqual(checks.snapshot('virtual-list', '100000 rows · Active 4 · Built 2..5'),

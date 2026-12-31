@@ -278,8 +278,13 @@ function Run-TaCase([string]$Name) {
     $homePath = Join-Path $caseDir home
     switch ($Name) {
         ta-caret-blink {
+            # Windows Server runners detect OS reduce_motion=true, which keeps the caret solid.
+            $configPath = Join-Path $homePath config
+            New-Item -ItemType Directory -Path $configPath -Force | Out-Null
+            [IO.File]::WriteAllText((Join-Path $configPath settings.json), '{"accessibility":{"reduce_motion":"off"}}', [Text.UTF8Encoding]::new($false))
             Start-Yard $feature.tour 1
             Trace text-area-tour-init
+            Trace a11y-apply --field reduce_motion=False
             [void](Wait-TaNode 'Notes' 'ControlType.Edit')
             Wait-TaNotesFocus $false
 
