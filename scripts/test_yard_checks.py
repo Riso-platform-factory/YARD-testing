@@ -2,6 +2,7 @@
 
 from collections import Counter
 import importlib.util
+import io
 import json
 import os
 from pathlib import Path
@@ -80,12 +81,17 @@ class Checks(unittest.TestCase):
         data = self.full()
         jobs = data["jobs"]
         self.assertLessEqual(len(jobs), 18)
-        self.assertLessEqual(sum(j["system"] == "macos" for j in jobs.values()), 5)
-        self.assertEqual(sum(j["kind"] == "app" for j in jobs.values()), 1)
+        self.assertEqual(sum(j["system"] == "macos" for j in jobs.values()), 2)
+        self.assertEqual(sum(j["app"] for j in jobs.values()), 1)
+        rows = checks.matrix_for(data)
+        self.assertEqual({r["runner"] for r in rows if r["id"].startswith("macos")}, set(checks.MAC_IMAGES))
         for system in checks.RUNNERS:
             group = [j for j in jobs.values() if j["system"] == system]
             self.assertCountEqual([p for j in group for p in j["packages"]], self.meta["workspace_members"])
             commands = [c for j in group for c in checks.commands(data, j)]
+            for j in group:
+                if j["packages"]:
+                    self.assertEqual(next(checks.commands(data, j))[0], ["cargo", "fetch", "--locked"])
             self.assertEqual(sum(c[0][1] == "fmt" for c in commands), int(system == "linux"))
             self.assertEqual(sum(c[0][1] == "clippy" for c in commands), 2)
             for feature in checks.FEATURES["full"]:
@@ -147,7 +153,7 @@ class Checks(unittest.TestCase):
             if reason == "missing":
                 del results[key], statuses[key]
             elif reason == "target":
-                results[key]["runs"][0]["targets"] = {}
+                results[key]["runs"][-1]["targets"] = {}
             elif reason == "partial":
                 results[key]["finished"] = False
             elif reason == "out of disk":
@@ -162,7 +168,7 @@ class Checks(unittest.TestCase):
     def test_panics_stages_and_lints(self):
         data = self.quick()
         results, statuses = self.success(data)
-        run = results["linux-test-1"]["runs"][0]
+        run = results["linux-test-1"]["runs"][-1]
         run.update(exit_code=101, targets=checks.parse_tests(STAGES, data["inventory"]["yard"]))
         for lint in results["linux-lint"]["runs"]:
             lint.update(exit_code=1, diagnostic="error in <crate>")
@@ -230,6 +236,148 @@ test result: FAILED. 0 passed; 2 failed; 0 ignored; 0 measured;
         self.assertFalse(group.exists())
         self.assertTrue(other.exists())
 
+    def test_only_unacquired_jobs_requeue_twice_on_alternate_images(self):
+        rows = [dict(id="macos-test-1", name="macos-test-1", runner="macos-15")]
+        cancelled = dict(status="completed", conclusion="cancelled", runner_id=0, runner_name="",
+                         steps=[], started_at="2026-12-31T10:41:53Z")
+        for change in (dict(runner_id=1), dict(runner_name="host"), dict(steps=[{}]),
+                       dict(status="queued"), dict(conclusion="success")):
+            self.assertFalse(checks.retry_matrix(rows, {"macos-test-1": {**cancelled, **change}}, 1))
+        self.assertFalse(checks.retry_matrix(rows, {}, 1))
+        for number, image in [(1, "macos-26"), (2, "macos-15")]:
+            rows = checks.retry_matrix(rows, {rows[0]["name"]: cancelled}, number)
+            self.assertEqual(rows[0]["runner"], image)
+            self.assertEqual(rows[0]["id"], "macos-test-1")
+        self.assertFalse(checks.retry_matrix(rows, {rows[0]["name"]: cancelled}, 3))
+
+    def test_report_recovery_and_capacity_failure_preserve_linux(self):
+        data = self.full()
+        results, statuses = self.success(data)
+        key = "macos-test-1"
+        ok = statuses[key]
+        cancelled = dict(status="completed", conclusion="cancelled", runner_id=0, steps=[])
+        statuses.update({key: cancelled, key + " retry 1": cancelled, key + " retry 2": ok})
+        report = checks.aggregate(data, results, statuses, [])
+        self.assertTrue(report["passed"])
+        self.assertIn("requeued 2", checks.summary(report))
+        info = dict(conclusion="cancelled", jobs=[
+            dict(name=key, conclusion="cancelled"), dict(name=key + " retry 1", conclusion="cancelled"),
+            dict(name="report", conclusion="success")])
+        self.assertTrue(checks.workflow_passed(info, report))
+        info["jobs"].append(dict(name="linux-test-1", conclusion="failure"))
+        self.assertFalse(checks.workflow_passed(info, report))
+        statuses[key + " retry 2"] = cancelled
+        del results[key]
+        report = checks.aggregate(data, results, statuses, [])
+        self.assertFalse(report["passed"])
+        self.assertEqual(report["capacity_failure"], "macOS not checked")
+        self.assertEqual(report["systems"]["linux"]["targets"]["passed"], 2)
+
+    def test_authenticated_job_lookup_retry_and_outage(self):
+        env = dict(GH_TOKEN="token", GITHUB_RUN_ID="42", GITHUB_RUN_ATTEMPT="1")
+        reply = io.BytesIO(b'{"jobs":[{"name":"a"}]}')
+        with patch.dict(os.environ, env), patch.object(checks.time, "sleep"), \
+                patch.object(checks.urllib.request, "urlopen", side_effect=[OSError(), reply]) as get:
+            self.assertIn("a", checks.github_jobs())
+            self.assertEqual(get.call_args.args[0].get_header("Authorization"), "Bearer token")
+            get.side_effect = OSError()
+            self.assertIsNone(checks.github_jobs())
+            self.assertEqual(get.call_count, 6)
+        data = self.quick()
+        results, _ = self.success(data)
+        del results["linux-lint"]
+        report = checks.aggregate(data, results, None, [])
+        self.assertEqual(report["errors"].count("GitHub job conclusions unavailable"), 1)
+        self.assertEqual(report["jobs"]["linux-test-1"]["errors"], [])
+        self.assertIn("missing job artifact", report["jobs"]["linux-lint"]["errors"])
+
+    def test_heavy_linux_package_runs_alone(self):
+        self.package("yard_app", ["t" + str(i) for i in range(48)])
+        for i in range(10):
+            self.package(f"tour{i}", [])
+        data = self.full()
+        self.assertEqual(data["jobs"]["linux-test-1"]["packages"], ["yard_app"])
+        self.assertEqual(data["jobs"]["linux-test-1"]["minutes"], 34)
+        self.assertGreater(checks.minutes("yard_shell", {}, "full", "windows"),
+                           checks.minutes("yard_shell", {}, "full", "linux"))
+
+    def test_diagnostics_group_errors_and_keep_warnings(self):
+        self.package("other", ["stages"])
+        data = self.full()
+        results, statuses = self.success(data)
+        text = ("  Updating index\n Downloading abc\n Compiling foo\nwarning: before\n  --> src/lib.rs:2\n"
+                "error[E0432]: missing import\n  | ^^^\nerror: another error\n")
+        for job in results.values():
+            for run in job["runs"]:
+                if run["package"]:
+                    run.update(exit_code=101, diagnostic=text, targets={})
+        report = checks.aggregate(data, results, statuses, [])
+        page = checks.summary(report)
+        self.assertEqual(list(report["command_errors"]), ["error[E0432]: missing import"])
+        self.assertEqual(len(report["command_errors"]["error[E0432]: missing import"]), 6)
+        self.assertIn("linux other", page)
+        self.assertIn("warning: before", page)
+        self.assertIn("error: another error", page)
+        self.assertNotIn("Compiling", page)
+        self.assertNotIn("Downloading", page)
+
+    def test_group_by_test_and_compare_by_feature_and_system(self):
+        data = self.full()
+        results, statuses = self.success(data)
+        before = checks.aggregate(data, *self.success(data), [])
+        for job in results.values():
+            for run in job["runs"]:
+                if run["package"]:
+                    run.update(exit_code=101, targets=checks.parse_tests(STAGES, data["inventory"]["yard"]))
+        after = checks.aggregate(data, results, statuses, [])
+        self.assertEqual(len(checks.grouped_tests(after)), 1)
+        self.assertEqual(checks.summary(after).count("### yard / test:stages"), 1)
+        self.assertEqual(len(checks.compare_reports(before, after)["New failures"]), 6)
+        self.assertEqual(len(checks.compare_reports(after, before)["Gone failures"]), 6)
+        self.assertFalse(checks.compare_reports(after, after)["New failures"])
+        self.assertFalse(after["passed"])
+
+    def test_against_prints_changes_without_waiving_a_known_failure(self):
+        data = self.quick()
+        results, statuses = self.success(data)
+        lint = results["linux-lint"]["runs"][1]
+        lint.update(exit_code=101, diagnostic="error: known\nerror: old")
+        before = checks.aggregate(data, results, statuses, [])
+        checks.write(self.folder / "before.json", before)
+        lint.update(diagnostic="error: known\nerror: new")
+        after = checks.aggregate(data, results, statuses, [])
+
+        def download(cmd):
+            folder = Path(cmd[cmd.index("--dir")+1])
+            checks.write(folder / "report.json", after)
+            (folder / "summary.txt").touch()
+            return checks.subprocess.CompletedProcess(cmd, 0)
+
+        argv = ["script", "lead", "quick", SHA, "yard", "--out", str(self.folder),
+                "--against", str(self.folder / "before.json")]
+        with patch.object(checks.sys, "argv", argv), patch.object(checks.subprocess, "check_output",
+                side_effect=[json.dumps(dict(workflow_run_id=321)),
+                             json.dumps(dict(status="completed", conclusion="failure"))]), \
+                patch.object(checks.subprocess, "run", side_effect=download), \
+                patch.object(checks.sys, "stdout", new_callable=io.StringIO) as out:
+            self.assertTrue(checks.lead())
+        self.assertRegex(out.getvalue(), r"New failures 1\n.*error: new")
+        self.assertRegex(out.getvalue(), r"Gone failures 1\n.*error: old")
+        self.assertNotIn("error: known", out.getvalue())
+        self.assertFalse(checks.workflow_passed({"conclusion": "success"}, after))
+
+    def test_watch_publishes_only_unassigned_jobs(self):
+        pending = checks.matrix_for(self.quick())
+        path = self.folder / "matrix"
+        env = dict(PENDING=json.dumps({"include": pending}), RETRY="1", GITHUB_OUTPUT=str(path))
+        with patch.dict(os.environ, env), patch.object(checks.time, "sleep"), \
+                patch.object(checks, "github_jobs", side_effect=[{}, {
+                    "linux-test-1": dict(status="completed", runner_id=0, steps=[], conclusion="cancelled"),
+                    "linux-lint": dict(status="in_progress", runner_id=32)}]):
+            checks.watch()
+        selected = json.loads(path.read_text().split("=", 1)[1])["include"]
+        self.assertEqual([row["name"] for row in selected], ["linux-test-1 retry 1"])
+
     def test_no_retry_and_continue_after_failure(self):
         data = checks.plan(self.meta, SHA, "full", [], ["linux"])
         key = "linux-test-1"
@@ -239,23 +387,24 @@ test result: FAILED. 0 passed; 2 failed; 0 ignored; 0 measured;
         with patch.object(checks, "DATA", self.folder), patch.dict(os.environ, env), \
                 patch.object(checks.subprocess, "check_output", return_value=SHA), \
                 patch.object(checks, "free_disk", return_value=2**34), \
-                patch.object(checks, "execute", side_effect=[(101, STAGES), (0, success)]) as execute, \
+                patch.object(checks, "execute", side_effect=[(0, ""), (101, STAGES), (0, success)]) as execute, \
                 patch("builtins.print"):
             self.assertTrue(checks.run_job())
-        self.assertEqual(execute.call_count, 2)
+        self.assertEqual(execute.call_count, 3)
         result = checks.read(self.folder / (key + ".json"))
         self.assertTrue(result["finished"])
-        self.assertEqual([r["features"] for r in result["runs"]], ["default", "no-default-features"])
-        self.assertEqual([r["exit_code"] for r in result["runs"]], [101, 0])
+        self.assertEqual([r["features"] for r in result["runs"]], ["", "default", "no-default-features"])
+        self.assertEqual([r["exit_code"] for r in result["runs"]], [0, 101, 0])
+        self.assertTrue(all(r["seconds"] >= 0 for r in result["runs"]))
 
     def test_app_archive_preserves_mode(self):
-        data = self.full()
+        data = checks.plan(self.meta, SHA, "quick", ["yard"], ["macos"])
         checks.write(self.folder / "plan.json", data)
         binary = self.folder / "debug/yard"
         binary.parent.mkdir()
         binary.write_text("executable")
         binary.chmod(0o755)
-        env = dict(JOB_ID="macos-app", CARGO_TARGET_DIR=str(self.folder.resolve()))
+        env = dict(JOB_ID="macos-lint", CARGO_TARGET_DIR=str(self.folder.resolve()))
         saved = Path.cwd()
         try:
             os.chdir(self.folder)

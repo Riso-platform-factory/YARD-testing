@@ -5,6 +5,7 @@ from collections import Counter
 from datetime import datetime
 import html
 import json
+import math
 import os
 from pathlib import Path
 import re
@@ -19,15 +20,14 @@ import urllib.request
 
 REPO = "Riso-platform-factory/YARD-testing"
 RUNNERS = {"macos": "macos-15", "linux": "ubuntu-24.04", "windows": "windows-2025"}
-# Three lint jobs, one Mac build and 14 test jobs. Leave two slots to desktop tours.
-SHARDS = {"macos": 3, "linux": 5, "windows": 6}
-# Disk probe 52947127687. Cold yard_ui build plus setup, rounded to minutes.
-# This includes some linking, so treat the sum with local timings as a budget.
-COLD_MINUTES = {"macos": 8, "linux": 8, "windows": 13}
-# macOS had 43.87 GiB before Cargo and stopped at 42.52 GiB of target data.
-# Linux started at 84.83 GiB and used 48.70 GiB for both large suites.
-# Allow 128 MiB per linked binary, above Linux's 28.97 GiB / 299 increment.
-BATCH = {"macos": 64, "linux": 120, "windows": 32}
+# At most 17 workers plus one Linux job watching for unassigned runners.
+SHARDS = {"macos": 4, "linux": 5, "windows": 6}
+# Run 52949949868, in minutes. Estimate warm work separately from setup.
+COLD_MINUTES = {"macos": 9, "linux": 6, "windows": 10}
+# Probe 52947127687 stopped at 42.52 GiB on macOS. Linux and Windows
+# had 53 and 171 GiB free after both large suites. Keep old plans replayable.
+BATCH = {"macos": 64, "linux": 120, "windows": 120}
+MAC_IMAGES = ("macos-15", "macos-26")
 RESERVE = 1024**3
 FEATURES = {"quick": ["default"], "full": ["default", "no-default-features"]}
 ROOT = Path("yard")
@@ -68,17 +68,27 @@ def targets(package):
     return result
 
 
-def minutes(package, inventory, mode):
-    # c4-lists-checks/progress.log and packages.txt. Shell 14m/299, UI 11m/232
-    # over both passes. Account for the slower app, settings and tooling suites.
+def minutes(package, inventory, mode, system):
+    # Command start timestamps in the first full run. Linux yard_app took
+    # 34 minutes cold. The Windows tour builds failed early, so charge them
+    # the Linux cost scaled by the Windows/Linux shell and UI ratios.
     n = sum(k.startswith("test:") for k in inventory)
-    baseline = 0.05 + n * 0.023
-    measured = {"yard": (8, 2, 121), "yard_app": (3, 2, 48),
-                "settings_editor": (2, 2, 41), "xtask": (3, 0.5, 56)}
+    measured = {  # integration count, Linux, Windows, macOS (extrapolated)
+        "yard_shell": (299, 13, 32, 26), "yard_ui": (233, 10.5, 20, 21),
+        "yard": (121, 9, 20, 18), "yard_app": (48, 28, 13, 10),
+        "settings_editor": (41, 3, 5, 6), "xtask": (56, 3, 6, 6),
+    }
     if package in measured:
-        default, bare, old = measured[package]
-        return (default + (bare if mode == "full" else 0)) * max(1, n / old)
-    return baseline * len(FEATURES[mode])
+        old, linux, windows, macos = measured[package]
+        estimate = {"linux": linux, "windows": windows, "macos": macos}[system] * max(1, n / old)
+    else:
+        estimate = (0.22 + n * 0.07) * (1 if system == "linux" else 2)
+    if mode == "full":
+        return estimate
+    # Quick run 52954260378 measured 11.9 and 16.3 minutes including setup.
+    if package == "yard_shell" and system in ("linux", "windows"):
+        return (6 if system == "linux" else 6.5) * max(1, n / 299)
+    return estimate * 0.6
 
 
 def plan(metadata, ref, mode, packages, systems):
@@ -99,25 +109,39 @@ def plan(metadata, ref, mode, packages, systems):
                             if not t.get("harness", True) and t.get("test", True)]
     if not inventory or set(packages) - inventory.keys():
         raise ValueError("no workspace packages or unknown package requested")
-    costs = {p: minutes(p, ts, mode) for p, ts in inventory.items()}
     jobs = {}
     for system in systems:
-        def add(key, kind, names, estimate):
-            jobs[f"{system}-{key}"] = dict(system=system, kind=kind, packages=names,
-                                           minutes=round(estimate + COLD_MINUTES[system], 1))
-
-        add("lint", "lint", [], 3)
-        if system == "macos":
-            add("app", "app", [], 1)
-        groups = [[] for _ in range(min(SHARDS[system], len(inventory)))]
-        loads = [0.0] * len(groups)
-        for name in sorted(costs, key=lambda p: (-costs[p], p)):
-            slot = loads.index(min(loads))
+        costs = {p: minutes(p, ts, mode, system) for p, ts in inventory.items()}
+        mac = system == "macos"
+        size = min(SHARDS[system], len(inventory))
+        separate = not mac
+        if mac:
+            # Leave two minutes for planning/reporting. Share app and lint
+            # with tests, or use a second Mac for them on a long quick suite.
+            budget = (58 if mode == "full" else 23) - COLD_MINUTES[system]
+            needed = math.ceil((sum(costs.values()) + 10) / budget)
+            size = min(size, needed)
+            separate = size == 1 and needed > 1
+        if separate:
+            jobs[system + "-lint"] = dict(system=system, kind="lint", packages=[],
+                                          app=mac, minutes=COLD_MINUTES[system] + (10 if mac else 1))
+        groups = [[] for _ in range(size)]
+        loads = [0.0] * size
+        app_slot = None if separate else max(0, size-2)
+        lint_slot = None if separate else size-1
+        if not separate:
+            loads[lint_slot] += 6
+            loads[app_slot] += 4
+        for index, name in enumerate(sorted(costs, key=lambda p: (-costs[p], p))):
+            slot = index if index < size else loads.index(min(loads))
             groups[slot].append(name)
             loads[slot] += costs[name]
         for i, group in enumerate(groups):
-            add(f"test-{i+1}", "test", group, loads[i])
-    return dict(yard_ref=ref.lower(), mode=mode, systems=systems,
+            jobs[f"{system}-test-{i+1}"] = dict(
+                system=system, kind="test", packages=group,
+                app=i == app_slot, lint=i == lint_slot,
+                minutes=round(loads[i] + COLD_MINUTES[system], 1))
+    return dict(yard_ref=ref.lower(), mode=mode, systems=systems, batch=BATCH, fetch=True,
                 features=FEATURES[mode], inventory=inventory, custom=custom, jobs=jobs)
 
 
@@ -140,27 +164,100 @@ def create_plan():
                                     "--format-version", "1"], cwd=ROOT)
     data = plan(json.loads(meta), *args)
     write(DATA / "plan.json", data)
-    matrix = [{"id": key, "runner": RUNNERS[j["system"]], "kind": j["kind"]}
-              for key, j in data["jobs"].items()]
+    output_matrix(matrix_for(data))
+
+
+def matrix_for(data):
+    rows = []
+    mac = 0
+    for key, job in data["jobs"].items():
+        runner = RUNNERS[job["system"]]
+        if job["system"] == "macos":
+            runner = MAC_IMAGES[mac % 2]
+            mac += 1
+        rows.append(dict(id=key, name=key, runner=runner, kind=job["kind"], app=job["app"]))
+    return rows
+
+
+def output_matrix(matrix):
     with open(os.environ["GITHUB_OUTPUT"], "a", encoding="utf-8") as f:
-        print("matrix=" + json.dumps({"include": matrix}), file=f)
+        if matrix:
+            print("matrix=" + json.dumps({"include": matrix}), file=f)
+
+
+def github_jobs():
+    env = os.environ
+    url = (f"https://api.github.com/repos/{REPO}/actions/runs/{env['GITHUB_RUN_ID']}"
+           f"/attempts/{env['GITHUB_RUN_ATTEMPT']}/jobs?per_page=100")
+    request = urllib.request.Request(url, headers={"Authorization": "Bearer " + env["GH_TOKEN"]})
+    for retry in range(4):
+        try:
+            with urllib.request.urlopen(request, timeout=20) as response:
+                return {j["name"]: j for j in json.load(response)["jobs"]}
+        except (OSError, ValueError, KeyError):
+            if retry < 3:
+                time.sleep(2 ** retry)
+    return None
+
+
+def unassigned(status):
+    # GitHub set started_at even for the four jobs that never got a Mac.
+    return (status.get("status") == "completed" and status.get("runner_id") == 0
+            and status.get("runner_name") in ("", None) and status.get("steps") == []
+            and status.get("conclusion") in ("cancelled", "failure", "timed_out"))
+
+
+def retry_matrix(rows, statuses, number):
+    if number not in (1, 2):
+        return []
+    retries = []
+    for row in rows:
+        if unassigned(statuses.get(row["name"], {})):
+            runner = row["runner"]
+            if runner in MAC_IMAGES:
+                runner = MAC_IMAGES[1 - MAC_IMAGES.index(runner)]
+            retries.append(dict(row, name=f"{row['id']} retry {number}", runner=runner))
+    return retries
+
+
+def watch():
+    # Observe acquisition alongside the builds. Waiting for the slowest test
+    # before requeuing would add an entire suite to the critical path.
+    rows = json.loads(os.environ["PENDING"])["include"]
+    number = int(os.environ["RETRY"])
+    deadline = time.monotonic() + 25 * 60
+    while True:
+        statuses = github_jobs()
+        if statuses is None:
+            print("Unable to verify runner assignment. No jobs will be requeued.")
+            return
+        pending = [statuses.get(row["name"], {}) for row in rows]
+        if all(s.get("runner_id") or s.get("status") == "completed" for s in pending):
+            break
+        if time.monotonic() >= deadline:
+            break
+        time.sleep(30)
+    output_matrix(retry_matrix(rows, statuses, number))
 
 
 def commands(data, job):
-    if job["kind"] == "lint":
+    if job["packages"] and data.get("fetch"):
+        yield ["cargo", "fetch", "--locked"], "", "", {}
+    if job["kind"] == "lint" or job.get("lint"):
         if job["system"] == "linux":
             yield ["cargo", "fmt", "--all", "--check"], "", "", {}
         yield ["cargo", "clippy", "--workspace", "--all-targets", "--", "-D", "warnings"], "", "", {}
         yield ["cargo", "clippy", "--workspace", "--lib", "--bins", "--", "-D",
                "clippy::disallowed_methods"], "", "", {}
         yield ["cargo", "check", "-p", "yard", "--no-default-features"], "", "", {}
-    elif job["kind"] == "app":
+    if job["kind"] == "app" or job.get("app"):
         yield ["cargo", "build", "--locked", "-p", "yard"], "", "", {}
     for name in job["packages"]:
         ts = data["inventory"][name]
         custom = data["custom"][name]
         tests = [k for k in ts if k.startswith("test:") and k not in custom]
-        limit = BATCH[job["system"]]
+        # The first run used 32 on Windows and did not persist batch sizes.
+        limit = data.get("batch", dict(BATCH, windows=32))[job["system"]]
         groups = [([], ts)]
         if len(tests) > limit or custom:
             groups = []
@@ -237,6 +334,17 @@ def parse_tests(output, expected, custom=(), rc=0):
     return rows
 
 
+def clean_diagnostic(text):
+    return re.sub(r"(?m)^[ \t]*(?:Downloading|Downloaded|Updating|Compiling|Checking|"
+                  r"Finished|Fetching|Fresh|Locking|Adding|Removing)\b[^\n]*\n?", "", text).strip()
+
+
+def first_error(run):
+    text = clean_diagnostic(run.get("diagnostic", ""))
+    error = re.search(r"(?m)^(?:error(?:\[.*?\])?:|fatal:|Diff in ).*", text)
+    return error[0] if error else next(iter(text.splitlines()), f"exit {run['exit_code']}")
+
+
 def free_disk(job):
     paths = [Path(os.environ["CARGO_TARGET_DIR"]), Path.home(), Path(tempfile.gettempdir())]
     free = min(shutil.disk_usage(p).free for p in paths)
@@ -297,8 +405,10 @@ def run_job():
                 result["errors"].append("out of disk")
                 break
             print(" ".join(cmd[:6]), feature, len(expected), "targets", flush=True)
+            began = time.monotonic()
             rc, output = execute(cmd, result, start + 85 * 60)
-            run = dict(command=cmd, package=name, features=feature, exit_code=rc)
+            run = dict(command=cmd, package=name, features=feature, exit_code=rc,
+                       seconds=round(time.monotonic() - began, 3))
             result["runs"].append(run)
             free_disk(result)
             if name:
@@ -306,17 +416,22 @@ def run_job():
                 try:
                     run["targets"] = parse_tests(output, expected, data["custom"][name], rc)
                 except ValueError as exc:
+                    run["targets"] = {}
                     run["parse_error"] = str(exc)
-            if rc:
-                if re.search("no space left|disk full|not enough space on the disk|os error 112", output, re.I):
-                    result["errors"].append("out of disk")
-                # Keep the full lint/fmt diagnostics. For test failures keep
-                # compiler errors or crashes here and individual panics above.
-                if name:
-                    output = re.split(r"^ +(?:Running |Doc-tests )", output, maxsplit=1, flags=re.M)[0] + "\n" + "\n".join(
-                        s for s in output.splitlines() if s.startswith(("error:", "Caused by:", "  process didn't")))
-                run["diagnostic"] = public(output.strip())
-            elif job["kind"] == "app":
+            if rc and re.search("no space left|disk full|not enough space on the disk|os error 112", output, re.I):
+                result["errors"].append("out of disk")
+            # Keep compiler output, including warnings on successful commands.
+            # Successful test stdout can contain private data.
+            diagnostic = output
+            if name:
+                heading = HEADING.search(output)
+                if heading:
+                    diagnostic = output[:heading.start()] + "\n" + "\n".join(
+                        s for s in output[heading.start():].splitlines()
+                        if s.startswith(("error:", "Caused by:", "  process didn't")))
+            if rc or re.search(r"(?m)^warning(?:\[.*?\])?:", diagnostic):
+                run["diagnostic"] = clean_diagnostic(public(diagnostic))
+            if not rc and cmd[1] == "build":
                 binary = target / "debug" / "yard"
                 if not os.access(binary, os.X_OK):
                     raise ValueError("missing executable")
@@ -364,6 +479,9 @@ def counts(expected, run, passed, failed, ignored=0):
 def aggregate(data, results, statuses, problems):
     report = dict(yard_ref=data["yard_ref"], mode=data["mode"], errors=problems, systems={},
                   jobs={}, failures=[], stages=[], diagnostics=[], skips=[], ignored=[], inventory=data["inventory"])
+    first_errors = {}
+    if statuses is None:
+        report["errors"].append("GitHub job conclusions unavailable")
     for system in data["systems"]:
         jobs = {k: j for k, j in data["jobs"].items() if j["system"] == system}
         packages = {}
@@ -371,24 +489,37 @@ def aggregate(data, results, statuses, problems):
         for key, job in jobs.items():
             result = results.get(key, {})
             errors = job_errors(data, key, result)
-            status = statuses.get(key, {})
+            attempts = []
+            for label in (key, key + " retry 1", key + " retry 2"):
+                if statuses is not None and label in statuses:
+                    s = statuses[label]
+                    attempts.append(dict(name=label, runner=s.get("labels", []), conclusion=s["conclusion"],
+                                         unassigned=unassigned(s)))
+            if any(not a["unassigned"] for a in attempts[:-1]):
+                errors.append("unexpected retry of an assigned job")
+            status = statuses[attempts[-1]["name"]] if attempts else {}
             conclusion = status.get("conclusion")
-            if conclusion != "success":
-                errors.append(conclusion or "missing GitHub job")
+            if statuses is not None and conclusion != "success":
+                errors.append(conclusion or status.get("status") or "missing GitHub job")
             if errors:
-                report["errors"].append(f"{key} — " + ", ".join(errors))
+                report["errors"].append(f"{key} — " + ", ".join(dict.fromkeys(errors)))
             seconds = result.get("seconds")
             if status.get("started_at") and status.get("completed_at") and not status["completed_at"].startswith("0001-"):
                 seconds = (datetime.fromisoformat(status["completed_at"].replace("Z", "+00:00")) -
                            datetime.fromisoformat(status["started_at"].replace("Z", "+00:00"))).total_seconds()
             report["jobs"][key] = {**job, **result, "errors": errors, "seconds": seconds,
-                                   "conclusion": conclusion, "minimum_free_bytes": result.get("minimum_free_bytes")}
+                                   "conclusion": conclusion, "attempts": attempts,
+                                   "minimum_free_bytes": result.get("minimum_free_bytes")}
             stats["jobs_run"] += int(bool(result.get("runs")))
             stats["jobs_failed"] += int(bool(errors))
             for run in result.get("runs", []):
                 name, feature = run["package"], run["features"]
                 if run.get("diagnostic"):
+                    run["diagnostic"] = clean_diagnostic(run["diagnostic"])
                     report["diagnostics"].append(dict(job=key, command=run["command"], text=run["diagnostic"]))
+                if run["exit_code"]:
+                    group = first_errors.setdefault(first_error(run), set())
+                    group.add(f"{system} {name or ' '.join(run['command'])}")
                 if not name:
                     continue
                 coverage = packages.setdefault(name, set())
@@ -416,6 +547,10 @@ def aggregate(data, results, statuses, problems):
                             files = re.findall(r"(?m)^\s*rule 8: [^:]+: (.+?) (?:fingerprint differs|is (?:new|gone|outside))",
                                                failure["panic"])
                             report["stages"].append(dict(**ctx, files=files))
+        if system == "macos" and any(report["jobs"][k]["attempts"] and
+                                     report["jobs"][k]["attempts"][-1]["unassigned"] for k in jobs):
+            report["errors"].append("macOS not checked")
+            report["capacity_failure"] = "macOS not checked"
         inventory = data["inventory"]
         variants = len(data["features"])
         passed = sum(len(packages.get(p, ())) == (len(ts) + 1) * variants for p, ts in inventory.items())
@@ -427,8 +562,28 @@ def aggregate(data, results, statuses, problems):
             targets=counts(sum(map(len, inventory.values())) * variants, stats["targets_run"],
                            stats["targets_passed"], stats["targets_failed"], stats["targets_ignored"]),
             tests={f: stats[f] for f in ("passed", "failed", "ignored")})
+    report["command_errors"] = {error: sorted(hits) for error, hits in first_errors.items()}
     report["passed"] = bool(data["systems"]) and not report["errors"]
     return report
+
+
+def grouped_tests(report):
+    groups = {}
+    for row in report["failures"]:
+        key = (row["package"], row["target"], row["test"])
+        panic = re.sub(r"(?s)^.*?(?=thread '[^\n]+' (?:\(\d+\) )?panicked at )", "", row["panic"], count=1)
+        panic = re.sub(r" \(\d+\) panicked at ", " panicked at ", panic)
+        groups.setdefault(key, {}).setdefault(clean_diagnostic(panic), set()).add((row["system"], row["features"]))
+    return groups
+
+
+def job_problems(job):
+    """Do not list a command's exit status again beside its actual errors."""
+    failed = any(run["exit_code"] for run in job.get("runs", []))
+    for error in dict.fromkeys(job["errors"]):
+        if failed and (error == "failure" or error.startswith(("cargo ", "missing, failed or incomplete"))):
+            continue
+        yield error
 
 
 def summary(report):
@@ -445,24 +600,44 @@ def summary(report):
     for key, job in report["jobs"].items():
         minutes = "-" if job["seconds"] is None else round(job["seconds"]/60, 1)
         free = "-" if job["minimum_free_bytes"] is None else round(job["minimum_free_bytes"]/1024**3, 2)
+        attempts = job.get("attempts", [])
+        if len(attempts) > 1:
+            retries = len(attempts) - 1
+            key += f" (requeued {retries} time{'s' if retries > 1 else ''})"
         lines.append(f"{key}|{'FAIL' if job['errors'] else 'pass'}|{minutes}|{free}")
     lines.append("")
     for problem in report["errors"]:
-        lines.append("- " + html.escape(problem))
+        if " — " not in problem:
+            lines.append("- " + html.escape(problem))
+    for key, job in report["jobs"].items():
+        details = list(job_problems(job))
+        if details:
+            lines.append("- " + html.escape(key + " — " + ", ".join(details)))
+    for error, hits in report.get("command_errors", {}).items():
+        lines.append("- <code>" + html.escape(error) + "</code> — " + html.escape(", ".join(hits)))
     for stage in report["stages"]:
         lines.append(f"- **Production stamp refused** {stage['system']} {stage['features']} " +
                      html.escape(", ".join(stage["files"])))
-    for failure in report["failures"]:
-        lines.append("<pre>" + html.escape(" ".join(failure.values())) + "</pre>")
+    for key, messages in grouped_tests(report).items():
+        lines.append("\n### " + html.escape(" / ".join(key)))
+        for panic, contexts in messages.items():
+            lines.append(", ".join(f"{system} ({feature})" for system, feature in sorted(contexts)))
+            lines.append("<pre>" + html.escape(panic) + "</pre>")
     for skip in report["skips"]:
         lines.append("- " + html.escape(" ".join(skip.values())))
     if report["ignored"]:
         lines += ["", "<details><summary>Ignored tests and reasons</summary>", "<pre>"]
         lines.extend(html.escape(" ".join(row.values())) for row in report["ignored"])
         lines += ["</pre></details>", ""]
-    for diagnostic in report["diagnostics"]:
-        lines.append(f"<pre>{diagnostic['job']} " + html.escape(" ".join(diagnostic["command"]) +
-                     "\n" + diagnostic["text"]) + "</pre>")
+    if report["diagnostics"]:
+        lines.append("\n<details><summary>Command diagnostics</summary>")
+        seen = set()
+        for diagnostic in report["diagnostics"]:
+            text = diagnostic["text"]
+            if text and text not in seen:
+                seen.add(text)
+                lines.append("<pre>" + html.escape(text) + "</pre>")
+        lines.append("</details>")
     return "\n".join(lines) + "\n"
 
 
@@ -483,22 +658,14 @@ def collect(folder, statuses, problems, ref, mode):
             job_errors(data, key, result)
             results[key] = result
         except (OSError, ValueError, KeyError, TypeError, AttributeError):
-            problems.append(f"{key} has no readable result")
+            continue  # aggregate marks an absent or unusable result as a failed job
     return aggregate(data, results, statuses, problems)
 
 
 def publish():
     e = os.environ
-    problems = [f"{k} ended with {e[k]}" for k in ("PLANNING", "CHECKS", "DOWNLOAD") if e[k] != "success"]
-    # Public jobs API, without expanding the token's contents:read permissions.
-    url = (f"https://api.github.com/repos/{REPO}/actions/runs/{e['GITHUB_RUN_ID']}"
-           f"/attempts/{e['GITHUB_RUN_ATTEMPT']}/jobs?per_page=100")
-    try:
-        with urllib.request.urlopen(url, timeout=20) as response:
-            statuses = {j["name"]: j for j in json.load(response)["jobs"]}
-    except (OSError, ValueError, KeyError):
-        statuses = {}
-        problems.append("GitHub job conclusions unavailable")
+    problems = [f"{k} ended with {e[k]}" for k in ("PLANNING", "DOWNLOAD") if e[k] != "success"]
+    statuses = github_jobs()
     report = collect(DATA, statuses, problems, e["YARD_REF"], e["MODE"])
     write(Path("report.json"), report)
     page = summary(report)
@@ -510,6 +677,64 @@ def publish():
     return not report["passed"]
 
 
+def diagnostic_errors(run):
+    """Compare all independent compiler/lint errors, excluding Cargo's rollups."""
+    text = clean_diagnostic(run.get("diagnostic", ""))
+    errors = re.findall(r"(?m)^(?:error(?:\[.*?\])?: (?!could not compile|aborting due to)|fatal: |Diff in ).*", text)
+    return errors or [first_error(run)]
+
+
+def failure_index(report):
+    """Use package and target identities, not shard numbers, for comparisons."""
+    failures, checked = set(), set()
+    for key, job in report["jobs"].items():
+        system = job["system"]
+        for error in job_problems(job):
+            failures.add((system, "job", key, error))
+        for run in job.get("runs", []):
+            package, feature = run["package"], run["features"]
+            command = (system, "command", package or " ".join(run["command"]), feature)
+            rows = run.get("targets", {})
+            checked.add(command)
+            if run["exit_code"] and not any(t["failures"] for t in rows.values()):
+                failures.update((*command, error) for error in diagnostic_errors(run))
+            for target, row in rows.items():
+                suite = (system, "test", package, feature, target)
+                if row["complete"]:
+                    checked.add(suite)
+                for failure in row["failures"]:
+                    failures.add((*suite, failure["test"]))
+        if job.get("runs"):
+            checked.add((system, "job", key))
+    for problem in report["errors"]:
+        if " — " not in problem and not problem.startswith("CHECKS ended"):
+            failures.add(("report", problem))
+    checked.add(("report",))
+    return failures, checked
+
+
+def compare_reports(before, after):
+    old, _ = failure_index(before)
+    new, checked = failure_index(after)
+    gone = {f for f in old - new if f[:-1] in checked}
+    return {"New failures": sorted(new - old), "Gone failures": sorted(gone),
+            "Not rechecked": sorted(old - new - gone)}
+
+
+def workflow_passed(info, report):
+    if not report["passed"]:
+        return False
+    if info["conclusion"] == "success":
+        return True
+    # GitHub can keep the original cancellation on the run after recovery.
+    # Accept it only if every non-success was a proven unassigned attempt.
+    recovered = {a["name"] for j in report["jobs"].values() for a in j.get("attempts", [])[:-1]
+                 if a["unassigned"]}
+    failed = {j["name"] for j in info.get("jobs", []) if j["conclusion"] not in ("success", "skipped")}
+    return bool(recovered) and failed == recovered and any(
+        j["name"] == "report" and j["conclusion"] == "success" for j in info["jobs"])
+
+
 def lead():
     parser = argparse.ArgumentParser(prog="yard-checks.sh")
     parser.add_argument("mode", choices=FEATURES)
@@ -517,12 +742,14 @@ def lead():
     parser.add_argument("packages", nargs="*")
     parser.add_argument("--out", type=Path, default=Path("yard-checks"))
     parser.add_argument("--app", action="store_true")
+    parser.add_argument("--against", type=Path, metavar="REPORT")
     parser.add_argument("--systems", default=",".join(RUNNERS))
     args = parser.parse_intermixed_args(sys.argv[2:])
     systems = args.systems.replace(",", " ").split()
     validate(args.commit, args.mode, args.packages, systems)
     if args.app and "macos" not in systems:
         parser.error("--app requires macos")
+    baseline = read(args.against) if args.against else None
     ref = args.commit.lower()
     payload = dict(ref="main", inputs=dict(yard_ref=ref, mode=args.mode,
                                            packages=" ".join(args.packages), systems=",".join(systems)))
@@ -561,16 +788,22 @@ def lead():
         for stage in report["stages"]:
             print("Production stamp refused", stage["system"], stage["features"], *stage["files"])
         print("Workflow", info["conclusion"], "— report", args.out / "report.json")
+        if baseline is not None:
+            for label, items in compare_reports(baseline, report).items():
+                print(label, len(items))
+                if label != "Not rechecked":
+                    for item in items:
+                        print("  " + " ".join(item))
         if args.app:
             artifact = "yard-" + ref
             subprocess.run(download + ["--name", artifact], check=True)
             (Path(tmp) / (artifact + ".tar")).replace(args.out / (artifact + ".tar"))
-    return not (info["conclusion"] == "success" and report["passed"] and
+    return not (workflow_passed(info, report) and
                 report["yard_ref"] == ref and report["mode"] == args.mode)
 
 
 if __name__ == "__main__":
-    actions = {"plan": create_plan, "run": run_job, "report": publish, "lead": lead}
+    actions = {"plan": create_plan, "run": run_job, "report": publish, "lead": lead, "watch": watch}
     try:
         if sys.argv[1] == "validate":
             inputs()

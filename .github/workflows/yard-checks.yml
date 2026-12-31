@@ -67,19 +67,19 @@ jobs:
 
   check:
     needs: plan
-    name: ${{ matrix.id }}
+    name: ${{ matrix.name }}
     runs-on: ${{ matrix.runner }}
     timeout-minutes: 100
     strategy:
       fail-fast: false
       max-parallel: 18
       matrix: ${{ fromJSON(needs.plan.outputs.matrix) }}
-    defaults:
+    defaults: &defaults
       run:
         shell: bash
-    env:
+    env: &worker-env
       JOB_ID: ${{ matrix.id }}
-    steps:
+    steps: &worker-steps
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
         with:
           persist-credentials: false
@@ -107,6 +107,12 @@ jobs:
             libwayland-dev libx11-xcb-dev libxkbcommon-x11-dev libzstd-dev \
             xvfb xauth x11-utils xdotool xclip dbus-daemon dbus-x11 desktop-file-utils \
             appstream libxml2-utils xdg-utils rpm cpio libarchive-tools gnome-keyring libsecret-tools
+      - name: Check Apple SDK and GPUI shader tools
+        if: runner.os == 'macOS'
+        run: |
+          xcrun --sdk macosx --show-sdk-version
+          xcrun metal --version || xcodebuild -downloadComponent MetalToolchain
+          xcrun --find metallib
       - name: Install pinned Rust with Clippy and rustfmt
         run: rustup toolchain install "$RUSTUP_TOOLCHAIN" --profile minimal --component clippy,rustfmt
       # Probe 52947127687 measured 18.5–19.7 GiB in target after yard_ui alone.
@@ -128,7 +134,7 @@ jobs:
         if: runner.os != 'Linux' || matrix.kind != 'test'
         run: python scripts/yard-checks.py run
       - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
-        if: matrix.kind == 'app'
+        if: always() && matrix.app && hashFiles('yard-*.tar') != ''
         with:
           name: yard-${{ inputs.yard_ref }}
           path: yard-*.tar
@@ -140,9 +146,71 @@ jobs:
           path: checks/${{ matrix.id }}.json
           if-no-files-found: error
 
+  # Check acquisition concurrently. Only a terminal job with no runner or
+  # steps can enter either fallback matrix. A real test never runs twice.
+  watch:
+    needs: plan
+    runs-on: ubuntu-24.04
+    permissions: &read-jobs
+      contents: read
+      actions: read
+    timeout-minutes: 30
+    env:
+      PENDING: ${{ needs.plan.outputs.matrix }}
+      RETRY: '1'
+    outputs: &retry-outputs
+      matrix: ${{ steps.select.outputs.matrix }}
+    steps: &watch-steps
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+        with:
+          persist-credentials: false
+      - id: select
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: python3 scripts/yard-checks.py watch
+
+  retry:
+    needs: watch
+    if: always() && needs.watch.outputs.matrix != ''
+    name: ${{ matrix.name }}
+    runs-on: ${{ matrix.runner }}
+    timeout-minutes: 100
+    strategy:
+      fail-fast: false
+      matrix: ${{ fromJSON(needs.watch.outputs.matrix) }}
+    defaults: *defaults
+    env: *worker-env
+    steps: *worker-steps
+
+  watch-retry:
+    needs: watch
+    if: always() && needs.watch.outputs.matrix != ''
+    runs-on: ubuntu-24.04
+    permissions: *read-jobs
+    timeout-minutes: 30
+    env:
+      PENDING: ${{ needs.watch.outputs.matrix }}
+      RETRY: '2'
+    outputs: *retry-outputs
+    steps: *watch-steps
+
+  last:
+    needs: watch-retry
+    if: always() && needs.watch-retry.outputs.matrix != ''
+    name: ${{ matrix.name }}
+    runs-on: ${{ matrix.runner }}
+    timeout-minutes: 100
+    strategy:
+      fail-fast: false
+      matrix: ${{ fromJSON(needs.watch-retry.outputs.matrix) }}
+    defaults: *defaults
+    env: *worker-env
+    steps: *worker-steps
+
   report:
     if: always()
-    needs: [plan, check]
+    needs: [plan, check, watch, retry, watch-retry, last]
+    permissions: *read-jobs
     runs-on: ubuntu-24.04
     timeout-minutes: 10
     steps:
@@ -161,7 +229,7 @@ jobs:
           YARD_REF: ${{ inputs.yard_ref }}
           MODE: ${{ inputs.mode }}
           PLANNING: ${{ needs.plan.result }}
-          CHECKS: ${{ needs.check.result }}
+          GH_TOKEN: ${{ github.token }}
           DOWNLOAD: ${{ steps.download.outcome }}
         run: python3 scripts/yard-checks.py report
       - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
