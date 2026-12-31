@@ -1,6 +1,6 @@
 # settings-groups (S44)
 
-Pinned YARD `fd1ae0196633d787343bfb4d098a9f165d43273a`.
+Pinned YARD `0447ce433e6b12b0fc39244772fd9a2829454cbf`.
 
 Both Linux and Windows run seven cases using real keys and pointer clicks inside the YARD window. AT-SPI/UIA only observe the tree. Each case uses an isolated home, restores the English fixture and default theme, and closes the Settings tab and every YARD window. No external system settings change.
 
@@ -23,7 +23,7 @@ The Advanced case strictly requires the native expanded state on Windows (`Expan
 Screenshots retain the visual evidence for cards, row alignment and borders. The runner checks named subgroup containers; it does not claim a native property for a painted frame, icon shape or divider. Network dimming is measured on a dark palette with text-only crops and no selected-row fill. Other visual sizes, compact mode, app-specific pages, repair, and automatic Advanced expansion are outside these cases.
 
 
-S45 runner update, YARD `fd1ae0196633d787343bfb4d098a9f165d43273a`:
+S45 runner update, YARD `0447ce433e6b12b0fc39244772fd9a2829454cbf`:
 
 - Linux unnamed breadcrumb labels expose text through Text.
 - PowerShell native argument quoting can strip JSON quotes; base64 preserves the dark palette fixture.

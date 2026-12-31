@@ -1,6 +1,6 @@
 # accessibility runner coverage
 
-YARD `fd1ae0196633d787343bfb4d098a9f165d43273a`.
+YARD `0447ce433e6b12b0fc39244772fd9a2829454cbf`.
 
 Linux runs text-editable against the real accessibility tour Name input on Xvfb with xfwm4, a fresh dbus-run-session and an enabled AT-SPI bus. Both text-editable and set-value require a11y-tour-init and the Text interface. GetText, caret offsets, SetSelection(0,1,3), GetSelection=(1,3), selection caret=3 and independent keyboard-copy readback remain required, including when EditableText is absent. Missing Text or a failed Text operation fails the case.
 
