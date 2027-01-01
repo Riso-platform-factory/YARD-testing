@@ -1,6 +1,6 @@
 # settings-broken-file runner coverage
 
-YARD `9dc587b9a0213da557ba6e3b44af39177298d389`. Both runners start `SETTINGS_TOUR=broken` with a fresh home and open Settings with Ctrl+comma. Each saves screenshots and native accessibility snapshots. The Linux reader uses the process's AT-SPI names, descriptions and Text interface. Windows reads the YARD window's raw UI Automation tree, including FullDescription for the callout and Text or Value patterns for static labels.
+YARD `afaf751e17edb0ea82ff54ebf4aed919c8e9de51`. Both runners start `SETTINGS_TOUR=broken` with a fresh home and open Settings with Ctrl+comma. Each saves screenshots and native accessibility snapshots. The Linux reader uses the process's AT-SPI names, descriptions and Text interface. Windows reads the YARD window's raw UI Automation tree, including FullDescription for the callout and Text or Value patterns for static labels.
 
 | Case | Runner evidence |
 |---|---|
