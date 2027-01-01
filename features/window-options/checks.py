@@ -192,8 +192,131 @@ def record(action, directory, phase, platform):
         print('Saved and native size checks passed. See window-restart.json.')
 
 
+RESIZE_CURSORS = {
+    'top': {'ns-resize', 'n-resize', 'sb_v_double_arrow', 'row-resize', 'top_side', 'v_double_arrow', 'size_ver'},
+    'bottom': {'ns-resize', 's-resize', 'sb_v_double_arrow', 'row-resize', 'bottom_side', 'v_double_arrow', 'size_ver'},
+    'left': {'ew-resize', 'w-resize', 'sb_h_double_arrow', 'col-resize', 'left_side', 'h_double_arrow', 'size_hor'},
+    'right': {'ew-resize', 'e-resize', 'sb_h_double_arrow', 'col-resize', 'right_side', 'h_double_arrow', 'size_hor'},
+    'top-left': {'nwse-resize', 'nw-resize', 'top_left_corner', 'size_fdiag'},
+    'bottom-right': {'nwse-resize', 'se-resize', 'bottom_right_corner', 'size_fdiag'},
+    'top-right': {'nesw-resize', 'ne-resize', 'top_right_corner', 'size_bdiag'},
+    'bottom-left': {'nesw-resize', 'sw-resize', 'bottom_left_corner', 'size_bdiag'},
+}
+ALL_RESIZE_CURSORS = set().union(*RESIZE_CURSORS.values())
+
+
+def frame_resize_cursor_ok(edge, cursor_name):
+    name = (cursor_name or '').strip().lower()
+    return name in RESIZE_CURSORS[edge]
+
+
+def is_any_resize_cursor(cursor_name):
+    name = (cursor_name or '').strip().lower()
+    return name in ALL_RESIZE_CURSORS
+
+
+def frame_resize_points(rect, gtk_extents, inner_offset=6):
+    """Return outer resize and inner non-resize points for all 8 edges and corners."""
+    x, y, width, height = rect
+    left, right, top, bottom = gtk_extents
+    mid_x = x + width // 2
+    mid_y = y + height // 2
+    el = max(1, left // 2)
+    er = max(1, right // 2)
+    et = max(1, top // 2)
+    eb = max(1, bottom // 2)
+    return {
+        'top': {'edge': [mid_x, y + et], 'inner': [mid_x, y + top + inner_offset], 'dx': 0, 'dy': -40},
+        'bottom': {'edge': [mid_x, y + height - 1 - eb], 'inner': [mid_x, y + height - 1 - bottom - inner_offset], 'dx': 0, 'dy': 40},
+        'left': {'edge': [x + el, mid_y], 'inner': [x + left + inner_offset, mid_y], 'dx': -40, 'dy': 0},
+        'right': {'edge': [x + width - 1 - er, mid_y], 'inner': [x + width - 1 - right - inner_offset, mid_y], 'dx': 40, 'dy': 0},
+        'top-left': {'edge': [x + el, y + et], 'inner': [x + left + inner_offset, y + top + inner_offset], 'dx': -40, 'dy': -40},
+        'top-right': {'edge': [x + width - 1 - er, y + et], 'inner': [x + width - 1 - right - inner_offset, y + top + inner_offset], 'dx': 40, 'dy': -40},
+        'bottom-left': {'edge': [x + el, y + height - 1 - eb], 'inner': [x + left + inner_offset, y + height - 1 - bottom - inner_offset], 'dx': -40, 'dy': 40},
+        'bottom-right': {'edge': [x + width - 1 - er, y + height - 1 - eb], 'inner': [x + width - 1 - right - inner_offset, y + height - 1 - bottom - inner_offset], 'dx': 40, 'dy': 40},
+    }
+
+
+def check_frame_resize_delta(edge, before_rect, after_rect, *, expect_resize=True, min_delta=15):
+    bw, bh = before_rect[2], before_rect[3]
+    aw, ah = after_rect[2], after_rect[3]
+    dw = aw - bw
+    dh = ah - bh
+    if not expect_resize:
+        assert abs(dw) <= 2 and abs(dh) <= 2, (
+            f'Inner drag near {edge} resized window unexpectedly: {bw}x{bh} -> {aw}x{ah} (delta {dw}, {dh})')
+        return
+    needs_w = edge in ('left', 'right', 'top-left', 'top-right', 'bottom-left', 'bottom-right')
+    needs_h = edge in ('top', 'bottom', 'top-left', 'top-right', 'bottom-left', 'bottom-right')
+    if needs_w:
+        assert dw >= min_delta, f'Drag on {edge} edge did not widen window: {bw} -> {aw} (delta {dw})'
+    if needs_h:
+        assert dh >= min_delta, f'Drag on {edge} edge did not heighten window: {bh} -> {ah} (delta {dh})'
+
+
+def check_new_inherits_active(home, expected_state, first_native, second_native, after_line=0, platform='linux'):
+    sys.path.insert(0, str(Path(__file__).resolve().parents[2] / 'scripts'))
+    from logs import iter_lifecycle_lines
+
+    assert first_native['state'] == expected_state, (
+        f'Expected first window state {expected_state!r}, got {first_native["state"]!r}')
+    assert second_native['state'] == expected_state, (
+        f'Expected new window state {expected_state!r}, got {second_native["state"]!r}')
+    scale = second_native.get('scale', 1)
+    if expected_state == 'windowed':
+        fw, fh = first_native['client'][2:]
+        sw, sh = second_native['client'][2:]
+        tol = max(2, math.ceil(2 * scale))
+        assert abs(sw - fw) <= tol and abs(sh - fh) <= tol, (
+            f'New window client size {sw}x{sh} did not match active window {fw}x{fh} (tol {tol}px)')
+
+    logs = Path(home) / 'logs'
+    groups = {}
+    matches = []
+    for index, raw in enumerate(iter_lifecycle_lines(logs), 1):
+        try:
+            row = json.loads(raw)
+        except json.JSONDecodeError:
+            continue
+        if row.get('kind') == 'group-start':
+            groups[row['id']] = row
+            continue
+        if index <= after_line or row.get('kind') != 'line':
+            continue
+        group = groups.get(row.get('group'))
+        if group and group.get('name') == 'window-open' and row.get('level') == 'DEBUG':
+            fields = row.get('fields') or {}
+            if 'source' in fields:
+                matches.append(fields)
+    active = [fields for fields in matches if fields.get('source') == 'active']
+    assert active, (
+        f'Expected window-open DEBUG line with source=active after line {after_line} on {platform}, '
+        f'observed {matches!r}')
+    print(f'New window ({expected_state}) on {platform}: matched active state and source=active ({active[0]}).')
+
+
 if __name__ == '__main__':
-    if sys.argv[1] in ('observe', 'quit'):
+    cmd = sys.argv[1]
+    if cmd in ('observe', 'quit'):
         record(*sys.argv[1:])
+    elif cmd == 'inherits-active':
+        check_new_inherits_active(
+            sys.argv[2], sys.argv[3], json.loads(sys.argv[4]), json.loads(sys.argv[5]),
+            int(sys.argv[6]), sys.argv[7],
+        )
+    elif cmd == 'frame-points':
+        print(json.dumps(frame_resize_points(json.loads(sys.argv[2]), json.loads(sys.argv[3]))))
+    elif cmd == 'frame-cursor':
+        edge, name, mode = sys.argv[2], sys.argv[3], sys.argv[4]
+        if mode == 'edge':
+            if not frame_resize_cursor_ok(edge, name):
+                raise SystemExit(f'Edge {edge}: expected resize cursor, got {name!r}')
+        elif is_any_resize_cursor(name):
+            raise SystemExit(f'Inner point near {edge}: unexpectedly showed resize cursor {name!r}')
+    elif cmd == 'frame-delta':
+        check_frame_resize_delta(
+            sys.argv[2], json.loads(sys.argv[3]), json.loads(sys.argv[4]),
+            expect_resize=(sys.argv[5] == 'edge'),
+        )
     else:
         check(*sys.argv[1:])

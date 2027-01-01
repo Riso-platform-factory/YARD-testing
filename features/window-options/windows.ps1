@@ -106,6 +106,64 @@ function Test-WindowRestarts([string]$Name) {
     }
 }
 
+function Get-NativeSnapshotJson([IntPtr]$Handle) {
+    $state = if ([DesktopInput]::IsZoomed($Handle)) { 'maximized' } else { 'windowed' }
+    return (@{
+        state = $state
+        scale = [DesktopInput]::GetDpiForWindow($Handle) / 96.0
+        outer = Get-PlacementRect ([DesktopInput]::GetWindowBounds($Handle))
+        client = Get-PlacementRect ([DesktopInput]::GetClientBounds($Handle))
+        restore = Get-PlacementRect ([SessionResize]::RestoreBounds($Handle))
+    } | ConvertTo-Json -Compress)
+}
+
+function Test-WindowNewInheritsActive {
+    $homePath = Join-Path $caseDir home
+    foreach ($mode in 'resized','maximized') {
+        if ($mode -eq 'maximized' -and (Test-Path -LiteralPath $homePath)) {
+            Move-Item -LiteralPath $homePath -Destination (Join-Path $caseDir resized-home)
+        }
+        New-Item -ItemType Directory -Path $homePath -Force | Out-Null
+        Start-Yard $feature.tour sizes -PreserveBounds
+        Trace window-options-tour-init
+        $first = $script:yardHandle
+        $firstClass = [DesktopInput]::GetWindowClassName($first)
+        Focus-Window $first
+        if ($mode -eq 'resized') {
+            if (-not [SessionResize]::MoveWindow($first, 60, 50, 920, 620, $true)) { throw 'First resize failed.' }
+            Trace session-save --field windows=1
+            Start-Sleep -Milliseconds 500
+        } else {
+            $after = @(Get-Content (Join-Path $homePath logs/lifecycle.jsonl)).Count
+            if (-not [SessionResize]::SetWindowPos($first, [IntPtr]::Zero, 80, 64, 860, 560, 4)) {
+                throw 'Initial SetWindowPos failed.'
+            }
+            Trace window-bounds-save --field state=windowed --message saved --after-line $after
+            Start-Sleep -Milliseconds 500
+            [void][DesktopInput]::ShowWindow($first, 3) # SW_MAXIMIZE
+            Start-Sleep -Seconds 1
+        }
+        $firstJson = Get-NativeSnapshotJson $first
+        $after = @(Get-Content (Join-Path $homePath logs/lifecycle.jsonl)).Count
+        [System.Windows.Forms.SendKeys]::SendWait('^+n')
+        $second = Wait-Observation 'second YARD top-level window' {
+            @([DesktopInput]::TopLevelWindowsOfClass($script:app.Id, $firstClass) | Where-Object { $_ -ne $first }) | Select-Object -First 1
+        }
+        Focus-Window $second
+        if ($mode -eq 'maximized') {
+            [void](Wait-Observation 'new window maximized' { [DesktopInput]::IsZoomed($second) } 6)
+        } else {
+            Start-Sleep -Milliseconds 500
+        }
+        $secondJson = Get-NativeSnapshotJson $second
+        $expectedState = if ($mode -eq 'resized') { 'windowed' } else { 'maximized' }
+        $output = & python (Join-Path $PSScriptRoot checks.py) inherits-active $homePath $expectedState $firstJson $secondJson $after windows 2>&1
+        if ($LASTEXITCODE -ne 0) { throw ($output -join ' ') }
+        if ($output) { Driver-Log ($output -join ' ') }
+        Quit-WindowSession
+    }
+}
+
 function Confirm-SessionForeground([IntPtr]$Second, [string]$Stage) {
     if ([SessionResize]::GetForegroundWindow() -ne $Second) {
         try { Focus-Window $Second }
@@ -123,6 +181,10 @@ function Confirm-SessionForeground([IntPtr]$Second, [string]$Stage) {
 function Run-FeatureCase([string]$Name) {
     if ($Name -like 'window-restart-*') {
         [void](Run-Case $Name { Test-WindowRestarts $Name })
+        return
+    }
+    if ($Name -eq 'window-new-inherits-active') {
+        [void](Run-Case $Name { Test-WindowNewInheritsActive })
         return
     }
     if ($Name -ne 'window-session-active-bounds') { & $originalWindowCase $Name; return }

@@ -133,5 +133,67 @@ class SearchSessionTraceTests(unittest.TestCase):
                 checks.check_trace(["search-session", str(home)])
 
 
+class WindowFrameChromeTests(unittest.TestCase):
+    def test_inactive_title_bar_distinguishes_active_and_inactive_colors(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            active = Path(tmp) / "active.png"
+            inactive = Path(tmp) / "inactive.png"
+            _write_png(active, 400, 120, (24, 24, 24))
+            _write_png(inactive, 400, 120, (31, 31, 31))
+            spec = {
+                "sample_rect": {"x": 80, "y": 14, "w": 120, "h": 12},
+                "expected_active": [24, 24, 24],
+                "expected_inactive": [31, 31, 31],
+            }
+            checks.check_inactive_title_bar([str(active), str(inactive), json.dumps(spec)])
+
+            with self.assertRaises(SystemExit):
+                checks.check_inactive_title_bar([str(active), str(active), json.dumps(spec)])
+
+    def test_caption_font_checks_scaled_height_and_close_red_hover(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            rest = Path(tmp) / "rest.png"
+            hover = Path(tmp) / "hover.png"
+            _write_png(rest, 200, 80, (24, 24, 24))
+            _write_png(
+                hover,
+                200,
+                80,
+                (24, 24, 24),
+                rects=[
+                    (154, 0, 200, 42, (232, 17, 32)),
+                    (174, 18, 178, 22, (255, 255, 255)),
+                ],
+            )
+            spec = {
+                "scale": 1.0,
+                "title_bar_h": 42,
+                "origin": {"x": 0, "y": 0},
+                "close_button": {"name": "Close", "x": 154, "y": 0, "w": 46, "h": 42},
+                "buttons": [
+                    {"name": "Minimize", "x": 62, "y": 0, "w": 46, "h": 42},
+                    {"name": "Maximize", "x": 108, "y": 0, "w": 46, "h": 42},
+                    {"name": "Close", "x": 154, "y": 0, "w": 46, "h": 42},
+                ],
+            }
+            checks.check_caption_font([str(rest), str(hover), json.dumps(spec)])
+
+            no_glyph = Path(tmp) / "no-glyph.png"
+            _write_png(no_glyph, 200, 80, (24, 24, 24), rects=[(154, 0, 200, 42, (232, 17, 32))])
+            with self.assertRaisesRegex(SystemExit, "white glyph"):
+                checks.check_caption_font([str(rest), str(no_glyph), json.dumps(spec)])
+
+            short = dict(spec, buttons=[dict(spec["buttons"][0], h=32), *spec["buttons"][1:]])
+            with self.assertRaises(SystemExit) as ctx:
+                checks.check_caption_font([str(rest), str(hover), json.dumps(short)])
+            self.assertIn("Minimize", str(ctx.exception))
+
+            bad_hover = Path(tmp) / "bad-hover.png"
+            _write_png(bad_hover, 200, 80, (24, 24, 24), rects=[(154, 0, 200, 42, (74, 70, 81))])
+            with self.assertRaises(SystemExit) as ctx:
+                checks.check_caption_font([str(rest), str(bad_hover), json.dumps(spec)])
+            self.assertIn("#E81120", str(ctx.exception))
+
+
 if __name__ == "__main__":
     unittest.main()

@@ -619,6 +619,68 @@ function Run-WbCase([string]$Name) {
             [void](Wait-WbNode -Name 'Search' -ControlType 'ControlType.Edit')
             Capture show-view-restored $script:yardWindow
         }
+        wb-windows-caption-font {
+            Invoke-WbCheck write-settings $homePath '{"language":{"locale":"en"},"theme":{"mode":"dark","ui_font_size":24}}'
+            Start-Yard $feature.tour plain
+            Trace window-bars-tour-register
+            Trace theme-apply --field mode=dark --message applied
+            $scale = [DesktopInput]::GetDpiForWindow($script:yardHandle) / 96.0
+            if ($scale -le 0) { $scale = 1.0 }
+            $buttons = Wait-Observation 'UIA window caption buttons' {
+                $winEl = [System.Windows.Automation.AutomationElement]::FromHandle($script:yardHandle)
+                $found = @()
+                foreach ($btnName in @('Minimize', 'Maximize', 'Restore', 'Close')) {
+                    foreach ($el in Get-RawUiaDescendants $winEl) {
+                        try {
+                            $c = $el.Current
+                            if ($c.IsOffscreen) { continue }
+                            if ($c.Name -ceq $btnName -and $c.ControlType.ProgrammaticName -ceq 'ControlType.Button') {
+                                $b = $c.BoundingRectangle
+                                if (-not $b.IsEmpty -and $b.Height -gt 0) {
+                                    $found += @{ name = $c.Name; x = [int]$b.X; y = [int]$b.Y; w = [int]$b.Width; h = [int]$b.Height }
+                                }
+                                break
+                            }
+                        } catch [System.Windows.Automation.ElementNotAvailableException] {}
+                    }
+                }
+                if (($found | Where-Object { $_.name -ceq 'Close' }).Count -eq 1 -and $found.Count -ge 3) { $found }
+            } 8
+            $closeBtn = $buttons | Where-Object { $_.name -ceq 'Close' } | Select-Object -First 1
+            $client = [DesktopInput]::GetClientBounds($script:yardHandle)
+            $titleBar = Wait-Observation 'UIA Title Bar height' {
+                $winEl = [System.Windows.Automation.AutomationElement]::FromHandle($script:yardHandle)
+                foreach ($el in Get-RawUiaDescendants $winEl) {
+                    try {
+                        $c = $el.Current
+                        if ($c.IsOffscreen) { continue }
+                        if ($c.Name -ceq 'Title Bar' -and -not $c.BoundingRectangle.IsEmpty -and $c.BoundingRectangle.Height -gt 0) {
+                            return @{ y = [int]$c.BoundingRectangle.Y; h = [int]$c.BoundingRectangle.Height }
+                        }
+                    } catch [System.Windows.Automation.ElementNotAvailableException] {}
+                }
+                return $null
+            } 8
+            $tbHeight = [int]$titleBar.h
+            $parkX = [int]$client[0] + 20
+            $parkY = [int]$client[3] - 20
+            [void][WbNative]::SetCursorPos($parkX, $parkY)
+            Start-Sleep -Milliseconds 200
+            $restOrigin = Capture-WbScreen 'caption-rest'
+            [void][WbNative]::SetCursorPos([int]($closeBtn.x + $closeBtn.w / 2), [int]($closeBtn.y + $closeBtn.h / 2))
+            [System.Windows.Forms.Application]::DoEvents()
+            Start-Sleep -Milliseconds 220
+            $hoverOrigin = Capture-WbScreen 'caption-hover'
+            [void][WbNative]::SetCursorPos($parkX, $parkY)
+            $spec = @{
+                scale = $scale
+                title_bar_h = $tbHeight
+                buttons = $buttons
+                close_button = $closeBtn
+                origin = @{ x = [int]$hoverOrigin.x; y = [int]$hoverOrigin.y }
+            } | ConvertTo-Json -Depth 5 -Compress
+            Invoke-WbCheck caption-font (Join-Path $caseDir 'caption-rest.png') (Join-Path $caseDir 'caption-hover.png') $spec
+        }
 
         default { throw "Unknown window-bars case '$Name'" }
     }

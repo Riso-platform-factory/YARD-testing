@@ -98,8 +98,53 @@ def observe(window):
                 gtk_extents=gtk, screen=geometry('-root'), scale=1, state=state, wm_state=flags)
 
 
+def cursor():
+    class XFixesCursorImage(c.Structure):
+        _fields_ = [
+            ('x', c.c_short),
+            ('y', c.c_short),
+            ('width', c.c_ushort),
+            ('height', c.c_ushort),
+            ('xhot', c.c_ushort),
+            ('yhot', c.c_ushort),
+            ('cursor_serial', c.c_ulong),
+            ('pixels', c.POINTER(c.c_ulong)),
+            ('atom', c.c_ulong),
+            ('name', c.c_char_p),
+        ]
+
+    try:
+        x = c.CDLL('libX11.so.6')
+        xfixes = c.CDLL('libXfixes.so.3')
+    except OSError as error:
+        raise RuntimeError(f'libXfixes.so.3 unavailable: {error}') from error
+    x.XOpenDisplay.restype = c.c_void_p
+    x.XCloseDisplay.argtypes = [c.c_void_p]
+    x.XFree.argtypes = [c.c_void_p]
+    xfixes.XFixesGetCursorImage.argtypes = [c.c_void_p]
+    xfixes.XFixesGetCursorImage.restype = c.POINTER(XFixesCursorImage)
+
+    display = c.c_void_p(x.XOpenDisplay(None))
+    if not display:
+        raise RuntimeError('Cannot open the X11 display')
+    try:
+        image = xfixes.XFixesGetCursorImage(display)
+        if not image:
+            raise RuntimeError('XFixesGetCursorImage returned null')
+        try:
+            raw_name = image.contents.name
+            name = raw_name.decode('utf-8', errors='replace') if raw_name else ''
+            return {'name': name, 'x': int(image.contents.x), 'y': int(image.contents.y)}
+        finally:
+            x.XFree(image)
+    finally:
+        x.XCloseDisplay(display)
+
+
 if __name__ == '__main__':
     if sys.argv[1] == 'maximize':
         maximize(sys.argv[2])
+    elif sys.argv[1] == 'cursor':
+        print(json.dumps(cursor()))
     else:
         print(json.dumps(observe(sys.argv[2])))

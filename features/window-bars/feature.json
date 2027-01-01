@@ -15,7 +15,8 @@
       "wb-joined",
       "wb-items-and-popups",
       "wb-page-and-remembered",
-      "wb-show-a-view"
+      "wb-show-a-view",
+      "wb-inactive-title-bar"
     ],
     "windows": [
       "wb-off",
@@ -23,7 +24,8 @@
       "wb-joined",
       "wb-items-and-popups",
       "wb-page-and-remembered",
-      "wb-show-a-view"
+      "wb-show-a-view",
+      "wb-windows-caption-font"
     ]
   }
 }

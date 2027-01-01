@@ -32,3 +32,8 @@ All remaining actions, visual judgement, timing, assistive technology announceme
 ## Run 2 harness correction
 
 `websocket-echo-smoke`: [{"click": "Connect"}, {"screen": "Connected"}, {"click": "Send text"}, {"screen": "A hello from the tour"}, {"click": "Send binary"}, {"screen": "Binary reply: 4 bytes"}, {"content_click": "Close"}, {"trace": {"group": "button-click", "completed": true, "group_fields": {"id": "websocket-tour-close"}}}, {"trace": {"group": "websocket-connection", "fields": {"result": "closed", "close_code": 1000}}}, {"screen": "Closed with code 1000"}]
+
+## Events of a POST, and limits
+
+- `websocket-post-smoke` (`post`): "Ask" sends one `POST`, answered with 200; its events arrive until the stream ends. Nothing connects again, and the answer is not in the log.
+- `websocket-limits-smoke` also counts the lines: one `WARN` for the WebSocket, one for the event stream, and no `ERROR`.

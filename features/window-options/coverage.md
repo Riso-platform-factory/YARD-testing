@@ -99,3 +99,8 @@ the original probe measured the X window itself. Its size fell from
 while `window.json` still held 840 × 540. The maximized case also shrank
 from 1920 × 1080 in B to 1900 × 1060 in C, with 1880 × 1040 in the
 final session. That run did not record the decoration insets.
+
+## New windows and the frame
+
+- `window-new-inherits-active` (Linux and Windows): "New Window" (`ctrl-shift-n`) from a resized window gives a window of its size, and from a maximized one a maximized window; `window-open` says `source=active`.
+- `window-frame-resize` (Linux, X11): on each of the eight edges and corners the pointer has the resize cursor and a drag resizes; a little further in, neither happens. It is BLOCKED when the window has no client-side frame or the display gives no cursor name.

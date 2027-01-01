@@ -36,3 +36,7 @@ element” button before opening or after closing.
 
 If the runner cannot send the shortcut, the case reports BLOCKED. A missing
 toggle after input or a missing inspector heading fails the case.
+
+## The Windows close button
+
+`ui-windows-close-hover`: under the pointer the button is the system's red, `#E81120`, with a white glyph, in the light and the dark theme (`scripts/window_chrome.py`, shared with `window-bars`).

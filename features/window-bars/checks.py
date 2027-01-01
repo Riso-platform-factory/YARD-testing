@@ -10,6 +10,9 @@ import subprocess
 import sys
 import zlib
 
+sys.path.insert(0, str(Path(__file__).resolve().parents[2] / "scripts"))
+from window_chrome import check_windows_close_hover
+
 
 def decode_json_arg(raw):
     if raw.startswith("base64:"):
@@ -400,6 +403,86 @@ def check_popup_ocr(args):
         raise SystemExit(f"Unknown popup-ocr mode {mode!r}")
 
 
+def check_inactive_title_bar(args):
+    # Usage: inactive-title-bar <active_png> <inactive_png> <spec_json_or_base64>
+    active_path, inactive_path = Path(args[0]), Path(args[1])
+    spec = decode_json_arg(args[2])
+    aw, ah, ac, arows = read_png(active_path)
+    iw, ih, ic, irows = read_png(inactive_path)
+    rect = spec["sample_rect"]
+    x0, y0, x1, y1 = rect["x"], rect["y"], rect["x"] + rect["w"], rect["y"] + rect["h"]
+    active_rgb, _, _ = dominant_rgb(arows, ac, aw, ah, x0, y0, x1, y1)
+    inactive_rgb, _, _ = dominant_rgb(irows, ic, iw, ih, x0, y0, x1, y1)
+    exp_active = tuple(spec.get("expected_active", [24, 24, 24]))
+    exp_inactive = tuple(spec.get("expected_inactive", [31, 31, 31]))
+    tol = int(spec.get("tolerance", 4))
+
+    errors = []
+    if max_diff(active_rgb, exp_active) > tol:
+        errors.append(f"Active title bar rgb {active_rgb} differs from expected {exp_active} (tol {tol})")
+    if max_diff(inactive_rgb, exp_inactive) > tol:
+        errors.append(f"Inactive title bar rgb {inactive_rgb} differs from expected {exp_inactive} (tol {tol})")
+    if max_diff(active_rgb, inactive_rgb) < 4:
+        errors.append(f"Inactive title bar rgb {inactive_rgb} did not differ from active {active_rgb}")
+    if errors:
+        raise SystemExit(f"{active_path.name}/{inactive_path.name}: " + "; ".join(errors))
+    print(f"Title bar colors matched: active={active_rgb}, inactive={inactive_rgb}.")
+
+
+def check_caption_font(args):
+    # Usage: caption-font <rest_png> <hover_png> <spec_json_or_base64>
+    rest_path, hover_path = Path(args[0]), Path(args[1])
+    spec = decode_json_arg(args[2])
+    scale = float(spec.get("scale", 1.0))
+    title_bar_h = int(spec["title_bar_h"])
+    buttons = spec["buttons"]
+    min_h = int(round(float(spec.get("min_logical_height", 38)) * scale))
+    h_tol = max(2, int(round(2 * scale)))
+
+    errors = []
+    if title_bar_h < min_h:
+        errors.append(f"Title bar height {title_bar_h}px did not scale above {min_h}px at large UI font")
+    for btn in buttons:
+        bh = int(btn["h"])
+        if bh < min_h:
+            errors.append(f"Caption button {btn['name']!r} height {bh}px is below scaled minimum {min_h}px")
+        if abs(bh - title_bar_h) > h_tol:
+            errors.append(f"Caption button {btn['name']!r} height {bh}px != title bar height {title_bar_h}px (tol {h_tol}px)")
+
+    wr, hr, cr, rrows = read_png(rest_path)
+    wh, hh, ch, hrows = read_png(hover_path)
+    ox, oy = int(spec["origin"]["x"]), int(spec["origin"]["y"])
+    cb = spec["close_button"]
+    inset = 4
+    w, h = min(wr, wh), min(hr, hh)
+    x0 = max(0, min(w - 1, int(cb["x"]) - ox + inset))
+    y0 = max(0, min(h - 1, int(cb["y"]) - oy + inset))
+    x1 = max(x0 + 1, min(w, int(cb["x"]) + int(cb["w"]) - ox - inset))
+    y1 = max(y0 + 1, min(h, int(cb["y"]) + int(cb["h"]) - oy - inset))
+    rest_px = [pixel_rgb(rrows, cr, x, y) for y in range(y0, y1) for x in range(x0, x1)]
+    hover_px = [pixel_rgb(hrows, ch, x, y) for y in range(y0, y1) for x in range(x0, x1)]
+    hover_errors, summary = check_windows_close_hover(
+        rest_px, hover_px, red_tolerance=int(spec.get("red_tolerance", 16))
+    )
+    errors.extend(hover_errors)
+    if errors:
+        raise SystemExit(f"{hover_path.name}: " + "; ".join(errors))
+    print(
+        f"Caption buttons matched title bar {title_bar_h}px (scale={scale}); "
+        f"close hover={summary['hover_bg']} (rest={summary['rest_bg']}, white_glyph_px={summary['white_glyph_px']})."
+    )
+
+
+def write_settings(args):
+    home, raw = Path(args[0]), args[1]
+    data = decode_json_arg(raw)
+    config = home / "config"
+    config.mkdir(parents=True, exist_ok=True)
+    path = config / "settings.json"
+    path.write_text(json.dumps(data, indent=2) + "\n", encoding="utf-8")
+    print(f"Wrote {path}: {json.dumps(data)}")
+
+
 def main():
     cmd = sys.argv[1]
     if cmd == "joined":
@@ -410,6 +493,12 @@ def main():
         check_popup_geometry(sys.argv[2:])
     elif cmd == "popup-ocr":
         check_popup_ocr(sys.argv[2:])
+    elif cmd == "inactive-title-bar":
+        check_inactive_title_bar(sys.argv[2:])
+    elif cmd == "caption-font":
+        check_caption_font(sys.argv[2:])
+    elif cmd == "write-settings":
+        write_settings(sys.argv[2:])
     else:
         raise SystemExit(f"Unknown command {cmd!r}")
 

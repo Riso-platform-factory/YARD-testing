@@ -473,6 +473,58 @@ print(json.dumps({
             wb_atspi find --name Search --role 'entry,text' >/dev/null
             shot show-view-restored
             ;;
+        wb-inactive-title-bar)
+            wb_check write-settings "$case_dir/home" '{"theme":{"mode":"dark","dark":"Dark Modern"}}'
+            wb_start plain
+            trace window-bars-tour-register
+            trace theme-apply --field mode=dark --message applied
+            local first=$yard_window second='' gtk_json
+            timeout 5s xdotool windowactivate --sync "$first"
+            timeout 5s xdotool windowsize --sync "$first" 800 520
+            timeout 5s xdotool windowmove --sync "$first" 40 40
+            sleep 0.4
+            timeout 8s import -window "$first" "$case_dir/titlebar-active.png"
+            tb_box=$(wb_atspi find --name 'Toggle Left Side Bar' --role 'push button,toggle button')
+            mid_box=$(wb_atspi find --name 'Title Bar · Middle')
+            gtk_json=$("$python" "$feature_root/window-options/x11.py" observe "$first")
+            local spec_json
+            spec_json=$("$python" -c '
+import json, sys
+obs = json.loads(sys.argv[1])
+x, y, _, _ = obs["x_window"]
+gtk = obs["gtk_extents"] or [0, 0, 0, 0]
+tog = json.loads(sys.argv[2])["bounds"]
+mid = json.loads(sys.argv[3])["bounds"]
+left = tog["x"] + tog["w"] + 12 - x
+right = mid["x"] - 12 - x
+if right - left < 16:
+    raise SystemExit(f"No empty title bar gap between toggle ({tog}) and middle ({mid})")
+top = max(gtk[2] + 6, tog["y"] - y + 4)
+height = max(8, min(14, tog["h"] - 8))
+print(json.dumps({
+    "sample_rect": {"x": left, "y": top, "w": right - left, "h": height},
+    "expected_active": [24, 24, 24],
+    "expected_inactive": [31, 31, 31],
+}))' "$gtk_json" "$tb_box" "$mid_box")
+            timeout 5s xdotool key --clearmodifiers ctrl+shift+n
+            wb_second_window() {
+                second=$(xdotool search --onlyvisible --pid "$app_pid" | awk -v first="$first" '$1 != first {print; exit}')
+                [[ -n $second ]]
+            }
+            wait_until 10 wb_second_window
+            timeout 5s xdotool windowmove --sync "$second" 900 120
+            timeout 5s xdotool windowsize --sync "$second" 600 400
+            timeout 5s xdotool windowactivate --sync "$second"
+            [[ $(xdotool getactivewindow) -eq $second ]]
+            sleep 0.35
+            timeout 8s import -window "$first" "$case_dir/titlebar-inactive.png"
+            wb_check inactive-title-bar "$case_dir/titlebar-active.png" "$case_dir/titlebar-inactive.png" "$spec_json"
+            timeout 5s xdotool windowactivate --sync "$second" key --clearmodifiers ctrl+q
+            wait_until 15 wb_exited
+            wait "$app_pid" || true
+            app_pid=''
+            return 0
+            ;;
         *)
             printf 'Unknown window-bars case %s\n' "$case_name" >&2
             return 1

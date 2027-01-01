@@ -17,12 +17,14 @@
     "linux": [
       "websocket-echo-smoke",
       "websocket-events-smoke",
+      "websocket-post-smoke",
       "websocket-limits-smoke",
       "websocket-disconnect-smoke"
     ],
     "windows": [
       "websocket-echo-smoke",
       "websocket-events-smoke",
+      "websocket-post-smoke",
       "websocket-limits-smoke",
       "websocket-disconnect-smoke"
     ]
@@ -91,6 +93,36 @@
         },
         {
           "screen": "Ended"
+        }
+      ]
+    },
+    "websocket-post-smoke": {
+      "value": "post",
+      "steps": [
+        {
+          "click": "Ask"
+        },
+        {
+          "screen": "Events arrive"
+        },
+        {
+          "trace": {
+            "group": "http-request",
+            "fields": {
+              "status": 200
+            }
+          }
+        },
+        {
+          "trace": {
+            "group": "sse-stream",
+            "fields": {
+              "result": "ended"
+            }
+          }
+        },
+        {
+          "screen": "Events arrive one at a time. Stream ended."
         }
       ]
     },

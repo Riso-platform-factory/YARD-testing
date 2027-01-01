@@ -75,11 +75,138 @@ window_restart_case() {
     done
 }
 
+window_new_inherits_active_case() {
+    export "$tour_variable=sizes"
+    local mode first second after first_json second_json deadline
+    for mode in resized maximized; do
+        if [[ $mode == maximized ]]; then
+            mv "$case_dir/home" "$case_dir/resized-home"
+        fi
+        mkdir -p "$case_dir/home"
+        start_app
+        trace window-options-tour-init
+        first=$yard_window
+        second=''
+        timeout 5s xdotool windowactivate --sync "$first"
+        if [[ $mode == resized ]]; then
+            timeout 5s xdotool windowsize --sync "$first" 920 620
+            timeout 5s xdotool windowmove --sync "$first" 80 64
+            trace session-save --field windows=1
+            sleep 0.5
+        else
+            after=$(wc -l < "$YARD_HOME/logs/lifecycle.jsonl")
+            timeout 5s xdotool windowsize --sync "$first" 860 560
+            timeout 5s xdotool windowmove --sync "$first" 80 64
+            trace window-bounds-save --field state=windowed --message saved --after-line "$after"
+            sleep 0.5
+            timeout 5s "$python" "$feature_root/window-options/x11.py" maximize "$first"
+            sleep 1
+        fi
+        first_json=$("$python" "$feature_root/window-options/x11.py" observe "$first")
+        after=$(wc -l < "$YARD_HOME/logs/lifecycle.jsonl")
+        timeout 5s xdotool key --clearmodifiers ctrl+shift+n
+        wait_until 10 session_two_windows
+        timeout 5s xdotool windowactivate --sync "$second"
+        if [[ $mode == maximized ]]; then
+            deadline=$((SECONDS + 6))
+            while (( SECONDS < deadline )); do
+                second_json=$("$python" "$feature_root/window-options/x11.py" observe "$second")
+                if "$python" -c 'import json, sys; raise SystemExit(0 if json.loads(sys.argv[1])["state"] == "maximized" else 1)' "$second_json"; then
+                    break
+                fi
+                sleep 0.25
+            done
+        else
+            sleep 0.5
+            second_json=$("$python" "$feature_root/window-options/x11.py" observe "$second")
+        fi
+        "$python" "$feature_root/window-options/checks.py" inherits-active \
+            "$case_dir/home" "$([[ $mode == resized ]] && echo windowed || echo maximized)" \
+            "$first_json" "$second_json" "$after" linux
+        quit_window_session
+    done
+}
+
+window_frame_drag() {
+    local x0=$1 y0=$2 dx=$3 dy=$4 step cx cy
+    timeout 5s xdotool mousemove "$x0" "$y0" mousedown 1
+    for step in 1 2 3 4 5; do
+        cx=$((x0 + dx * step / 5))
+        cy=$((y0 + dy * step / 5))
+        timeout 5s xdotool mousemove "$cx" "$cy"
+        sleep 0.04
+    done
+    timeout 5s xdotool mouseup 1
+    sleep 0.25
+}
+
+window_frame_resize_case() {
+    export "$tour_variable=sizes"
+    start_app
+    trace window-options-tour-init
+    timeout 5s xdotool windowactivate --sync "$yard_window"
+    timeout 5s xdotool windowsize --sync "$yard_window" 860 560
+    timeout 5s xdotool windowmove --sync "$yard_window" 120 90
+    sleep 0.4
+
+    local initial gtk_json xwin_json points_json cursor_json cursor_name
+    initial=$("$python" "$feature_root/window-options/x11.py" observe "$yard_window")
+    gtk_json=$("$python" -c 'import json, sys; print(json.dumps(json.loads(sys.argv[1]).get("gtk_extents")))' "$initial")
+    if [[ $gtk_json == null || $gtk_json == '[0, 0, 0, 0]' ]]; then
+        quit_window_session
+        printf 'Window has server-side decorations or zero _GTK_FRAME_EXTENTS (%s); client resize frame cannot be tested.\n' "$gtk_json"
+        return 77
+    fi
+    if ! cursor_json=$("$python" "$feature_root/window-options/x11.py" cursor 2>&1); then
+        quit_window_session
+        printf 'Cannot read X11 cursor name via libXfixes: %s\n' "$cursor_json"
+        return 77
+    fi
+
+    local edge mode px py dx dy before after_obs before_rect after_rect
+    for edge in top bottom left right top-left top-right bottom-left bottom-right; do
+        for mode in edge inner; do
+            timeout 5s xdotool windowmove --sync "$yard_window" 120 90
+            timeout 5s xdotool windowsize --sync "$yard_window" 860 560
+            sleep 0.2
+            before=$("$python" "$feature_root/window-options/x11.py" observe "$yard_window")
+            xwin_json=$("$python" -c 'import json, sys; print(json.dumps(json.loads(sys.argv[1])["x_window"]))' "$before")
+            gtk_json=$("$python" -c 'import json, sys; print(json.dumps(json.loads(sys.argv[1])["gtk_extents"]))' "$before")
+            points_json=$("$python" "$feature_root/window-options/checks.py" frame-points "$xwin_json" "$gtk_json")
+            read -r px py dx dy <<< "$("$python" -c 'import json, sys
+p = json.loads(sys.argv[1])[sys.argv[2]]
+pt = p[sys.argv[3]]
+print(pt[0], pt[1], p["dx"], p["dy"])' "$points_json" "$edge" "$mode")"
+            timeout 5s xdotool mousemove "$px" "$py"
+            sleep 0.15
+            cursor_json=$("$python" "$feature_root/window-options/x11.py" cursor)
+            cursor_name=$("$python" -c 'import json, sys; print(json.loads(sys.argv[1])["name"])' "$cursor_json")
+            if [[ -z $cursor_name ]]; then
+                quit_window_session
+                printf 'XFixes returned an empty cursor name at %s (%s); cannot verify resize cursors.\n' "$edge" "$mode"
+                return 77
+            fi
+            "$python" "$feature_root/window-options/checks.py" frame-cursor "$edge" "$cursor_name" "$mode"
+            window_frame_drag "$px" "$py" "$dx" "$dy"
+            after_obs=$("$python" "$feature_root/window-options/x11.py" observe "$yard_window")
+            before_rect=$("$python" -c 'import json, sys; print(json.dumps(json.loads(sys.argv[1])["x_window"]))' "$before")
+            after_rect=$("$python" -c 'import json, sys; print(json.dumps(json.loads(sys.argv[1])["x_window"]))' "$after_obs")
+            "$python" "$feature_root/window-options/checks.py" frame-delta "$edge" "$before_rect" "$after_rect" "$mode"
+        done
+    done
+    printf 'Verified resize cursor and drag delta on all 8 edges/corners, and non-resize inside the frame.\n'
+    quit_window_session
+}
+
 prepare_case() {
     if [[ $case_name == window-session-active-bounds ]]; then
         run_case "$case_name" window_session_case
     elif [[ $case_name == window-restart-* ]]; then
         run_case "$case_name" window_restart_case
+    elif [[ $case_name == window-new-inherits-active ]]; then
+        run_case "$case_name" window_new_inherits_active_case
+    elif [[ $case_name == window-frame-resize ]]; then
+        run_case "$case_name" window_frame_resize_case
     else
         run_case "$case_name" tour_case
     fi

@@ -7,7 +7,7 @@ from tempfile import TemporaryDirectory
 import unittest
 from unittest.mock import patch
 
-from checks import check_inspector, check_narrow, check_tour_card
+from checks import check_close_hover, check_inspector, check_narrow, check_tour_card
 
 
 class TourCardChecks(unittest.TestCase):
@@ -198,6 +198,40 @@ class InspectorChecks(unittest.TestCase):
         self.assertIn("yard::dev::inspector", feature["lifecycle_targets"])
         for system in ("linux", "windows"):
             self.assertEqual(feature["cases"][system].count("ui-dev-inspector"), 1)
+
+
+class CloseHoverChecks(unittest.TestCase):
+    @staticmethod
+    def image(bg, glyph=None):
+        rows = [bytearray(bg) * 46 for _ in range(36)]
+        if glyph is not None:
+            for y in range(16, 20):
+                rows[y][21 * 3:25 * 3] = bytes(glyph) * 4
+        return (46, 36, 3, rows)
+
+    def test_light_and_dark_require_system_red_and_white_glyph(self):
+        for mode, rest_bg in (("light", (248, 248, 248)), ("dark", (24, 24, 24))):
+            spec = json.dumps({"mode": mode, "origin": {"x": 0, "y": 0}, "button": {"x": 0, "y": 0, "w": 46, "h": 36}})
+            rest = self.image(rest_bg)
+            good = self.image((232, 17, 32), glyph=(255, 255, 255))
+            with self.subTest(mode=mode, case="ok"), patch("checks.read_png", side_effect=[rest, good]), patch("builtins.print"):
+                check_close_hover(["rest.png", "hover.png", spec])
+
+            old_bg = (251, 223, 217) if mode == "light" else (74, 70, 81)
+            old_hover = self.image(old_bg, glyph=(211, 97, 81))
+            with self.subTest(mode=mode, case="old-theme-bg"), patch("checks.read_png", side_effect=[rest, old_hover]):
+                with self.assertRaisesRegex(SystemExit, "#E81120"):
+                    check_close_hover(["rest.png", "hover.png", spec])
+
+            no_white = self.image((232, 17, 32))
+            with self.subTest(mode=mode, case="missing-white-glyph"), patch("checks.read_png", side_effect=[rest, no_white]):
+                with self.assertRaisesRegex(SystemExit, "white glyph"):
+                    check_close_hover(["rest.png", "hover.png", spec])
+
+            unchanged = self.image((232, 17, 32), glyph=(255, 255, 255))
+            with self.subTest(mode=mode, case="unchanged"), patch("checks.read_png", side_effect=[unchanged, good]):
+                with self.assertRaisesRegex(SystemExit, "barely changed"):
+                    check_close_hover(["rest.png", "hover.png", spec])
 
 
 if __name__ == "__main__":

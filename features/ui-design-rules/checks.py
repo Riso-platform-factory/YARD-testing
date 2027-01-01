@@ -8,6 +8,7 @@ import sys
 import zlib
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[2] / "scripts"))
+from window_chrome import check_windows_close_hover
 
 
 def decode_json_arg(raw):
@@ -606,47 +607,19 @@ def check_close_hover(args):
     )
     rest_px = [rgb_at(rr, cr, x, y) for y in range(y0, y1) for x in range(x0, x1)]
     hover_px = [rgb_at(rh, ch, x, y) for y in range(y0, y1) for x in range(x0, x1)]
-    rest_bg = median_rgb(rest_px)
-    hover_bg = median_rgb(hover_px)
 
-    # Error glyph pixels have strong red excess (R - G >= 25 and R - B >= 20).
-    rest_red = [p for p in rest_px if (p[0] - p[1]) >= 25 and (p[0] - p[2]) >= 20]
-    hover_red = [p for p in hover_px if (p[0] - p[1]) >= 25 and (p[0] - p[2]) >= 20]
-    best_red = max(hover_px, key=lambda p: (p[0] - p[1]) + (p[0] - p[2]))
-
-    errors = []
-    if mode == "light":
-        # One Light: error.background = #fbdfd9 (251,223,217), error = #d36151 (211,97,81).
-        if max_ch_diff(hover_bg, (251, 223, 217)) > 24:
-            errors.append(f"One Light Close hover bg {hover_bg} far from error.background (251,223,217)")
-        if (hover_bg[0] - hover_bg[2]) < 18:
-            errors.append(f"One Light Close hover bg {hover_bg} does not show reddish error tint")
-        if len(hover_red) < 8:
-            errors.append(f"One Light Close hover expected error glyph pixels (>=8), found {len(hover_red)} (best={best_red})")
-    elif mode == "dark":
-        # One Dark: error.background = #d072771a over #3b414d -> ~(74,70,81), error = #d07277 (208,114,119).
-        dr = hover_bg[0] - rest_bg[0]
-        red_shift = (hover_bg[0] - hover_bg[2]) - (rest_bg[0] - rest_bg[2])
-        if dr < 6 or red_shift < 6:
-            errors.append(
-                f"One Dark Close hover bg {hover_bg} vs rest {rest_bg} did not shift toward error.background (dR={dr}, red_shift={red_shift})"
-            )
-        if len(hover_red) < 8 or len(hover_red) <= len(rest_red):
-            errors.append(
-                f"One Dark Close hover expected error glyph pixels (>rest {len(rest_red)}, >=8), found {len(hover_red)} (best={best_red})"
-            )
-    else:
+    if mode not in ("light", "dark"):
         raise SystemExit(f"Unknown theme mode {mode!r}")
-
+    errors, summary = check_windows_close_hover(rest_px, hover_px)
     if errors:
         raise SystemExit(
             f"Close hover check ({mode}) failed: "
             + "; ".join(errors)
-            + f" (rest_bg={rest_bg}, hover_bg={hover_bg}, rest_red={len(rest_red)}, hover_red={len(hover_red)}, best_red={best_red})"
+            + f" (rest_bg={summary['rest_bg']}, hover_bg={summary['hover_bg']}, white_glyph_px={summary['white_glyph_px']})"
         )
     print(
-        f"Close hover check ({mode}) passed: rest_bg={rest_bg} -> hover_bg={hover_bg}, "
-        f"error_glyph_px={len(hover_red)} (rest={len(rest_red)}), peak_error_rgb={best_red}"
+        f"Close hover check ({mode}) passed: rest_bg={summary['rest_bg']} -> hover_bg={summary['hover_bg']}, "
+        f"white_glyph_px={summary['white_glyph_px']}"
     )
 
 

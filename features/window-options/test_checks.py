@@ -397,4 +397,58 @@ class RestartBounds(unittest.TestCase):
             self.assertEqual(evidence['C']['native']['outer'], list(checks.TARGET))
 
 
+class WindowFrameAndInheritTests(unittest.TestCase):
+    def test_inherits_active_checks_resized_maximized_and_source(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            home = Path(tmp)
+            logs = home / 'logs'
+            logs.mkdir()
+            trace = [
+                {'kind': 'group-start', 'id': 1, 'name': 'window-open', 'fields': {}},
+                {'kind': 'line', 'group': 1, 'level': 'DEBUG', 'message': 'geometry', 'fields': {'source': 'default', 'width': 800, 'height': 600}},
+                {'kind': 'group-start', 'id': 2, 'name': 'window-open', 'fields': {}},
+                {'kind': 'line', 'group': 2, 'level': 'DEBUG', 'message': 'geometry', 'fields': {'source': 'active', 'width': 920, 'height': 620}},
+            ]
+            (logs / 'lifecycle.jsonl').write_text(''.join(json.dumps(r) + '\n' for r in trace), encoding='utf-8')
+            first = {'state': 'windowed', 'scale': 1, 'client': [80, 64, 920, 620]}
+            second = {'state': 'windowed', 'scale': 1, 'client': [110, 94, 920, 620]}
+            checks.check_new_inherits_active(home, 'windowed', first, second, after_line=2, platform='linux')
+
+            bad_size = {'state': 'windowed', 'scale': 1, 'client': [110, 94, 800, 600]}
+            with self.assertRaises(AssertionError):
+                checks.check_new_inherits_active(home, 'windowed', first, bad_size, after_line=2, platform='linux')
+
+            with self.assertRaises(AssertionError):
+                checks.check_new_inherits_active(home, 'windowed', first, second, after_line=4, platform='linux')
+
+            max_first = {'state': 'maximized', 'scale': 1, 'client': [0, 0, 1920, 1080]}
+            max_second = {'state': 'maximized', 'scale': 1, 'client': [0, 0, 1920, 1080]}
+            checks.check_new_inherits_active(home, 'maximized', max_first, max_second, after_line=2, platform='windows')
+
+            not_max = {'state': 'windowed', 'scale': 1, 'client': [100, 100, 860, 560]}
+            with self.assertRaises(AssertionError):
+                checks.check_new_inherits_active(home, 'maximized', max_first, not_max, after_line=2, platform='windows')
+
+    def test_frame_resize_points_cursors_and_deltas(self):
+        pts = checks.frame_resize_points([120, 90, 860, 560], [10, 10, 10, 10])
+        self.assertEqual(set(pts), {'top', 'bottom', 'left', 'right', 'top-left', 'top-right', 'bottom-left', 'bottom-right'})
+        # Edge points sit inside the 10px shadow band; inner points sit past the 15px corner band.
+        self.assertEqual(pts['top-left']['edge'], [125, 95])
+        self.assertEqual(pts['top-left']['inner'], [136, 106])
+        self.assertTrue(checks.frame_resize_cursor_ok('top', 'ns-resize'))
+        self.assertTrue(checks.frame_resize_cursor_ok('top-left', 'nwse-resize'))
+        self.assertTrue(checks.frame_resize_cursor_ok('right', 'sb_h_double_arrow'))
+        self.assertFalse(checks.frame_resize_cursor_ok('left', 'left_ptr'))
+        self.assertTrue(checks.is_any_resize_cursor('ew-resize'))
+        self.assertFalse(checks.is_any_resize_cursor('left_ptr'))
+
+        checks.check_frame_resize_delta('right', [120, 90, 860, 560], [120, 90, 900, 560], expect_resize=True)
+        checks.check_frame_resize_delta('top-left', [120, 90, 860, 560], [80, 50, 900, 600], expect_resize=True)
+        checks.check_frame_resize_delta('top', [120, 90, 860, 560], [120, 50, 860, 560], expect_resize=False)
+        with self.assertRaises(AssertionError):
+            checks.check_frame_resize_delta('right', [120, 90, 860, 560], [120, 90, 860, 560], expect_resize=True)
+        with self.assertRaises(AssertionError):
+            checks.check_frame_resize_delta('right', [120, 90, 860, 560], [120, 90, 900, 560], expect_resize=False)
+
+
 if __name__ == '__main__': unittest.main()
