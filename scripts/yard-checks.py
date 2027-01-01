@@ -301,7 +301,10 @@ def public(text):
 
 
 HEADING = re.compile(r"^ +(?:Running (?:unittests )?(.+?) \((.+)\)|Doc-tests (\S+))\s*$", re.M)
-RESULT = re.compile(r"^test result: (ok|FAILED)\. (\d+) passed; (\d+) failed; (\d+) ignored;", re.M)
+# stderr can land between libtest's summary writes, but never borrow another run's counts.
+RESULT_GAP = r"(?:(?!^running \d+ tests?\b|^test result:|^ +(?:Running |Doc-tests ))[\s\S])*?"
+RESULT = re.compile(r"^test result: " + RESULT_GAP + r"(ok|FAILED)\b" + RESULT_GAP
+                    + r"\. (\d+) passed; (\d+) failed; (\d+) ignored;", re.M)
 
 
 def crash_evidence(body, rc, serial=False):
@@ -310,7 +313,7 @@ def crash_evidence(body, rc, serial=False):
     summaries = list(RESULT.finditer(body))
     end = summaries[-1].end() if summaries else 0
     status = re.search(r"(?m)^ *process didn't exit successfully: .* \(((?:exit code|signal): .+)\)$", body[end:])
-    if summaries and not status:
+    if summaries and not status and not re.search(r"^running \d+ tests?\b", body[end:], re.M):
         return None
     reason = status[1] if status else f"binary status unavailable (Cargo exit code: {rc})"
     output = body[:end + status.start()] if status else body
@@ -336,10 +339,13 @@ def parse_tests(output, expected, custom=(), rc=0, stalls=None):
         totals = [sum(int(c[i]) for c in counts) for i in (1, 2, 3)]
         failures = []
         for name in re.findall(r"^test (.+?) \.\.\. FAILED\s*$", body, re.M):
-            block = re.search(r"^---- " + re.escape(name) + r" stdout ----\n(.*?)(?=^---- |^failures:|^test result:|\Z)",
+            block = re.search(r"^---- " + re.escape(name) + r" stdout ----\n(.*?)(?=^---- |^failures:|" + RESULT.pattern + r"|\Z)",
                               body, re.M | re.S)
             panic = block.group(1).strip() if block else "no panic output"
             failures.append(dict(test=name, panic=public(panic)))
+        if counts and key not in custom:
+            for _ in range(totals[1] - len(failures)):
+                failures.append(dict(test="test name unavailable", panic="summary reports a failed test, but its name could not be read"))
         stalled = (stalls or {}).get(match.start())
         crash = None if stalled or doc or key in custom else crash_evidence(body, rc)
         if stalled or crash:

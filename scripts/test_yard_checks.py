@@ -47,6 +47,21 @@ failures:
 
 test result: FAILED. 0 passed; 1 failed; 1 ignored; 0 measured; 0 filtered out;
 """
+SPLIT_SUMMARY = """running 1 test
+test product_log_env_wins_over_ci ... ok
+
+successes:
+
+successes:
+    product_log_env_wins_over_ci
+
+test result: ok   0.000s run-start sample 9.9.9 com.example.sample (linux). 1 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out
+; finished in 0.00s
+
+   0.000s ▶ [app-startup]
+   0.000s INFO  [app-startup] sample 9.9.9 (com.example.sample) starting
+   0.001s run-end
+"""
 
 
 class Checks(unittest.TestCase):
@@ -224,6 +239,88 @@ test result: FAILED. 0 passed; 2 failed; 0 ignored; 0 measured;
         row = checks.parse_tests(output, {"test:two": "tests/two.rs"})["test:two"]
         self.assertEqual([f["panic"] for f in row["failures"]], ["panic first", "panic second"])
         self.assertTrue(row["complete"])
+
+    def test_interleaved_summary_keeps_counts_and_is_not_a_crash(self):
+        for failed in (False, True):
+            for noise in ("   0.000s run-start sample 9.9.9 com.example.sample (linux)",
+                          "\ntrace one\ntrace two\n"):
+                with self.subTest(failed=failed, noise=noise):
+                    body = SPLIT_SUMMARY.replace(
+                        "   0.000s run-start sample 9.9.9 com.example.sample (linux)", noise)
+                    if failed:
+                        body = body.replace(" ... ok", " ... FAILED").replace("result: ok", "result: FAILED")
+                        body = body.replace("1 passed; 0 failed", "0 passed; 1 failed")
+                        body = body.replace("successes:", "failures:")
+                        body = body.replace("test result:", "---- product_log_env_wins_over_ci stdout ----\npanic detail\ntest result:")
+                    row = checks.parse_tests(HEADING + body, {"test:stages": "stages.rs"},
+                                             rc=101 if failed else 0)["test:stages"]
+                    self.assertEqual((row["passed"], row["failed"]), (0, 1) if failed else (1, 0))
+                    self.assertTrue(row["complete"])
+                    self.assertIsNone(checks.crash_evidence(body, 101 if failed else 0))
+                    self.assertEqual(len(row["failures"]), int(failed))
+                    if failed:
+                        self.assertEqual(row["failures"][0], dict(test="product_log_env_wins_over_ci", panic="panic detail"))
+
+    def test_output_between_summary_prefix_and_status(self):
+        body = SPLIT_SUMMARY.replace("test result: ok", "test result: trace one\ntrace two\nok")
+        row = checks.parse_tests(HEADING + body, {"test:stages": "stages.rs"})["test:stages"]
+        self.assertTrue(row["complete"])
+        self.assertEqual(row["passed"], 1)
+        path = self.folder / "output"
+        path.write_text(HEADING + body)
+        with patch.object(checks, "process_tree") as tree:
+            checks.stop_stalled(None, path, path.stat().st_size, {})
+        tree.assert_not_called()
+
+    def test_interleaved_test_results_do_not_lose_failures(self):
+        for failed in (False, True):
+            for line in ("test product_log_env_wins_over_ci ... trace output\n{status}",
+                         "test product_log_env_trace output\nwins_over_ci ... {status}"):
+                with self.subTest(failed=failed, line=line):
+                    body = SPLIT_SUMMARY.replace("test product_log_env_wins_over_ci ... ok",
+                                                 line.format(status="FAILED" if failed else "ok"))
+                    if failed:
+                        body = body.replace("result: ok", "result: FAILED").replace("1 passed; 0 failed", "0 passed; 1 failed")
+                        body = body.replace("successes:\n\nsuccesses:\n    product_log_env_wins_over_ci", "")
+                    row = checks.parse_tests(HEADING + body, {"test:stages": "stages.rs"},
+                                             rc=101 if failed else 0)["test:stages"]
+                    self.assertTrue(row["complete"])
+                    self.assertEqual(row["failed"], int(failed))
+                    self.assertEqual(len(row["failures"]), int(failed))
+                    if failed:
+                        self.assertIn("name unavailable", row["failures"][0]["test"])
+                        self.assertNotIn("kind", row["failures"][0])
+
+    def test_missing_failure_name_keeps_the_named_failure(self):
+        body = STAGES.replace("running 2 tests", "running 3 tests")
+        body = body.replace("test other", "test lost trace\nname ... FAILED\ntest other")
+        body = body.replace("1 failed;", "2 failed;")
+        row = checks.parse_tests(body, {"test:stages": "stages.rs"}, rc=101)["test:stages"]
+        self.assertTrue(row["complete"])
+        self.assertEqual(row["failed"], 2)
+        self.assertEqual(len(row["failures"]), 2)
+        self.assertEqual(row["failures"][0]["test"], "what_is_outside_dev_is_in_production")
+        self.assertIn("name unavailable", row["failures"][1]["test"])
+
+    def test_summary_does_not_borrow_counts_from_the_next_run_or_target(self):
+        for boundary in ("running 1 test\n", "     Running tests/later.rs (later)\nrunning 1 test\n"):
+            with self.subTest(boundary=boundary):
+                output = (HEADING + "running 1 test\ntest result: ok\n" + boundary
+                          + "test later ... ok\ntest result: ok. 1 passed; 0 failed; 0 ignored;\n")
+                rows = checks.parse_tests(output, {"test:stages": "stages.rs", "test:later": "later.rs"}, rc=101)
+                self.assertEqual(rows["test:stages"]["passed"], 0 if "Running" in boundary else 1)
+                self.assertEqual(len(checks.RESULT.findall(output)), 1)
+                if "Running" in boundary:
+                    self.assertEqual(rows["test:stages"]["failures"][0]["kind"], "crashed")
+                    self.assertTrue(rows["test:later"]["complete"])
+
+    def test_crash_after_an_earlier_summary_without_exit_detail(self):
+        for body in ("running 1 test\ntest dying ... ",
+                     EMPTY + "running 1 test\ntest dying ... "):
+            with self.subTest(body=body):
+                row = checks.parse_tests(HEADING + body, {"test:stages": "stages.rs"}, rc=101)["test:stages"]
+                self.assertFalse(row["complete"])
+                self.assertEqual(row["failures"][0]["kind"], "crashed")
 
     def test_custom_doc_and_incomplete(self):
         output = ("     Running tests/own.rs (bin)\ntest scenario ... ok\n"
