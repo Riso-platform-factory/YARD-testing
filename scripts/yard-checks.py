@@ -501,19 +501,64 @@ def execute(command, job, deadline, stalls=None, env=None):
         return process.returncode, path.read_text(encoding="utf-8", errors="replace")
 
 
+def _remove_once(path, is_dir):
+    errors = {}
+    if is_dir:
+        def onexc(_func, failed, exc):
+            if not isinstance(exc, FileNotFoundError):
+                errors[Path(failed)] = exc
+        try:
+            shutil.rmtree(path, onexc=onexc)
+        except FileNotFoundError:
+            return {}
+        except OSError as exc:
+            errors[path] = exc
+    else:
+        try:
+            path.unlink(missing_ok=True)
+        except OSError as exc:
+            errors[path] = exc
+    return errors
+
+
 def remove_binaries(target, name, output):
     # Cargo 1.100 places harnesses in build/PACKAGE/HASH/out. Older layouts
     # use deps. Never delete a path supplied by the harness outside debug/.
     debug = (target / "debug").resolve()
+    items = []
     group = debug / "build" / name
     if group.is_dir() and group.resolve().is_relative_to(debug):
-        shutil.rmtree(group)
+        items.append((group, True))
     for match in HEADING.finditer(output):
         if match[2]:
             path = (ROOT / match[2]).resolve()
             if path.parent == debug / "deps" and re.fullmatch(r".+-[0-9a-f]{16}(\.exe)?", path.name):
-                path.unlink(missing_ok=True)
-                path.with_suffix(".pdb").unlink(missing_ok=True)
+                items.append((path, False))
+                items.append((path.with_suffix(".pdb"), False))
+    deadline = None
+    delay = 0.25
+    while items:
+        pending = []
+        errors = {}
+        for path, is_dir in items:
+            failed = _remove_once(path, is_dir)
+            if failed:
+                pending.append((path, is_dir))
+                errors.update(failed)
+        if not pending:
+            return
+        now = time.monotonic()
+        if deadline is None:
+            deadline = now + 10
+        remaining = deadline - now
+        if remaining <= 0:
+            leaves = [p for p in errors if not any(q != p and p in q.parents for q in errors)]
+            for failed in leaves:
+                print(f"Could not delete {public(str(failed))}: {public(str(errors[failed]))}", flush=True)
+            return
+        time.sleep(min(delay, remaining))
+        delay = min(delay * 2, 2.0)
+        items = pending
 
 
 def diagnose_crash(name, feature, key, target, deadline):
@@ -583,7 +628,6 @@ def run_job():
             result["runs"].append(run)
             free_disk(result)
             if name:
-                remove_binaries(target, name, output)
                 try:
                     run["targets"] = parse_tests(output, expected, data["custom"][name], rc, stalls)
                     crashes.extend((feature, target_key, failure) for target_key, row in run["targets"].items()
@@ -591,6 +635,7 @@ def run_job():
                 except ValueError as exc:
                     run["targets"] = {}
                     run["parse_error"] = str(exc)
+                remove_binaries(target, name, output)
             if rc and re.search("no space left|disk full|not enough space on the disk|os error 112", output, re.I):
                 result["errors"].append("out of disk")
             # Keep compiler output, including warnings on successful commands.
@@ -705,7 +750,7 @@ def aggregate(data, results, statuses, problems):
                 coverage = packages.setdefault(name, set())
                 if run["exit_code"] == 0:
                     coverage.add((feature, None))
-                for target, row in run["targets"].items():
+                for target, row in run.get("targets", {}).items():
                     ctx = dict(system=system, package=name, features=feature, target=target)
                     stats["targets_run"] += 1
                     passed = row["complete"] and not row["failed"]

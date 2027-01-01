@@ -350,6 +350,81 @@ test result: FAILED. 0 passed; 2 failed; 0 ignored; 0 measured;
         self.assertFalse(group.exists())
         self.assertTrue(other.exists())
 
+    def test_cleanup_retries_folder_until_deleted(self):
+        target = self.folder.resolve()
+        group = target / "debug/build/yard/abc/out"
+        group.mkdir(parents=True)
+        real_rmtree = checks.shutil.rmtree
+        attempts = 0
+
+        def flaky_rmtree(path, *args, **kwargs):
+            nonlocal attempts
+            attempts += 1
+            if attempts < 3:
+                raise PermissionError("busy")
+            return real_rmtree(path, *args, **kwargs)
+
+        with patch.object(checks.shutil, "rmtree", side_effect=flaky_rmtree), \
+                patch.object(checks.time, "sleep") as sleep:
+            checks.remove_binaries(target, "yard", "")
+        self.assertEqual(attempts, 3)
+        self.assertEqual(sleep.call_count, 2)
+        self.assertFalse(group.exists())
+
+    def test_cleanup_leaves_locked_file_removes_siblings_and_logs(self):
+        target = self.folder.resolve()
+        group = target / "debug/build/yard/abc/out"
+        group.mkdir(parents=True)
+        locked = group / "locked.exe"
+        locked.write_text("locked")
+        sibling = group / "sibling.tmp"
+        sibling.write_text("sibling")
+        deps = target / "debug/deps"
+        deps.mkdir(parents=True)
+        dep = deps / "yard-1234567890abcdef"
+        dep.touch()
+        real_unlink = os.unlink
+        clock = [0.0]
+
+        def fake_unlink(path, *args, **kwargs):
+            if os.fspath(path).endswith("locked.exe"):
+                raise PermissionError("busy")
+            return real_unlink(path, *args, **kwargs)
+
+        def fake_sleep(seconds):
+            clock[0] += seconds
+
+        with patch.dict(os.environ, GITHUB_WORKSPACE=str(target)), \
+                patch.object(os, "unlink", side_effect=fake_unlink), \
+                patch.object(checks.time, "monotonic", side_effect=lambda: clock[0]), \
+                patch.object(checks.time, "sleep", side_effect=fake_sleep), \
+                patch.object(checks.sys, "stdout", new_callable=io.StringIO) as out:
+            checks.remove_binaries(target, "yard", f"     Running tests/a.rs ({dep})\n")
+        self.assertTrue(locked.exists())
+        self.assertFalse(sibling.exists())
+        self.assertFalse(dep.exists())
+        self.assertLessEqual(clock[0], 10.5)
+        lines = out.getvalue().splitlines()
+        self.assertEqual(len(lines), 1)
+        self.assertIn("locked.exe", lines[0])
+        self.assertNotIn(str(target), lines[0])
+
+    def test_aggregate_accepts_run_without_targets(self):
+        data = self.full()
+        results, statuses = self.success(data)
+        run = next(r for r in results["linux-test-1"]["runs"] if r["package"] == "yard")
+        del run["targets"]
+        report = checks.aggregate(data, results, statuses, [])
+        self.assertFalse(report["passed"])
+        self.assertTrue(any("linux-test-1" in error for error in report["errors"]))
+        self.assertIn("missing, failed or incomplete targets for yard default",
+                      report["jobs"]["linux-test-1"]["errors"])
+        self.assertEqual(report["systems"]["linux"]["jobs"]["failed"], 1)
+        self.assertEqual(report["jobs"]["linux-lint"]["errors"], [])
+        for other in ("windows", "macos"):
+            self.assertEqual(report["systems"][other]["jobs"]["failed"], 0)
+            self.assertEqual(report["systems"][other]["targets"]["passed"], 2)
+
     def test_only_unacquired_jobs_requeue_twice_on_alternate_images(self):
         rows = [dict(id="macos-test-1", name="macos-test-1", runner="macos-15")]
         cancelled = dict(status="completed", conclusion="cancelled", runner_id=0, runner_name="",
