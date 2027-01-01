@@ -1,6 +1,6 @@
 # settings-renamed-field runner coverage
 
-YARD `d557a018f3a086ea3be270db006a3db0add28057`. `settings_tour`'s section lists `("text_size", "size")` as a renamed field (YARD#186). Both runners seed `config/settings.json` in a fresh home with the JSONC from `examples/settings_tour/README.md`, "Feature 7: renamed-field" (a comment, `"text_size": 20`, `"greeting": "hi"`), and start `SETTINGS_TOUR=write`.
+YARD `6b7fe32115dbd5d973d05d6733476232f8341d2e`. `settings_tour`'s section lists `("text_size", "size")` as a renamed field (YARD#186). Both runners seed `config/settings.json` in a fresh home with the JSONC from `examples/settings_tour/README.md`, "Feature 7: renamed-field" (a comment, `"text_size": 20`, `"greeting": "hi"`), and start `SETTINGS_TOUR=write`.
 
 | Case | Runner evidence |
 |---|---|
