@@ -289,16 +289,36 @@ def commands(data, job):
 def public(text):
     for path in (os.environ.get("GITHUB_WORKSPACE"), str(Path.home())):
         if path:
-            text = text.replace(path, "~")
+            text = text.replace(path, "~").replace(path.replace("\\", "/"), "~")
     text = re.sub(r"(?i)(?:github_pat_|gh[pousr]_)[\w-]+|https?://[^/\s@]+@", "[redacted]", text)
     secret = r"(?:[\w-]+[_-])?(?:token|password|secret|authorization|api[_-]key)"
     text = re.sub(rf"(?im)(--{secret})[ \t]+.*", r"\1=[redacted]", text)
-    return re.sub(rf"(?im)\b({secret})\s*[:=]\s*.*",
-                  r"\1=[redacted]", text)
+    text = re.sub(rf"(?im)\b({secret})\s*[:=]\s*.*", r"\1=[redacted]", text)
+    for user in (os.environ.get("USER"), os.environ.get("USERNAME")):
+        if user:
+            text = re.sub(rf"(?i)(?<!\w){re.escape(user)}(?!\w)", "[user]", text)
+    return text
 
 
 HEADING = re.compile(r"^ +(?:Running (?:unittests )?(.+?) \((.+)\)|Doc-tests (\S+))\s*$", re.M)
 RESULT = re.compile(r"^test result: (ok|FAILED)\. (\d+) passed; (\d+) failed; (\d+) ignored;", re.M)
+
+
+def crash_evidence(body, rc, serial=False):
+    # Cargo can append its error to libtest's unterminated "test name ... ".
+    # An ordinary FAILED summary also gets an error, but no abnormal exit.
+    summaries = list(RESULT.finditer(body))
+    end = summaries[-1].end() if summaries else 0
+    status = re.search(r"(?m)^ *process didn't exit successfully: .* \(((?:exit code|signal): .+)\)$", body[end:])
+    if summaries and not status:
+        return None
+    reason = status[1] if status else f"binary status unavailable (Cargo exit code: {rc})"
+    output = body[:end + status.start()] if status else body
+    output = output.rsplit("error: test failed", 1)[0].removesuffix("Caused by:\n").strip("\n")
+    tail = "\n".join(public(line)[:512] for line in output.splitlines()[-60:])
+    unfinished = "no names reported" if summaries else stalled_tests(output, serial)
+    return (f"{public(reason)}. Unfinished tests: {unfinished}\n"
+            f"Last output:\n{tail or 'no output'}")
 
 
 def parse_tests(output, expected, custom=(), rc=0, stalls=None):
@@ -321,14 +341,17 @@ def parse_tests(output, expected, custom=(), rc=0, stalls=None):
             panic = block.group(1).strip() if block else "no panic output"
             failures.append(dict(test=name, panic=public(panic)))
         stalled = (stalls or {}).get(match.start())
-        if stalled:
-            failures.append(dict(kind="stalled", test="stalled", panic=stalled))
-            totals = [len(re.findall(r"^test .+ \.\.\. " + status, body, re.M))
-                      for status in ("ok$", "FAILED$", "ignored")]
-        elif not counts and key not in custom and rc:
-            crash = re.search(r"(?m)^(?:thread .+ panicked|error: test failed|Caused by:)", body)
-            if crash and not failures:
-                failures.append(dict(test="harness", panic=public(body[crash.start():].strip())))
+        crash = None if stalled or doc or key in custom else crash_evidence(body, rc)
+        if stalled or crash:
+            kind = "stalled" if stalled else "crashed"
+            failures.append(dict(kind=kind, test=kind, panic=stalled or crash))
+            if not counts:
+                totals = [len(re.findall(r"^test .+ \.\.\. " + status, body, re.M))
+                          for status in ("ok$", "FAILED$", "ignored")]
+        elif doc and not counts and rc:
+            error = re.search(r"(?m)^(?:thread .+ panicked|error: test failed|Caused by:)", body)
+            if error and not failures:
+                failures.append(dict(test="harness", panic=public(body[error.start():].strip())))
                 totals[1] = 1
         elif key in custom:
             totals = [len(re.findall(r"^test .+ \.\.\. ok$", body, re.M)), int(bool(rc)), 0]
@@ -338,7 +361,7 @@ def parse_tests(output, expected, custom=(), rc=0, stalls=None):
         rows[key] = dict(passed=totals[0], failed=totals[1], ignored=totals[2], failures=failures,
                          ignored_tests=re.findall(r"^test (.+? \.\.\. ignored.*)$", body, re.M),
                          skips=[public(s) for s in re.findall(r"^(?!test ).*?\b(?:skipping |not run: ).+", body, re.M | re.I)],
-                         complete=not stalled and (bool(counts) or key in custom) and len(failures) == totals[1])
+                         complete=not (stalled or crash) and (bool(counts) or key in custom) and len(failures) == totals[1])
     return rows
 
 
@@ -384,11 +407,14 @@ def process_tree(root):
     return tree
 
 
-def stalled_tests(body):
+def stalled_tests(body, serial=False):
     # Libtest prints starts in serial mode and long-running notices in parallel.
     # Exclude captured stdout, including output from successful tests.
     body = re.split(r"(?m)^(?:successes:|failures:|---- )", body, maxsplit=1)[0]
-    started = re.findall(r"(?m)^test (\S+)(?: \.\.\. *| has been running for over \d+ seconds)?$", body)
+    started = re.findall(r"(?m)^test (\S+)(?: \.\.\..*| has been running for over \d+ seconds)?$", body)
+    if serial:
+        # With --nocapture a test's own output can separate its name and "ok".
+        started = started[-1:]
     done = re.findall(r"(?m)^test (\S+) \.\.\. (?:ok|FAILED|ignored)\b", body)
     return public(", ".join(sorted(set(started) - set(done))))[:2048] or "no names reported"
 
@@ -436,13 +462,13 @@ def stop_stalled(process, log, size, stalls):
         stalls[heading.start()] = evidence
 
 
-def execute(command, job, deadline, stalls=None):
+def execute(command, job, deadline, stalls=None, env=None):
     """Bound the whole process tree and keep raw test output off the public log."""
     # Read snapshots through a separate handle so Cargo's write offset never moves.
     with tempfile.TemporaryDirectory() as folder, (Path(folder) / "output").open("wb") as log:
         path = Path(log.name)
         size, last_write = 0, time.monotonic()
-        with subprocess.Popen(command, cwd=ROOT, stdout=log, stderr=subprocess.STDOUT,
+        with subprocess.Popen(command, cwd=ROOT, env=env, stdout=log, stderr=subprocess.STDOUT,
                               start_new_session=os.name != "nt") as process:
             while process.poll() is None:
                 if free_disk(job) < RESERVE or time.monotonic() >= deadline:
@@ -463,7 +489,7 @@ def execute(command, job, deadline, stalls=None):
                             print("Could not inspect test process:", public(str(exc)), flush=True)
                         last_write = time.monotonic()
                 try:
-                    process.wait(timeout=min(3, STALL_SECONDS))
+                    process.wait(timeout=min(3, STALL_SECONDS, max(0, deadline - time.monotonic())))
                 except subprocess.TimeoutExpired:
                     continue
         return process.returncode, path.read_text(encoding="utf-8", errors="replace")
@@ -484,6 +510,46 @@ def remove_binaries(target, name, output):
                 path.with_suffix(".pdb").unlink(missing_ok=True)
 
 
+def diagnose_crash(name, feature, key, target, deadline):
+    # Select through Cargo so the harness has its package directory and library
+    # paths even if batch cleanup removed the executable. Never run a logged path.
+    kind, binary = key.split(":", 1)
+    cmd = ["cargo", "test", "--locked", "-p", name]
+    if feature != "default":
+        cmd.append("--no-default-features")
+    cmd += ["--" + kind] if kind == "lib" else ["--" + kind, binary]
+    cmd += ["--", "--nocapture", "--test-threads=1"]
+    deadline = min(deadline, time.monotonic() + 180)
+    probe = dict(errors=[])
+    passed = attempts = 0
+    outcome = "did not reproduce"
+    output = ""
+    try:
+        for _ in range(20):
+            if time.monotonic() >= deadline:
+                outcome = "timed out"
+                break
+            attempts += 1
+            rc, output = execute(cmd, probe, deadline, env=dict(os.environ, RUST_BACKTRACE="1"))
+            if probe["errors"]:
+                outcome = probe["errors"][0]
+                break
+            heading = HEADING.search(output)
+            if not heading:
+                outcome = f"binary did not run (Cargo exit code: {rc})"
+                break
+            crash = crash_evidence(output[heading.end():], rc, serial=True)
+            if crash:
+                outcome = "crashed again\n" + crash
+                break
+            passed += int(rc == 0)
+    except (OSError, subprocess.SubprocessError) as exc:
+        outcome = public(str(exc))
+    finally:
+        remove_binaries(target, name, output)
+    return f"\nDiagnostic runs: {passed} passed out of {attempts}, {outcome}"
+
+
 def run_job():
     data = read(DATA / "plan.json")
     key = os.environ["JOB_ID"]
@@ -496,7 +562,9 @@ def run_job():
     try:
         if subprocess.check_output(["git", "rev-parse", "HEAD"], cwd=ROOT, text=True).strip() != data["yard_ref"]:
             raise ValueError("wrong YARD checkout")
-        for cmd, name, feature, expected in commands(data, job):
+        steps = list(commands(data, job))
+        crashes = []
+        for index, (cmd, name, feature, expected) in enumerate(steps):
             if free_disk(result) < RESERVE:
                 result["errors"].append("out of disk")
                 break
@@ -512,6 +580,8 @@ def run_job():
                 remove_binaries(target, name, output)
                 try:
                     run["targets"] = parse_tests(output, expected, data["custom"][name], rc, stalls)
+                    crashes.extend((feature, target_key, failure) for target_key, row in run["targets"].items()
+                                   for failure in row["failures"] if failure.get("kind") == "crashed")
                 except ValueError as exc:
                     run["targets"] = {}
                     run["parse_error"] = str(exc)
@@ -538,6 +608,11 @@ def run_job():
             write(path, result)
             if result["errors"]:
                 break
+            if crashes and (index + 1 == len(steps) or steps[index + 1][1] != name):
+                for variant, target_key, failure in crashes:
+                    failure["panic"] += diagnose_crash(name, variant, target_key, target, start + 85 * 60)
+                    write(path, result)
+                crashes.clear()
         result["finished"] = True
     finally:
         result["seconds"] = round(time.monotonic() - start, 1)
@@ -670,9 +745,11 @@ def grouped_tests(report):
     groups = {}
     for row in report["failures"]:
         key = (row["package"], row["target"], row["test"])
-        panic = re.sub(r"(?s)^.*?(?=thread '[^\n]+' (?:\(\d+\) )?panicked at )", "", row["panic"], count=1)
-        panic = re.sub(r" \(\d+\) panicked at ", " panicked at ", panic)
-        groups.setdefault(key, {}).setdefault(clean_diagnostic(panic), set()).add((row["system"], row["features"]))
+        panic = row["panic"]
+        if row.get("kind") != "crashed":
+            panic = re.sub(r"(?s)^.*?(?=thread '[^\n]+' (?:\(\d+\) )?panicked at )", "", panic, count=1)
+            panic = clean_diagnostic(re.sub(r" \(\d+\) panicked at ", " panicked at ", panic))
+        groups.setdefault(key, {}).setdefault(panic, set()).add((row["system"], row["features"]))
     return groups
 
 

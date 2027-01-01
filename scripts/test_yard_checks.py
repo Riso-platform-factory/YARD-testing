@@ -17,6 +17,17 @@ spec = importlib.util.spec_from_file_location("checks", Path(__file__).with_name
 checks = importlib.util.module_from_spec(spec)
 spec.loader.exec_module(checks)
 SHA = "a" * 40
+HEADING = "     Running tests/stages.rs (target/debug/deps/stages-123)\n"
+ABORT = """error: test failed, to rerun pass `-p yard --test stages`
+
+Caused by:
+  process didn't exit successfully: `stages.exe --show-output` (exit code: 0xc0000409, STATUS_STACK_BUFFER_OVERRUN)
+"""
+SIGNAL = """error: test failed, to rerun pass `-p yard --test stages`
+
+Caused by:
+  process didn't exit successfully: `stages --show-output` (signal: 6, SIGABRT: process abort signal)
+"""
 EMPTY = "\nrunning 0 tests\n\ntest result: ok. 0 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out;\n"
 STAGES = """     Running tests/stages.rs (target/debug/deps/stages-123)
 running 2 tests
@@ -421,6 +432,94 @@ test result: FAILED. 0 passed; 2 failed; 0 ignored; 0 measured;
         self.assertEqual([r["features"] for r in result["runs"]], ["", "default", "no-default-features"])
         self.assertEqual([r["exit_code"] for r in result["runs"]], [0, 101, 0])
         self.assertTrue(all(r["seconds"] >= 0 for r in result["runs"]))
+
+    def test_abort_without_output_is_local_to_the_target(self):
+        output = HEADING + ABORT + "     Running tests/later.rs (later)\n" + EMPTY
+        rows = checks.parse_tests(output, {"test:stages": "tests/stages.rs", "test:later": "tests/later.rs"}, rc=101)
+        self.assertTrue(rows["test:later"]["complete"])
+        self.assertFalse(rows["test:stages"]["complete"])
+        failure, = rows["test:stages"]["failures"]
+        self.assertEqual(failure["kind"], "crashed")
+        self.assertIn("exit code: 0xc0000409", failure["panic"])
+        self.assertIn("no names reported", failure["panic"])
+        self.assertIn("no output", failure["panic"])
+
+    def test_abort_keeps_bounded_redacted_tail_and_panic_in_summary(self):
+        data = self.quick()
+        results, statuses = self.success(data)
+        run = results["linux-test-1"]["runs"][-1]
+        output = (HEADING + "running 3 tests\ntest done has been running for over 60 seconds\n"
+                  "test done ... ok\ntest pending has been running for over 60 seconds\ntest writing ... \n"
+                  + "".join(f"line {i}\n" for i in range(60))
+                  + "thread 'writing' panicked at src/lib.rs:1:\n"
+                  + f"{Path.home()}/file for sampleuser token=private\n" + "x" * 800 + "\n" + ABORT)
+        with patch.dict(os.environ, USERNAME="sampleuser"):
+            run.update(exit_code=101, targets=checks.parse_tests(output, data["inventory"]["yard"], rc=101))
+        report = checks.aggregate(data, results, statuses, [])
+        self.assertFalse(report["passed"])
+        self.assertEqual(report["systems"]["linux"]["tests"]["passed"], 1)
+        page = checks.summary(report)
+        self.assertIn("Unfinished tests: pending, writing", page)
+        self.assertIn("panicked at src/lib.rs", page)
+        self.assertIn("0xc0000409", page)
+        self.assertIn("line 3\n", page)
+        self.assertIn("~/file", page)
+        for private in ("line 2\n", str(Path.home()), "sampleuser", "private", "x" * 513):
+            self.assertNotIn(private, page)
+
+    def test_signal_before_or_after_summary_fails_target(self):
+        for body in ("running 1 test\ntest dying ... ", EMPTY):
+            row = checks.parse_tests(HEADING + body + SIGNAL, {"test:stages": "stages.rs"}, rc=101)["test:stages"]
+            self.assertFalse(row["complete"])
+            failure, = row["failures"]
+            self.assertIn("signal: 6, SIGABRT", failure["panic"])
+            if body != EMPTY:
+                self.assertIn("Unfinished tests: dying", failure["panic"])
+
+    def test_diagnosis_waits_for_package_and_keeps_first_failure(self):
+        data = checks.plan(self.meta, SHA, "full", [], ["linux"])
+        key = "linux-test-1"
+        checks.write(self.folder / "plan.json", data)
+        env = dict(JOB_ID=key, CARGO_TARGET_DIR=str(self.folder.resolve()))
+        again = (HEADING + "running 2 tests\ntest earlier ... some output\nok\n"
+                 "test writing ... before abort\nthread 'writing' panicked at foo.rs:2:\n" + SIGNAL)
+        outputs = [(0, ""), (101, HEADING + ABORT), (101, HEADING + SIGNAL),
+                   (0, HEADING + EMPTY), (101, STAGES), (101, again)] + [(0, HEADING + EMPTY)] * 20
+        with patch.object(checks, "DATA", self.folder), patch.dict(os.environ, env), \
+                patch.object(checks.subprocess, "check_output", return_value=SHA), \
+                patch.object(checks, "free_disk", side_effect=lambda job: job.setdefault("minimum_free_bytes", 2**34)), \
+                patch.object(checks, "execute", side_effect=outputs) as execute, patch("builtins.print"):
+            self.assertTrue(checks.run_job())
+        self.assertIn("--no-default-features", execute.call_args_list[2].args[0])
+        self.assertEqual(execute.call_count, len(outputs))
+        for i, call in enumerate(execute.call_args_list[3:]):
+            flags = [] if i < 3 else ["--no-default-features"]
+            self.assertEqual(call.args[0], ["cargo", "test", "--locked", "-p", "yard", *flags,
+                                            "--test", "stages", "--", "--nocapture", "--test-threads=1"])
+            self.assertEqual(call.kwargs["env"]["RUST_BACKTRACE"], "1")
+        results, statuses = self.success(data)
+        results[key] = checks.read(self.folder / (key + ".json"))
+        self.assertEqual(len(results[key]["runs"]), 3)
+        report = checks.aggregate(data, results, statuses, [])
+        self.assertFalse(report["passed"])
+        self.assertEqual(report["systems"]["linux"]["targets"]["failed"], 2)
+        page = checks.summary(report)
+        self.assertIn("20 passed out of 20, did not reproduce", page)
+        for text in ("0xc0000409", "1 passed out of 3", "SIGABRT", "Unfinished tests: writing", "before abort"):
+            self.assertIn(text, page)
+
+    def test_diagnosis_limits_runs_and_deadline(self):
+        args = ("yard", "no-default-features", "lib:yard", self.folder, 1000)
+        with patch.object(checks.time, "monotonic", return_value=5) as now, \
+                patch.object(checks, "execute", return_value=(0, HEADING + EMPTY)) as execute:
+            self.assertIn("20 passed out of 20", checks.diagnose_crash(*args))
+            self.assertEqual(execute.call_count, 20)
+            self.assertEqual(execute.call_args.args[0][5:7], ["--no-default-features", "--lib"])
+            execute.reset_mock()
+            now.side_effect = [5, 5, 185]
+            self.assertIn("1 passed out of 1, timed out", checks.diagnose_crash(*args))
+            self.assertEqual(execute.call_count, 1)
+            self.assertEqual(execute.call_args.args[2], 185)
 
     def test_stall_stops_only_the_binary_and_reports_unfinished_tests(self):
         data = self.quick()
