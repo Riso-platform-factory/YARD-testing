@@ -7,8 +7,15 @@ function Test-TourNativeEvidence {
         default { '' }
     }
     if ($check) {
-        $output = & python (Join-Path $PSScriptRoot checks.py) $check (Join-Path $caseDir home) 2>&1
-        if ($LASTEXITCODE -ne 0) { throw ($output -join ' ') }
+        $prevErrorAction = $ErrorActionPreference
+        try {
+            $ErrorActionPreference = 'Continue'
+            $output = & python (Join-Path $PSScriptRoot checks.py) $check (Join-Path $caseDir home) 2>&1
+            $exitCode = $LASTEXITCODE
+        } finally {
+            $ErrorActionPreference = $prevErrorAction
+        }
+        if ($exitCode -ne 0) { throw ($output -join ' ') }
         if ($output) { Driver-Log ($output -join ' ') }
     }
 }

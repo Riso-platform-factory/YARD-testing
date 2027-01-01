@@ -85,15 +85,17 @@ function Get-TcTabs {
 }
 
 function Wait-TcTabs([string]$SnapshotName, [string[]]$Expected) {
-    $last = @()
     $expectedKey = $Expected -join "`n"
-    $null = Wait-Observation "tabs [$($Expected -join ', ')]" {
+    $observed = Wait-Observation "tabs [$($Expected -join ', ')]" {
         $tabs = Get-TcTabs
-        $last = @($tabs | ForEach-Object { $_.name })
-        return (($last -join "`n") -ceq $expectedKey)
+        $names = @($tabs | ForEach-Object { $_.name })
+        if (($names -join "`n") -ceq $expectedKey) {
+            return @{ names = $names }
+        }
     } 8
-    ConvertTo-Json -InputObject @($last) -Compress | Set-Content -Encoding UTF8 (Join-Path $caseDir "$SnapshotName.json")
-    Driver-Log "$SnapshotName observed tabs: $($last -join ', ')"
+    $json = ConvertTo-Json -InputObject @($observed.names) -Compress
+    [System.IO.File]::WriteAllText((Join-Path $caseDir "$SnapshotName.json"), $json, (New-Object System.Text.UTF8Encoding($false)))
+    Driver-Log "$SnapshotName observed tabs: $($observed.names -join ', ')"
 }
 
 function Click-TcTab([string]$Name) {

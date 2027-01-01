@@ -41,14 +41,13 @@ def find_prompt_button(tsv, answer):
         target = " ".join(wanted)
         for line in lines.values():
             words = [(token, word) for word in line for token in tokens(word["text"])]
-            if button_row and len(words) != len(wanted):
-                continue
             for index in range(len(words) - len(wanted) + 1):
                 part = words[index:index + len(wanted)]
                 observed = [token for token, _ in part]
                 if observed != wanted:
                     actual = " ".join(observed)
-                    if (not button_row or len(actual) != len(target)
+                    if (not button_row or len(words) != len(wanted)
+                            or len(actual) != len(target)
                             or sum(a != b for a, b in zip(actual, target)) != 1):
                         continue
                 if wanted == ["close"] and index + 1 < len(words) and words[index + 1][0] == "this":
@@ -68,14 +67,18 @@ def find_prompt_button(tsv, answer):
     for label in PROMPT[1:]:
         found = [
             pt for pt in boxes(label, button_row=True)
-            if abs(pt[0] - px) <= 40 and pt[1] > py
+            if pt[1] > py
         ]
         if len(found) != 1:
             raise ValueError(f"expected one button {label!r} below prompt, found {len(found)}")
         points[label] = found[0]
-    rows = [points[label][1] for label in PROMPT]
-    if any(upper >= lower for upper, lower in zip(rows, rows[1:])):
-        raise ValueError(f"prompt title and button rows are out of order: {points}")
+    button_points = [points[label] for label in PROMPT[1:]]
+    button_ys = [pt[1] for pt in button_points]
+    if max(button_ys) - min(button_ys) > 12:
+        raise ValueError(f"prompt buttons are not on one horizontal row: {points}")
+    button_xs = [pt[0] for pt in button_points]
+    if any(left >= right for left, right in zip(button_xs, button_xs[1:])):
+        raise ValueError(f"prompt buttons are out of order: {points}")
     return points[answer]
 
 
@@ -216,7 +219,7 @@ def verify_trace(home):
 
 
 def verify_tabs_snapshot(path, expected):
-    actual = json.loads(Path(path).read_text(encoding="utf-8"))
+    actual = json.loads(Path(path).read_text(encoding="utf-8-sig"))
     if actual != expected:
         raise AssertionError(f"{path}: expected tabs {expected}, got {actual}")
 

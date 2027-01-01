@@ -33,34 +33,11 @@ tc_wait_tabs() {
     tc_atspi wait-tabs --expected "$expected_json" > "$case_dir/$name.json"
 }
 
-tc_prompt_point() {
-    local image=$1 answer=$2 size width height left top point x y
-    local path="$case_dir/$image.png" crop="$case_dir/$image-dialog.png"
-    [[ $(xdotool getactivewindow) == "$yard_window" ]] || return 1
-    timeout 8s import -window "$yard_window" -resize 200% "$path" || return
-    size=$(identify -ping -format '%w %h' "$path") || return
-    read -r width height <<< "$size"
-    # Centered GPUI prompt dialog measures ~954x182 at 200% scale; keep generous margins.
-    local crop_w=1120 crop_h=400
-    (( crop_w > width )) && crop_w=$width
-    (( crop_h > height )) && crop_h=$height
-    left=$(( (width - crop_w) / 2 ))
-    top=$(( (height - crop_h) / 2 ))
-    (( left >= 0 && top >= 0 )) || return 1
-    convert "$path" -crop "${crop_w}x${crop_h}+${left}+${top}" +repage -colorspace Gray -depth 8 "PNG8:$crop" || return
-    point=$(tc_check prompt tesseract "$crop" "$answer") || return
-    [[ $point =~ ^[0-9]+\ [0-9]+$ ]] || return 1
-    read -r x y <<< "$point"
-    printf '%s %s\n' "$((x + left / 2))" "$((y + top / 2))"
-}
-
 tc_answer() {
-    local image=$1 answer=$2 point x y
-    point=$(wait_until 10 tc_prompt_point "$image" "$answer")
-    read -r x y <<< "$point"
+    local image=$1 answer=$2
     [[ $(xdotool getactivewindow) == "$yard_window" ]]
-    timeout 5s xdotool mousemove --window "$yard_window" "$x" "$y" click 1
-    printf '%s.png: clicked %s at (%s, %s) in XID %s\n' "$image-dialog" "$answer" "$x" "$y" "$yard_window"
+    tc_atspi answer-prompt --prompt 'Close this tab?' --buttons '["Close","Cancel"]' --answer "$answer"
+    printf '%s.png: AT-SPI invoked %s in Close this tab? dialog\n' "$image" "$answer"
 }
 
 tc_case() {

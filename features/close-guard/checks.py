@@ -37,16 +37,15 @@ def screen(engine, image, *expected, answer=None):
         target = " ".join(wanted)
         for line in lines.values():
             words = [(token, word) for word in line for token in tokens(word["text"])]
-            if button_row and len(words) != len(wanted):
-                continue
             for index in range(len(words) - len(wanted) + 1):
                 part = words[index:index + len(wanted)]
                 observed = [token for token, _ in part]
                 if observed != wanted:
                     # The runner has read "Cancel" as "Caneel". Allow one
-                    # substituted character across a complete button row.
+                    # substituted character across a standalone button row.
                     actual = " ".join(observed)
-                    if (not button_row or len(actual) != len(target)
+                    if (not button_row or len(words) != len(wanted)
+                            or len(actual) != len(target)
                             or sum(a != b for a, b in zip(actual, target)) != 1):
                         continue
                 if wanted == ["save"] and (
@@ -67,10 +66,10 @@ def screen(engine, image, *expected, answer=None):
         button_row = bool(answer and label in PROMPT[1:])
         found = list(boxes(label.removeprefix("!"), button_row=button_row))
         if len(prompt) == 1 and button_row:
-            # GPUI stacks its answers below the centered question. The card's
-            # own Save button can still be readable above the prompt.
-            x, y = prompt[0]
-            found = [(px, py) for px, py in found if abs(px - x) <= 12 and py > y]
+            # GPUI draws the answers in a row below the question at the bottom right.
+            # The card's own Save button can still be readable above the prompt.
+            _, y = prompt[0]
+            found = [(px, py) for px, py in found if py > y]
         if label.startswith("!"):
             if found:
                 raise SystemExit(f"{image.name}: unexpected {label[1:]!r}")
@@ -79,9 +78,13 @@ def screen(engine, image, *expected, answer=None):
         else:
             points[label] = found[0]
     if answer:
-        rows = [points[label][1] for label in PROMPT]
-        if any(upper >= lower for upper, lower in zip(rows, rows[1:])):
-            raise SystemExit(f"{image.name}: prompt title and button rows are out of order")
+        button_points = [points[label] for label in PROMPT[1:]]
+        button_ys = [pt[1] for pt in button_points]
+        if max(button_ys) - min(button_ys) > 12:
+            raise SystemExit(f"{image.name}: prompt buttons are not on one horizontal row")
+        button_xs = [pt[0] for pt in button_points]
+        if any(left >= right for left, right in zip(button_xs, button_xs[1:])):
+            raise SystemExit(f"{image.name}: prompt buttons are out of order")
         print(*points[answer])
     elif len(points) == 1:
         print(*next(iter(points.values())))

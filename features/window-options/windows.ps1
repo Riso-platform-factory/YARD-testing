@@ -100,8 +100,15 @@ function Test-WindowRestarts([string]$Name) {
         Save-PlacementObservation $phase
         if ([DesktopInput]::GetForegroundWindow() -ne $handle) { throw 'Lost foreground before Quit.' }
         Quit-WindowSession
-        $output = & python (Join-Path $PSScriptRoot checks.py) quit $caseDir $phase windows 2>&1
-        if ($LASTEXITCODE -ne 0) { throw ($output -join ' ') }
+        $prevErrorAction = $ErrorActionPreference
+        try {
+            $ErrorActionPreference = 'Continue'
+            $output = & python (Join-Path $PSScriptRoot checks.py) quit $caseDir $phase windows 2>&1
+            $exitCode = $LASTEXITCODE
+        } finally {
+            $ErrorActionPreference = $prevErrorAction
+        }
+        if ($exitCode -ne 0) { throw ($output -join ' ') }
         if ($output) { Driver-Log ($output -join ' ') }
     }
 }
@@ -157,8 +164,21 @@ function Test-WindowNewInheritsActive {
         }
         $secondJson = Get-NativeSnapshotJson $second
         $expectedState = if ($mode -eq 'resized') { 'windowed' } else { 'maximized' }
-        $output = & python (Join-Path $PSScriptRoot checks.py) inherits-active $homePath $expectedState $firstJson $secondJson $after windows 2>&1
-        if ($LASTEXITCODE -ne 0) { throw ($output -join ' ') }
+        # Pass JSON through files so Windows PowerShell 5.1 preserves embedded quotes.
+        $firstPath = Join-Path $caseDir "inherits-active-$mode-first.json"
+        $secondPath = Join-Path $caseDir "inherits-active-$mode-second.json"
+        $utf8NoBom = [System.Text.UTF8Encoding]::new($false)
+        [System.IO.File]::WriteAllText($firstPath, $firstJson, $utf8NoBom)
+        [System.IO.File]::WriteAllText($secondPath, $secondJson, $utf8NoBom)
+        $prevErrorAction = $ErrorActionPreference
+        try {
+            $ErrorActionPreference = 'Continue'
+            $output = & python (Join-Path $PSScriptRoot checks.py) inherits-active $homePath $expectedState $firstPath $secondPath $after windows 2>&1
+            $exitCode = $LASTEXITCODE
+        } finally {
+            $ErrorActionPreference = $prevErrorAction
+        }
+        if ($exitCode -ne 0) { throw ($output -join ' ') }
         if ($output) { Driver-Log ($output -join ' ') }
         Quit-WindowSession
     }

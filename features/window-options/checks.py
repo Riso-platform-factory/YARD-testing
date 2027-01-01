@@ -314,13 +314,19 @@ def check_new_inherits_active(home, expected_state, first_native, second_native,
     print(f'New window ({expected_state}) on {platform}: matched active state, size {sw}x{sh}, and source=active ({active[0]}).')
 
 
+def _load_json_arg(value):
+    if value.lstrip().startswith('{'):
+        return json.loads(value)
+    return json.loads(Path(value).read_text(encoding='utf-8-sig'))
+
+
 if __name__ == '__main__':
     cmd = sys.argv[1]
     if cmd in ('observe', 'quit'):
         record(*sys.argv[1:])
     elif cmd == 'inherits-active':
         check_new_inherits_active(
-            sys.argv[2], sys.argv[3], json.loads(sys.argv[4]), json.loads(sys.argv[5]),
+            sys.argv[2], sys.argv[3], _load_json_arg(sys.argv[4]), _load_json_arg(sys.argv[5]),
             int(sys.argv[6]), sys.argv[7],
         )
     elif cmd == 'frame-points':

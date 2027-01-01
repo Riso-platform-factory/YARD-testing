@@ -222,6 +222,14 @@ tray_case() {
 }
 
 tray_isolated() {
+    # Isolate XDG_RUNTIME_DIR so this session's at-spi-bus-launcher cannot
+    # replace and unlink the main session's $XDG_RUNTIME_DIR/at-spi/bus_99.
+    isolated_dir=$(mktemp -d "$RUNNER_TEMP/yard-isolated-tray.XXXXXXXX")
+    export XDG_RUNTIME_DIR="$isolated_dir/runtime"
+    trap 'cleanup_runtime "$isolated_dir"' EXIT
+    mkdir -m 700 "$XDG_RUNTIME_DIR"
+    dbus-update-activation-environment DISPLAY XDG_RUNTIME_DIR
+    configure_accessibility >/dev/null
     case_body "$1"
 }
 
