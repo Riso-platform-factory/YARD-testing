@@ -6,7 +6,7 @@ import tempfile
 import unittest
 
 ROOT = Path(__file__).resolve().parents[2]
-PIN = "f7fc45eacecebc2f06cd9907e2df1d6f37e3d5d6"
+PIN = "9dc587b9a0213da557ba6e3b44af39177298d389"
 spec = importlib.util.spec_from_file_location(
     "unclean_exit_checks", ROOT / "features/log-files-unclean-exit/checks.py"
 )
