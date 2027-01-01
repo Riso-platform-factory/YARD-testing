@@ -1,6 +1,6 @@
 # images runner coverage
 
-YARD `eab566facf27361e1a907eed780c0de100ae8592`; `IMAGES_TOUR`; target `images_tour`.
+YARD `61e1b45b7b48b96eb1b3fcec890427bf8e02d776`; `IMAGES_TOUR`; target `images_tour`.
 
 Each named smoke case checks the rendered title by OCR and its init lifecycle group; captures a screenshot; checks operation fields for private data; the frame checks diagnostic ERRORs. No application evidence is staged.
 

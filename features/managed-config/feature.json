@@ -1,5 +1,5 @@
 {
-  "commit": "eab566facf27361e1a907eed780c0de100ae8592",
+  "commit": "61e1b45b7b48b96eb1b3fcec890427bf8e02d776",
   "tour": "MANAGED_CONFIG_TOUR",
   "lifecycle": "managed_config_tour",
   "lifecycle_targets": ["yard_settings", "yard_app", "yard_update", "yard_http", "settings_editor"],
