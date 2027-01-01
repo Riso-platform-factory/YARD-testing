@@ -1142,6 +1142,26 @@ sample_case
     def test_simulated_error_cannot_be_allowed_in_another_case(self):
         self.assertFalse(job_errors.simulated_job_error('background-jobs-progress-smoke', job_errors.TARGET, job_errors.MESSAGE))
 
+    def test_background_jobs_failure_uses_read_report_and_private_markers(self):
+        self.assertEqual(job_errors.GROUP_FIELDS['operation'], 'read-report')
+        self.assertEqual(job_errors.MESSAGE, 'background job 1 (background_jobs_tour/read-report) failed')
+        self.assertFalse(job_errors.simulated_job_error(
+            job_errors.CASE,
+            job_errors.TARGET,
+            'background job 1 (background_jobs_tour/simulated-failure) failed',
+        ))
+        manifest = json.loads((Path(__file__).resolve().parents[1] / 'features/background-jobs/feature.json').read_text(encoding='utf-8'))
+        markers = manifest['private_markers']
+        for allowed in ('read-report', job_errors.MESSAGE):
+            self.assertFalse(any(marker in allowed for marker in markers), allowed)
+        for private in (
+            'Failing job',
+            'Could not find report.txt. Check the file name and try again.',
+            'Could not read report.txt. Check that you have permission to open it.',
+            '/tmp/yard-background-jobs-tour-123/report.txt',
+        ):
+            self.assertTrue(any(marker in private for marker in markers), private)
+
     def test_content_close_selection_rejects_ambiguous_caption_matches(self):
         self.assertEqual(controls.content_button([(100,'content'),(10,'caption')]), 'content')
         self.assertIsNone(controls.content_button([(10,'caption')]))
@@ -1854,6 +1874,63 @@ sample_find_second_window
                 verify = subprocess.run(['python3', str(root / 'scripts/results.py'), 'verify'],
                                         cwd=root, env=env, text=True, capture_output=True, timeout=10)
                 self.assertEqual(verify.returncode, 1, verify.stderr)
+
+    def test_tray_uses_shared_build_and_checks_button_rows(self):
+        repo = Path(__file__).resolve().parents[1]
+        self.assertIn('tray', (repo / 'features.txt').read_text(encoding='utf-8').strip().split(','))
+        self.assertFalse((repo / 'features/tray/build.py').exists())
+        self.assertFalse((repo / 'features/tray/wire-tour.patch').exists())
+        linux_script = (repo / 'features/tray/linux.sh').read_text(encoding='utf-8')
+        self.assertNotIn('before_feature_build', linux_script)
+        self.assertNotIn('feature_build_script', linux_script)
+        report_script = (repo / 'features/tray/report.py').read_text(encoding='utf-8')
+        self.assertNotIn('The runner wired tray_tour', report_script)
+
+        spec = importlib.util.spec_from_file_location('tray_checks', repo / 'features/tray/checks.py')
+        tray_checks = importlib.util.module_from_spec(spec)
+        spec.loader.exec_module(tray_checks)
+
+        # (left, top, right, bottom)
+        cases = (
+            ('wide-row', [(20, 40, 120, 80), (140, 40, 260, 80), (280, 40, 400, 80), (20, 140, 140, 180)], True),
+            ('row-jitter', [(20, 40, 120, 80), (140, 50, 260, 90), (280, 32, 400, 72), (20, 140, 140, 180)], True),
+            ('narrow-wrap', [(20, 40, 120, 80), (140, 40, 260, 80), (20, 100, 140, 140), (20, 190, 140, 230)], True),
+            ('one-per-row', [(20, 40, 120, 80), (20, 100, 140, 140), (20, 160, 140, 200), (20, 240, 140, 280)], True),
+            ('swapped-in-row', [(140, 40, 260, 80), (20, 40, 120, 80), (280, 40, 400, 80), (20, 140, 140, 180)], False),
+            ('swapped-after-wrap', [(20, 40, 120, 80), (20, 100, 140, 140), (140, 40, 260, 80), (20, 190, 140, 230)], False),
+            ('second-group-above', [(20, 140, 120, 180), (140, 140, 260, 180), (280, 140, 400, 180), (20, 40, 140, 80)], False),
+        )
+        for name, rects, expected in cases:
+            with self.subTest(layout=name):
+                self.assertEqual(tray_checks.button_order_ok(rects), expected)
+
+        def make_tsv(entries):
+            header = 'level\tpage_num\tblock_num\tpar_num\tline_num\tword_num\tleft\ttop\twidth\theight\tconf\ttext\n'
+            rows = []
+            for idx, (label, (left, top, right, bottom)) in enumerate(entries, 1):
+                rows.append(f'5\t1\t{idx}\t1\t1\t1\t{left}\t{top}\t{right - left}\t{bottom - top}\t95\t{label}\n')
+            return header + ''.join(rows)
+
+        with tempfile.TemporaryDirectory() as temporary:
+            image = Path(temporary) / 'buttons.png'
+            image.write_bytes(b'')
+            wide_tsv = make_tsv([
+                ('Show tray', (20, 40, 120, 80)),
+                ('Change menu', (140, 40, 260, 80)),
+                ('Remove tray', (280, 40, 400, 80)),
+                ('Invalid icon', (20, 140, 140, 180)),
+            ])
+            with patch.object(tray_checks.subprocess, 'check_output', return_value=wide_tsv):
+                tray_checks.screen('tesseract', image, 'card', None)
+            swapped_tsv = make_tsv([
+                ('Change menu', (20, 40, 120, 80)),
+                ('Show tray', (140, 40, 260, 80)),
+                ('Remove tray', (280, 40, 400, 80)),
+                ('Invalid icon', (20, 140, 140, 180)),
+            ])
+            with patch.object(tray_checks.subprocess, 'check_output', return_value=swapped_tsv):
+                with self.assertRaises(SystemExit):
+                    tray_checks.screen('tesseract', image, 'card', None)
 
 
 if __name__ == '__main__':

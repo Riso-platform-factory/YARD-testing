@@ -14,6 +14,36 @@ def tokens(text):
     return re.findall(r"[a-z0-9]+", text.casefold())
 
 
+def button_order_ok(rects):
+    """Verify buttons follow reading order (row by row, left to right).
+
+    Each rect is (left, top, right, bottom). Buttons whose vertical centers fall
+    within half the smallest button height share a row and must run left to
+    right; a wrapped row on a narrow window starts strictly below the row above.
+    """
+    if not rects:
+        return True
+    heights = [bottom - top for _, top, _, bottom in rects]
+    tolerance_x2 = max(2, min(heights))
+    row_y2 = rects[0][1] + rects[0][3]
+    prev_cx2 = None
+    for left, top, right, bottom in rects:
+        cx2 = left + right
+        cy2 = top + bottom
+        if prev_cx2 is None:
+            prev_cx2 = cx2
+            continue
+        if abs(cy2 - row_y2) <= tolerance_x2:
+            if cx2 <= prev_cx2:
+                return False
+        else:
+            if cy2 <= row_y2:
+                return False
+            row_y2 = cy2
+        prev_cx2 = cx2
+    return True
+
+
 def screen(engine, image, mode, expected):
     output = subprocess.check_output(
         [engine, str(image), "stdout", "--psm", "11", "tsv"],
@@ -40,7 +70,7 @@ def screen(engine, image, mode, expected):
                     break
         raise SystemExit(f"{image.name}: expected {expected!r}; OCR read {lines!r}")
 
-    positions = []
+    rects = []
     for label in BUTTONS if mode == "card" else (expected,):
         matches = [row for line, row in zip(lines, rows.values()) if line == tokens(label)]
         if len(matches) != 1:
@@ -49,11 +79,12 @@ def screen(engine, image, mode, expected):
         right = max(int(word["left"]) + int(word["width"]) for word in matches[0])
         top = min(int(word["top"]) for word in matches[0])
         bottom = max(int(word["top"]) + int(word["height"]) for word in matches[0])
-        # Both drivers capture the card at 200%.
-        positions.append(((left + right) // 4, (top + bottom) // 4))
+        rects.append((left, top, right, bottom))
     if mode == "button":
-        print(*positions[0])
-    elif [y for _, y in positions] != sorted({y for _, y in positions}):
+        left, top, right, bottom = rects[0]
+        # Both drivers capture the card at 200%.
+        print((left + right) // 4, (top + bottom) // 4)
+    elif not button_order_ok(rects):
         raise SystemExit(f"{image.name}: unexpected tray button order")
 
 

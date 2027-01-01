@@ -77,6 +77,9 @@
   "check_trace_errors": true,
   "private_markers": [
     "Failing job",
-    "background jobs tour private simulated failure"
+    "Could not find report.txt. Check the file name and try again.",
+    "Could not read report.txt. Check that you have permission to open it.",
+    "report.txt",
+    "yard-background-jobs-tour-"
   ]
 }

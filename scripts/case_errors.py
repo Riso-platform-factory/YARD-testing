@@ -2,8 +2,8 @@
 
 CASE = 'background-jobs-failure-smoke'
 TARGET = 'yard_shell::background_jobs'
-MESSAGE = 'background job 1 (background_jobs_tour/simulated-failure) failed'
-GROUP_FIELDS = {'extension': 'background_jobs_tour', 'operation': 'simulated-failure', 'job': 1}
+MESSAGE = 'background job 1 (background_jobs_tour/read-report) failed'
+GROUP_FIELDS = {'extension': 'background_jobs_tour', 'operation': 'read-report', 'job': 1}
 
 
 def linux_client_shutdown(records):

@@ -4,7 +4,7 @@ YARD `cf309f9e0f31ef50d4a066c15ce996ab6684a878`; `BACKGROUND_JOBS_TOUR`; target 
 
 Each named smoke case checks the rendered title by OCR and its init lifecycle group; captures a screenshot; checks operation fields for private data; the frame checks diagnostic ERRORs. No application evidence is staged.
 
-Only `background-jobs-failure-smoke` permits the contract's simulated-job ERROR: exactly one diagnostic line naming the job number and fixed extension/operation and reason; in the lifecycle trace, exactly its mirrored line with empty fields plus one event `background job failed` with only `reason=failed`. Both lifecycle records must belong to the same expected `job-run` group, which must also log `result=failed`. Extra records, other ERRORs, other fields or reasons, private titles and private failure text still fail. The existing exact Linux xinput environment rule is unchanged.
+Only `background-jobs-failure-smoke` permits the contract's ERROR of a job that fails (`read-report`, a file that is not there): exactly one diagnostic line naming the job number and fixed extension/operation and reason; in the lifecycle trace, exactly its mirrored line with empty fields plus one event `background job failed` with only `reason=failed`. Both lifecycle records must belong to the same expected `job-run` group, which must also log `result=failed`. Extra records, other ERRORs, other fields or reasons, and the job's title, its failure message, the file's name, and its folder still fail. The existing exact Linux xinput environment rule is unchanged.
 
 ## linux
 
