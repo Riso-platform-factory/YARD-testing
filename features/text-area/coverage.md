@@ -1,6 +1,6 @@
 # Text area runner coverage
 
-YARD `6b7fe32115dbd5d973d05d6733476232f8341d2e` with `TEXT_AREA_TOUR=1` and `yard_ui::text_area=trace`.
+YARD `f7fc45eacecebc2f06cd9907e2df1d6f37e3d5d6` with `TEXT_AREA_TOUR=1` and `yard_ui::text_area=trace`.
 
 ## Linux and Windows
 
