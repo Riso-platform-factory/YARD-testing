@@ -586,6 +586,30 @@ test result: FAILED. 0 passed; 2 failed; 0 ignored; 0 measured;
         selected = json.loads(path.read_text().split("=", 1)[1])["include"]
         self.assertEqual([row["name"] for row in selected], ["linux-test-1 retry 1"])
 
+    def test_watch_requeues_a_job_cancelled_without_a_runner_after_32_minutes(self):
+        row = dict(id="macos-test-1", name="macos-test-1", runner="macos-15")
+        clock = [0.0]
+
+        def sleep(seconds):
+            clock[0] += seconds
+
+        def jobs():
+            status = dict(status="queued", runner_id=0, runner_name="", steps=[])
+            if clock[0] >= 32 * 60:
+                status.update(status="completed", conclusion="cancelled")
+            return {row["name"]: status}
+
+        env = dict(PENDING=json.dumps({"include": [row]}), RETRY="1")
+        with patch.dict(os.environ, env), \
+                patch.object(checks.time, "monotonic", side_effect=lambda: clock[0]), \
+                patch.object(checks.time, "sleep", side_effect=sleep), \
+                patch.object(checks, "github_jobs", side_effect=jobs), \
+                patch.object(checks, "output_matrix") as output:
+            checks.watch()
+        output.assert_called_once_with([
+            dict(row, name="macos-test-1 retry 1", runner="macos-26")])
+        self.assertEqual(clock[0], 32 * 60)
+
     def test_no_retry_and_continue_after_failure(self):
         data = checks.plan(self.meta, SHA, "full", [], ["linux"])
         key = "linux-test-1"

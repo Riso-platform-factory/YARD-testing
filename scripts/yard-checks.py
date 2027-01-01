@@ -226,7 +226,7 @@ def watch():
     # before requeuing would add an entire suite to the critical path.
     rows = json.loads(os.environ["PENDING"])["include"]
     number = int(os.environ["RETRY"])
-    deadline = time.monotonic() + 25 * 60
+    deadline = time.monotonic() + 40 * 60
     while True:
         statuses = github_jobs()
         if statuses is None:
