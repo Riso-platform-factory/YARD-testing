@@ -6,7 +6,7 @@ Both Linux and Windows run seven cases using real keys and pointer clicks inside
 
 | Case | Evidence |
 | --- | --- |
-| settings-groups-pages | Sidebar search ancestry, Preferences then System, six pages in order (General, Appearance, Accessibility, Shortcuts in Preferences; Network, Extensions in System), exact names, group membership and selected state; General and Appearance breadcrumbs, headline, descriptions, Theme and Font and spacing groups; screenshots. |
+| settings-groups-pages | The search field on the page, beside the list of sections and not inside it, Preferences then System, six pages in order (General, Appearance, Accessibility, Shortcuts in Preferences; Network, Extensions in System), exact names, group membership and selected state; General and Appearance breadcrumbs, headline, descriptions, Theme and Font and spacing groups; screenshots. |
 | settings-groups-search | The query `system` matches Appearance and Accessibility; page/subgroup headings, Network label dimming measured against its unfiltered screenshot, nonsense query and no-match message, clear restores selected Appearance; screenshots. |
 | settings-groups-advanced | Initially collapsed native expanded state; keyboard Tab/Enter expands, pointer click collapses; screenshots and native expanded state in both adapters. |
 | settings-groups-keyboard-a11y | Down and Up traverse all six pages, selection follows focus, group headings skipped, Enter selection, Tab enters a page control; exact English and Vietnamese names, breadcrumb and descriptions. |

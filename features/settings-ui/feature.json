@@ -22,7 +22,8 @@
       "settings-file-reload",
       "settings-schema",
       "settings-completion",
-      "settings-builtins"
+      "settings-builtins",
+      "settings-theme-preview"
     ],
     "windows": [
       "settings-open",
@@ -33,7 +34,8 @@
       "settings-file-reload",
       "settings-schema",
       "settings-completion",
-      "settings-builtins"
+      "settings-builtins",
+      "settings-theme-preview"
     ]
   }
 }

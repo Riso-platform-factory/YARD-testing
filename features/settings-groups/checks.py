@@ -48,7 +48,9 @@ def check(rows, phase, locale='en', page='general'):
     c = CATALOG[locale]
     sidebar = one(rows, c['sidebar'], ('list box', 'list', 'ControlType.List'))
     search = one(rows, c['search'], ('entry', 'text', 'ControlType.Edit'))
-    assert below(rows, search, sidebar), 'Search is outside sidebar'
+    body = one(rows, c['settings'], ('panel', 'pane', 'ControlType.Pane'))
+    assert below(rows, search, body), 'Search is outside Settings page'
+    assert not below(rows, search, sidebar), 'Search is inside sections list'
     options = [r for r in rows if r['role'] in OPTIONS and below(rows, r, sidebar)]
     assert [r['name'] for r in options] == list(c['pages']), 'Page order or names wrong'
     assert [r['name'] for r in options if r['selected']] == [c['pages'][KEYS.index(page)]], 'Wrong selected page'
@@ -90,7 +92,7 @@ def check(rows, phase, locale='en', page='general'):
         if phase == 'tab':
             focused = [r for r in rows if r['focused']]
             assert len(focused) == 1 and not below(rows, focused[0], sidebar), 'Tab did not enter page'
-            body = one(rows, c['settings'], ('panel', 'pane', 'ControlType.Pane'))
+            assert focused[0] != search, 'Tab returned to Search instead of page control'
             assert below(rows, focused[0], body), 'Tab escaped Settings body'
             assert focused[0]['role'] in ('entry', 'text', 'combo box', 'push button', 'check box',
                                          'ControlType.Edit', 'ControlType.ComboBox', 'ControlType.Button', 'ControlType.CheckBox'), 'Tab missed page control'

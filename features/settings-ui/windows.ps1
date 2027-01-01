@@ -87,7 +87,92 @@ function Trace-SettingsChange([string]$Field, [string]$Section = 'settings_edito
     Trace settings-write --field "section=$Section" --field "field=$Field" --message written
 }
 
+function Invoke-ThemePreviewAction([string]$Step) {
+    $combo = [System.Windows.Automation.ControlType]::ComboBox
+    $choice = [System.Windows.Automation.ControlType]::CheckBox
+    switch ($Step) {
+        '01-appearance' {
+            Test-SettingsFile preview-seed
+            Start-Yard $feature.tour 1
+            Send-SettingsKey '^,'
+            Assert-SettingsPage
+            Click-SettingsControl Appearance ([System.Windows.Automation.ControlType]::ListItem)
+            $null = Find-SettingsControl Light $combo
+        }
+        { $_ -in '02-light-open', '05-light-reopen' } {
+            Click-SettingsControl Light $combo
+            $null = Find-SettingsControl 'AAA Preview Light B' $choice
+        }
+        { $_ -in '03-light-highlight', '06-light-highlight', '09-dark-highlight' } {
+            Send-SettingsKey '{DOWN}'
+            Driver-Log 'Sent Down to the open theme list.'
+        }
+        { $_ -in '04-light-escape', '10-dark-escape' } {
+            Send-SettingsKey '{ESC}'
+            $null = Wait-Observation 'theme list closes after Escape' {
+                -not (Find-SettingsElementOnce 'AAA Preview Light B' $choice) -and
+                -not (Find-SettingsElementOnce 'AAA Preview Dark B' $choice)
+            }
+        }
+        '07-light-enter' {
+            Send-SettingsKey '{ENTER}'
+            $null = Wait-Observation 'Light list closes after Enter' {
+                -not (Find-SettingsElementOnce 'AAA Preview Light A' $choice)
+            }
+        }
+        '08-dark-open' {
+            Click-SettingsControl Dark $combo
+            $null = Find-SettingsControl 'AAA Preview Dark B' $choice
+        }
+    }
+}
+
+function Run-ThemePreview {
+    $steps = @('01-appearance', '02-light-open', '03-light-highlight', '04-light-escape',
+        '05-light-reopen', '06-light-highlight', '07-light-enter',
+        '08-dark-open', '09-dark-highlight', '10-dark-escape')
+    $blocked = ''
+    $failure = ''
+    foreach ($step in $steps) {
+        if (-not $blocked) {
+            try { Invoke-ThemePreviewAction $step }
+            catch { $blocked = "Cannot drive ${step}: $($_.Exception.Message)" }
+        }
+        if ($blocked) {
+            try { Capture $step $script:yardWindow } catch { Driver-Log "Screenshot unavailable for ${step}: $_" }
+            Driver-Log "BLOCKED ${step}: $blocked. This screenshot shows the stopped desktop."
+            continue
+        }
+        Start-Sleep -Milliseconds 300
+        $state = @{ detail = '' }
+        try {
+            $null = Wait-Observation "theme preview observation $step" {
+                try { Capture $step $script:yardWindow }
+                catch { throw [DesktopInputUnavailableException]::new("Screenshot unavailable for ${step}: $_") }
+                $ErrorActionPreference = 'Continue'
+                $output = & python $settingsChecks preview (Join-Path $caseDir home) $step (Join-Path $caseDir "$step.png") 2>&1
+                $state.detail = $output -join ' '
+                if ($LASTEXITCODE -eq 0) { return $true }
+                return $false
+            }
+        } catch [DesktopInputUnavailableException] {
+            $blocked = $_.Exception.Message
+            Driver-Log "BLOCKED ${step}: $blocked"
+            continue
+        } catch {
+            Driver-Log "FAIL ${step}: $($state.detail)"
+            $failure = "Theme preview ${step}: $($state.detail)"
+            $blocked = "Not attempted after failed observation at $step"
+            continue
+        }
+        Driver-Log $state.detail
+    }
+    if ($failure) { throw $failure }
+    if ($blocked) { throw [DesktopInputUnavailableException]::new($blocked) }
+}
+
 function Run-SettingsCase([string]$Name) {
+    if ($Name -eq 'settings-theme-preview') { Run-ThemePreview; return }
     switch ($Name) {
         { $_ -in 'settings-invalid-number', 'settings-reset' } { Test-SettingsFile seed page }
         settings-completion { Test-SettingsFile seed schema }

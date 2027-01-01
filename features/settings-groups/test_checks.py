@@ -12,6 +12,7 @@ import tempfile
 from types import SimpleNamespace
 import unittest
 from unittest.mock import patch
+sys.path.insert(0, str(Path(__file__).resolve().parent))
 from checks import CATALOG, KEYS, check, check_keymap, trace_check, dim_check
 
 
@@ -28,6 +29,9 @@ def tree(system='linux', locale='en', page='general', phase='page'):
     sidebar = add(c['sidebar'], roles[0])
     query = 'system' if phase == 'search' else 's44-nomatch-7291' if phase == 'empty' else ''
     add(c['search'], roles[1], sidebar, value=query)
+    body = add(c['settings'], 'ControlType.Pane' if system == 'windows' else 'panel')
+    rows[sidebar]['parent'] = body
+    rows[1]['parent'] = body
     for name, indexes in zip(c['groups'], ((0,1,2,3),(4,5))):
         group = add(name, roles[2], sidebar)
         for i in indexes:
@@ -46,7 +50,6 @@ def tree(system='linux', locale='en', page='general', phase='page'):
         if phase == 'expanded': add('Color customizations', roles[5])
         if phase in ('collapsed','expanded'): add(c['advanced'], roles[6], expanded=phase=='expanded')
         if phase == 'tab':
-            body = add(c['settings'], 'ControlType.Pane' if system == 'windows' else 'panel')
             add('Mode', roles[1], body, focused=True)
     return rows
 
@@ -184,14 +187,27 @@ class NativeEvidence(unittest.TestCase):
         good = tree()
         for kind in ('order','group','selected','search','breadcrumb','description','heading'):
             rows = copy.deepcopy(good)
-            if kind == 'order': rows[3]['name'], rows[4]['name'] = rows[4]['name'], rows[3]['name']
-            if kind == 'group': rows[4]['parent'] = 7
-            if kind == 'selected': rows[4]['selected'] = True
-            if kind == 'search': rows[1]['parent'] = None
+            if kind == 'order': rows[4]['name'], rows[5]['name'] = rows[5]['name'], rows[4]['name']
+            if kind == 'group': rows[5]['parent'] = 8
+            if kind == 'selected': rows[5]['selected'] = True
+            if kind == 'search': rows[1]['parent'] = 0
             if kind == 'breadcrumb': rows[-3]['name'] = ''
             if kind == 'description': rows[-1]['name'] = ''
             if kind == 'heading': rows[-2]['role'] = 'dialog'
             with self.subTest(kind=kind), self.assertRaises(AssertionError): check(rows,'page')
+
+    def test_search_must_stay_on_settings_page_and_tab_must_enter_page_controls(self):
+        for system in ('linux', 'windows'):
+            for locale in ('en', 'vi'):
+                rows = tree(system, locale)
+                rows[1]['parent'] = None
+                with self.subTest(system=system, locale=locale), self.assertRaisesRegex(AssertionError, 'outside Settings'):
+                    check(rows, 'page', locale)
+                rows = tree(system, locale, phase='tab')
+                rows[-1]['focused'] = False
+                rows[1]['focused'] = True
+                with self.subTest(system=system, locale=locale), self.assertRaisesRegex(AssertionError, 'returned to Search'):
+                    check(rows, 'tab', locale)
 
     def test_missing_expansion_search_groups_and_focus_fail(self):
         for phase in ('collapsed','expanded'):

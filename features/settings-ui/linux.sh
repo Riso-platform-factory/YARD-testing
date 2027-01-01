@@ -8,9 +8,9 @@ settings_check() {
 settings_target() {
     local role=${2:-}
     if [[ -n $role ]]; then
-        a11y select "$1" --pid "$app_pid" --role "$role"
+        a11y select "$1" --pid "$app_pid" --role "$role" || return
     else
-        a11y select "$1" --pid "$app_pid"
+        a11y select "$1" --pid "$app_pid" || return
     fi
     printf 'Clicked AT-SPI control %s\n' "$1"
 }
@@ -47,7 +47,88 @@ settings_change() {
     trace settings-write --field "section=${2:-settings_editor_tour}" --field "field=$1" --message written
 }
 
+settings_preview_action() {
+    case "$1" in
+        01-appearance)
+            settings_check preview-seed || return
+            export "$tour_variable=1"
+            start_app || return
+            settings_key ctrl+comma || return
+            "$python" "$feature_root/settings-page/linux-a11y.py" "$app_pid" open "$case_dir/settings-open-atspi.json" || return
+            settings_target Appearance 'list item' || return
+            a11y name Light --pid "$app_pid" --role 'combo box' || return
+            ;;
+        02-light-open|05-light-reopen)
+            settings_target Light 'combo box' || return
+            a11y name 'AAA Preview Light B' --pid "$app_pid" --role 'check menu item' || return
+            ;;
+        03-light-highlight|06-light-highlight|09-dark-highlight)
+            settings_key Down || return
+            printf 'Sent Down to the open theme list.\n'
+            ;;
+        04-light-escape|10-dark-escape)
+            settings_key Escape || return
+            a11y absent 'AAA Preview Light B' --pid "$app_pid" || return
+            a11y absent 'AAA Preview Dark B' --pid "$app_pid" || return
+            ;;
+        07-light-enter)
+            settings_key Return || return
+            a11y absent 'AAA Preview Light A' --pid "$app_pid" || return
+            ;;
+        08-dark-open)
+            settings_target Dark 'combo box' || return
+            a11y name 'AAA Preview Dark B' --pid "$app_pid" --role 'check menu item' || return
+            ;;
+    esac
+}
+
+settings_preview_sample() {
+    if ! timeout 8s import -window "$yard_window" -depth 8 "PNG24:$case_dir/$1.png"; then
+        preview_capture_error=yes
+        return 77
+    fi
+    settings_check preview "$1" "$case_dir/$1.png"
+}
+
+settings_theme_preview() {
+    local step reason remaining=no failed=no preview_capture_error=no
+    local -a steps=(01-appearance 02-light-open 03-light-highlight 04-light-escape
+        05-light-reopen 06-light-highlight 07-light-enter 08-dark-open 09-dark-highlight 10-dark-escape)
+    for step in "${steps[@]}"; do
+        if [[ $remaining == yes ]]; then
+            shot "$step" || true
+            printf 'BLOCKED %s: not attempted after %s; screenshot shows the stopped desktop.\n' "$step" "$reason"
+            continue
+        fi
+        if ! settings_preview_action "$step"; then
+            reason="cannot drive $step (see preceding native-control or input error)"
+            shot "$step" || true
+            printf 'BLOCKED %s: %s.\n' "$step" "$reason"
+            remaining=yes
+            continue
+        fi
+        # Capture fresh frames while waiting for drawing and the asynchronous save.
+        if ! wait_until 5 settings_preview_sample "$step"; then
+            if [[ $preview_capture_error == yes ]]; then
+                reason="screenshot capture unavailable at $step"
+                printf 'BLOCKED %s: %s.\n' "$step" "$reason"
+            else
+                reason="failed observation at $step"
+                printf 'FAIL %s: theme surface or settings bytes did not match; see %s.png.\n' "$step" "$step"
+                failed=yes
+            fi
+            remaining=yes
+        fi
+    done
+    [[ $failed == no ]] || return 1
+    [[ $remaining == no ]] || return 77
+}
+
 settings_case() {
+    if [[ $case_name == settings-theme-preview ]]; then
+        settings_theme_preview
+        return
+    fi
     case "$case_name" in
         settings-invalid-number|settings-reset) settings_check seed page ;;
         settings-completion) settings_check seed schema ;;

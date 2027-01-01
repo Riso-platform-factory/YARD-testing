@@ -14,6 +14,7 @@ def rows(report, feature, os_name):
         "settings-file-reload": "The page reloaded the external file, showing the nested Advanced Flag control and reset action.",
         "settings-schema": "The schema contained the tour help, field bounds, choices, and built-in sections.",
         "settings-builtins": "The theme changed, both nullable overrides were removed, and Proxy was editable.",
+        "settings-theme-preview": "Light highlight changed surface pixels without a write; Escape restored them; Enter saved theme.light; Dark highlight left the light surface unchanged.",
     }
     for row in cases:
         if row["status"] == "PASS" and row["case"] in observations:
@@ -22,6 +23,11 @@ def rows(report, feature, os_name):
         schema = directory / "home/config/settings.schema.json"
         if schema.is_file():
             row["evidence"].append(schema.relative_to(report.ROOT).as_posix())
+        if row['case'] == 'settings-theme-preview':
+            for path in sorted(directory.glob('theme-preview-*.json')):
+                row['evidence'].append(path.relative_to(report.ROOT).as_posix())
+            for path in sorted(directory.glob('*.settings.json')):
+                row['evidence'].append(path.relative_to(report.ROOT).as_posix())
 
         logs = Path("home/logs")
         for path in (logs / "lifecycle.old.jsonl", logs / "lifecycle.jsonl", logs / "yard.log.old", logs / "yard.log"):
