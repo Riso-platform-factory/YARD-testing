@@ -37,6 +37,13 @@ class MenuPrivacy(unittest.TestCase):
                 self.assertLess(walk.index('id=app-menu-6'), walk.index('id=app-menu-5'))
                 self.assertLess(walk.index('Copy System Information'), walk.index('id=app-menu-4'))
 
+    def test_window_menu_expects_close_tab_and_reopen_closed_tab(self):
+        root = Path(__file__).resolve().parent
+        linux = (root / 'linux.sh').read_text(encoding='utf-8')
+        windows = (root / 'windows.ps1').read_text(encoding='utf-8')
+        self.assertIn('["Select Next Page", "Select Previous Page", "Close Tab", "Reopen Closed Tab"]', linux)
+        self.assertIn('Select Next Page|Select Previous Page|Close Tab|Reopen Closed Tab', windows)
+
     def test_only_known_system_enum_value_is_not_a_menu_label(self):
         with tempfile.TemporaryDirectory() as temporary:
             home = Path(temporary)

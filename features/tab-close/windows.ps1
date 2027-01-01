@@ -152,7 +152,7 @@ function Run-TcCase([string]$Name) {
     $noAskAlphaBeta = @('gamma', 'Keep open', 'A tab title that is too long to fit in the tab bar')
 
     $homePath = Join-Path $caseDir home
-    & python (Join-Path $featureRoot 'i18n/checks.py') seed $homePath en
+    & python (Join-Path $PSScriptRoot '../i18n/checks.py') seed $homePath en
     if ($LASTEXITCODE -ne 0) { throw 'Failed to seed English locale.' }
 
     Start-Yard $feature.tour titles

@@ -78,6 +78,14 @@ class TabCloseChecksTests(unittest.TestCase):
             with self.assertRaises(AssertionError):
                 checks.verify_trace(home)
 
+    def test_driver_paths_and_dialog_crop_size(self):
+        root = Path(__file__).resolve().parent
+        windows = (root / "windows.ps1").read_text(encoding="utf-8")
+        linux = (root / "linux.sh").read_text(encoding="utf-8")
+        self.assertNotIn("$featureRoot", windows)
+        self.assertIn("Join-Path $PSScriptRoot '../i18n/checks.py'", windows)
+        self.assertIn("crop_w=1120 crop_h=400", linux)
+
 
 if __name__ == "__main__":
     unittest.main()

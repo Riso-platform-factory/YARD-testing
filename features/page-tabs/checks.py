@@ -97,16 +97,15 @@ def trace_check(directory):
                and groups.get(r.get('group'), {}).get('name') == 'page-close'
                for r in rows), 'Missing DEBUG root shown line on closing last page'
     assert any(r.get('kind') == 'line' and r.get('level') == 'INFO'
-               and r.get('message') == 'refused'
-               and r.get('fields', {}).get('reason') == 'the root cannot be closed'
-               and groups.get(r.get('group'), {}).get('name') == 'page-close'
-               for r in rows), 'Missing INFO root-close refusal'
+               and r.get('target') == 'yard_shell::shell::tab_close'
+               and r.get('message') == 'no focused tabs container'
+               for r in rows), 'Missing INFO no focused tabs container on Ctrl+W with only root shown'
     # Shared report diagnostics classify startup/environment and after-close errors.
-    # The S43 contract specifically forbids ERROR in page selections and closes.
+    # The S43 contract specifically forbids ERROR in page selections, closes, and tab closes.
     def page_action(group_id):
         while group_id in groups:
             group = groups[group_id]
-            if group.get('name') in ('page-select', 'page-close'):
+            if group.get('name') in ('page-select', 'page-close', 'tab-close'):
                 return True
             group_id = group.get('parent')
         return False

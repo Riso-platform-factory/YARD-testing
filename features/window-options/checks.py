@@ -263,12 +263,26 @@ def check_new_inherits_active(home, expected_state, first_native, second_native,
     assert second_native['state'] == expected_state, (
         f'Expected new window state {expected_state!r}, got {second_native["state"]!r}')
     scale = second_native.get('scale', 1)
-    if expected_state == 'windowed':
-        fw, fh = first_native['client'][2:]
-        sw, sh = second_native['client'][2:]
-        tol = max(2, math.ceil(2 * scale))
-        assert abs(sw - fw) <= tol and abs(sh - fh) <= tol, (
-            f'New window client size {sw}x{sh} did not match active window {fw}x{fh} (tol {tol}px)')
+    assert scale > 0 and math.isfinite(scale), f'Invalid display scale: {scale!r}'
+    rect_key = 'x_window' if platform == 'linux' else 'outer'
+    for label, native in (('first', first_native), ('new', second_native)):
+        for field in ('client', rect_key):
+            rect = native.get(field)
+            if field == rect_key and rect is None:
+                continue
+            assert rect and len(rect) == 4 and all(map(math.isfinite, rect)) and min(rect[2:]) > 0, (
+                f'Invalid {label} window {field} rect: {rect!r}')
+    fw, fh = first_native['client'][2:]
+    sw, sh = second_native['client'][2:]
+    tol = max(2, math.ceil(2 * scale))
+    assert abs(sw - fw) <= tol and abs(sh - fh) <= tol, (
+        f'New window client size {sw}x{sh} did not match active window {fw}x{fh} (tol {tol}px)')
+    if 'screen' in second_native and rect_key in second_native:
+        screen = second_native['screen']
+        sx, sy, sw_scr, sh_scr = screen
+        nx, ny, nw, nh = second_native[rect_key]
+        assert nx < sx + sw_scr and ny < sy + sh_scr and nx + nw > sx and ny + nh > sy, (
+            f'New window {rect_key} {second_native[rect_key]} is outside screen {screen}')
 
     logs = Path(home) / 'logs'
     groups = {}
@@ -292,7 +306,12 @@ def check_new_inherits_active(home, expected_state, first_native, second_native,
     assert active, (
         f'Expected window-open DEBUG line with source=active after line {after_line} on {platform}, '
         f'observed {matches!r}')
-    print(f'New window ({expected_state}) on {platform}: matched active state and source=active ({active[0]}).')
+    w = active[0].get('width')
+    h = active[0].get('height')
+    assert (isinstance(w, (int, float)) and isinstance(h, (int, float))
+            and math.isfinite(w) and math.isfinite(h) and w > 0 and h > 0), (
+        f'Expected positive finite width/height in window-open DEBUG line, got {active[0]!r}')
+    print(f'New window ({expected_state}) on {platform}: matched active state, size {sw}x{sh}, and source=active ({active[0]}).')
 
 
 if __name__ == '__main__':

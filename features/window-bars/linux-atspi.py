@@ -2,9 +2,13 @@
 
 import argparse
 import json
+from pathlib import Path
 import subprocess
 import sys
 import time
+
+sys.path.insert(0, str(Path(__file__).resolve().parents[2] / "scripts"))
+from atspi_text import read_atspi_text
 
 try:
     import gi
@@ -61,7 +65,7 @@ def describe(node, path):
     text_iface = node.get_text_iface()
     if text_iface is not None:
         try:
-            text = text_iface.get_text(0, -1)
+            text = read_atspi_text(node, Atspi)
         except GLib.Error:
             text = None
     obj_path = getattr(node, "path", None) or "/".join(str(p) for p in path)

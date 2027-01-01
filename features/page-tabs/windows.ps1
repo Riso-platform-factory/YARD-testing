@@ -62,7 +62,7 @@ function Run-FeatureCase([string]$Name) {
                 [Windows.Forms.SendKeys]::SendWait('^w')
                 Assert-PageTabs tour-closed
                 [Windows.Forms.SendKeys]::SendWait('^w')
-                Trace page-close --message refused --level INFO --event-field 'reason=the root cannot be closed'
+                Trace window --message 'no focused tabs container' --level INFO
                 Assert-PageTabs tour-closed
             } else {
                 [Windows.Forms.SendKeys]::SendWait('^,')
@@ -94,7 +94,7 @@ function Run-FeatureCase([string]$Name) {
                 [Windows.Forms.SendKeys]::SendWait('^w')
                 Assert-PageTabs tour-closed
                 [Windows.Forms.SendKeys]::SendWait('^w')
-                Trace page-close --message refused --level INFO --event-field 'reason=the root cannot be closed'
+                Trace window --message 'no focused tabs container' --level INFO
                 Assert-PageTabs tour-closed
             }
             Capture final $script:yardWindow

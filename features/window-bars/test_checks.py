@@ -195,5 +195,90 @@ class WindowFrameChromeTests(unittest.TestCase):
             self.assertIn("#E81120", str(ctx.exception))
 
 
+class DriverRegressionTests(unittest.TestCase):
+    def test_linux_atspi_describe_uses_read_atspi_text(self):
+        import importlib.util
+        import types
+
+        root = Path(__file__).resolve().parent
+
+        class FakeTextIface:
+            def get_text(self, *args):
+                raise TypeError("Atspi.Accessible.get_text() takes exactly 1 argument (3 given)")
+
+        class FakeAtspiText:
+            @staticmethod
+            def get_character_count(iface):
+                return 5
+
+            @staticmethod
+            def get_text(iface, start, end):
+                assert (start, end) == (0, 5)
+                return "hello"
+
+        class FakeState:
+            def contains(self, flag):
+                return False
+
+        class FakeNode:
+            path = "/obj/1"
+
+            def get_role_name(self):
+                return "entry"
+
+            def get_name(self):
+                return "Search"
+
+            def get_description(self):
+                return ""
+
+            def get_state_set(self):
+                return FakeState()
+
+            def get_component_iface(self):
+                return None
+
+            def get_text_iface(self):
+                return FakeTextIface()
+
+        fake_atspi = types.ModuleType("Atspi")
+        fake_atspi.Text = FakeAtspiText
+        fake_atspi.CoordType = types.SimpleNamespace(SCREEN=0)
+        fake_atspi.StateType = types.SimpleNamespace(FOCUSED=1, EXPANDED=2, SELECTED=3)
+        fake_glib = types.ModuleType("GLib")
+        fake_glib.Error = RuntimeError
+        fake_repo = types.ModuleType("gi.repository")
+        fake_repo.Atspi = fake_atspi
+        fake_repo.GLib = fake_glib
+        fake_gi = types.ModuleType("gi")
+        fake_gi.require_version = lambda *args: None
+        fake_gi.repository = fake_repo
+
+        old = {k: sys.modules.get(k) for k in ("gi", "gi.repository")}
+        try:
+            sys.modules["gi"] = fake_gi
+            sys.modules["gi.repository"] = fake_repo
+            spec = importlib.util.spec_from_file_location("wb_linux_atspi", root / "linux-atspi.py")
+            mod = importlib.util.module_from_spec(spec)
+            spec.loader.exec_module(mod)
+            info = mod.describe(FakeNode(), (0, 1))
+        finally:
+            for k, v in old.items():
+                if v is None:
+                    sys.modules.pop(k, None)
+                else:
+                    sys.modules[k] = v
+        self.assertEqual(info["text"], "hello")
+
+    def test_restart_trace_and_windows_caption_button_lookup(self):
+        root = Path(__file__).resolve().parent
+        linux = (root / "linux.sh").read_text(encoding="utf-8")
+        windows = (root / "windows.ps1").read_text(encoding="utf-8")
+        self.assertNotIn("window-bars-tour-register --minimum 2", linux)
+        self.assertNotIn("window-bars-tour-register --minimum 2", windows)
+        self.assertNotIn("Where-Object { $_.name -ceq 'Close' }).Count -eq 1", windows)
+        self.assertIn("$byName.ContainsKey('Close') -and $byName.Count -ge 3", windows)
+
+
 if __name__ == "__main__":
     unittest.main()

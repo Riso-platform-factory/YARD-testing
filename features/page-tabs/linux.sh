@@ -19,7 +19,7 @@ page_tabs_case() {
         timeout 5s xdotool key --clearmodifiers ctrl+w
         page_tabs_observe tour-closed
         timeout 5s xdotool key --clearmodifiers ctrl+w
-        trace page-close --message refused --level INFO --event-field 'reason=the root cannot be closed'
+        trace window --message 'no focused tabs container' --level INFO
         page_tabs_observe tour-closed
     else
         timeout 5s xdotool key --clearmodifiers ctrl+comma
@@ -53,7 +53,7 @@ page_tabs_case() {
         timeout 5s xdotool key --clearmodifiers ctrl+w
         page_tabs_observe tour-closed
         timeout 5s xdotool key --clearmodifiers ctrl+w
-        trace page-close --message refused --level INFO --event-field 'reason=the root cannot be closed'
+        trace window --message 'no focused tabs container' --level INFO
         page_tabs_observe tour-closed
     fi
     shot final

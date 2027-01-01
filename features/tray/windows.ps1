@@ -11,26 +11,55 @@ function Assert-TrayRunning {
     if ($script:app.HasExited) { throw "YARD exited early with code $($script:app.ExitCode)." }
 }
 
+function Export-TrayUiaTree([string]$Path) {
+    $winEl = [System.Windows.Automation.AutomationElement]::FromHandle($script:yardHandle)
+    $nodes = [System.Collections.Generic.List[object]]::new()
+    foreach ($el in Get-RawUiaDescendants $winEl) {
+        try {
+            $c = $el.Current
+            $role = $c.ControlType.ProgrammaticName
+            if ($role -cne 'ControlType.Button' -and $role -cne 'ControlType.StatusBar') { continue }
+            $b = $c.BoundingRectangle
+            $bounds = if ($b.IsEmpty) { $null } else {
+                @{ x = [int]$b.X; y = [int]$b.Y; w = [int]$b.Width; h = [int]$b.Height }
+            }
+            $nodes.Add(@{
+                role = $role
+                name = [string]$c.Name
+                text = ''
+                offscreen = [bool]$c.IsOffscreen
+                bounds = $bounds
+            })
+        } catch [System.Windows.Automation.ElementNotAvailableException] {}
+    }
+    ConvertTo-Json -InputObject @($nodes.ToArray()) -Depth 4 -Compress | Set-Content -Encoding UTF8 $Path
+}
+
 function Read-TrayCard([string]$Image, [string]$Mode, [string]$Expected = '') {
     $timer = [Diagnostics.Stopwatch]::StartNew()
-    $screenArgs = @()
-    if ($Expected) { $screenArgs += $Expected }
+    $treeArgs = @()
+    if ($Expected) { $treeArgs += $Expected }
+    $treePath = Join-Path $caseDir "$Image-uia.json"
     do {
         Assert-TrayRunning
         if ([DesktopInput]::GetForegroundWindow() -eq $script:yardHandle) {
-            Capture $Image $script:yardWindow
+            Export-TrayUiaTree $treePath
             try {
                 $ErrorActionPreference = 'Continue'
-                $output = & python $trayChecks $tesseract (Join-Path $caseDir "$Image.png") $Mode @screenArgs 2>&1
+                $output = & python $trayChecks tree $treePath $Mode @treeArgs 2>&1
             } finally {
                 $ErrorActionPreference = 'Stop'
             }
-            if ($LASTEXITCODE -eq 0) { return $output }
+            if ($LASTEXITCODE -eq 0) {
+                Capture $Image $script:yardWindow
+                return $output
+            }
         } else {
-            $output = 'YARD lost focus before the card screenshot.'
+            $output = 'YARD lost focus before reading the tray card.'
         }
         Start-Sleep -Milliseconds 200
     } while ($timer.Elapsed.TotalSeconds -lt 10)
+    Capture $Image $script:yardWindow
     throw ($output -join ' ')
 }
 
@@ -46,10 +75,7 @@ function Click-TrayCard([string]$Step, [string]$Label) {
     if ($point -notmatch '^(\d+) (\d+)$') { throw "No unique screen location for $Label." }
     $x = [int]$Matches[1]
     $y = [int]$Matches[2]
-    $area = $script:yardWindow.Current.BoundingRectangle
-    $pixels = [Drawing.Rectangle]::FromLTRB([int]$area.Left, [int]$area.Top, [int]$area.Right, [int]$area.Bottom)
-    $origin = ([Drawing.Rectangle]::Intersect([System.Windows.Forms.SystemInformation]::VirtualScreen, $pixels)).Location
-    [DesktopInput]::ClickWithSendInput(($origin.X + $x), ($origin.Y + $y))
+    [DesktopInput]::ClickWithSendInput($x, $y)
     Driver-Log "Clicked '$Label'."
 }
 

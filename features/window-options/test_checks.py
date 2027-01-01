@@ -429,6 +429,37 @@ class WindowFrameAndInheritTests(unittest.TestCase):
             with self.assertRaises(AssertionError):
                 checks.check_new_inherits_active(home, 'maximized', max_first, not_max, after_line=2, platform='windows')
 
+            offscreen = {'state': 'windowed', 'scale': 1, 'client': [2000, 2000, 920, 620],
+                         'x_window': [2000, 2000, 920, 620], 'screen': [0, 0, 1920, 1080]}
+            with self.assertRaises(AssertionError):
+                checks.check_new_inherits_active(home, 'windowed', first, offscreen, after_line=2, platform='linux')
+
+            bad_dims = logs / 'lifecycle.jsonl'
+            bad_dims.write_text('\n'.join([
+                json.dumps({'kind': 'group-start', 'id': 1, 'name': 'window-open', 'fields': {}}),
+                json.dumps({'kind': 'line', 'group': 1, 'level': 'DEBUG', 'message': 'resolved window size',
+                            'fields': {'source': 'active', 'width': 0, 'height': 620}}),
+            ]) + '\n')
+            with self.assertRaises(AssertionError):
+                checks.check_new_inherits_active(home, 'windowed', first, second, after_line=0, platform='linux')
+
+    def test_feature_json_enables_yard_app_debug_for_source_active(self):
+        feature = json.loads((ROOT / 'feature.json').read_text(encoding='utf-8'))
+        self.assertIn('yard_app', feature.get('lifecycle_targets', []))
+
+    def test_xcursor_image_signature_matching(self):
+        resize_pixels = [0xFF000000, 0xFFFFFFFF, 0xFFFFFFFF, 0xFF000000]
+        other_pixels = [0xFF000000, 0xFF000000, 0xFFFFFFFF, 0xFFFFFFFF]
+        sig = x11.cursor_signature(2, 2, 1, 1, resize_pixels)
+        theme = [
+            ('left_ptr', x11.cursor_signature(2, 2, 0, 0, other_pixels)),
+            ('ns-resize', x11.cursor_signature(2, 2, 1, 1, resize_pixels)),
+        ]
+        self.assertEqual(x11.match_cursor_image(sig, theme), 'ns-resize')
+        self.assertEqual(x11.match_cursor_image(x11.cursor_signature(2, 2, 0, 1, resize_pixels), theme), '')
+        self.assertEqual(x11.match_cursor_image(x11.cursor_signature(2, 2, 1, 1, [0, 0, 0, 0]), theme), '')
+        self.assertIn('image matching could not identify it', (ROOT / 'linux.sh').read_text(encoding='utf-8'))
+
     def test_frame_resize_points_cursors_and_deltas(self):
         pts = checks.frame_resize_points([120, 90, 860, 560], [10, 10, 10, 10])
         self.assertEqual(set(pts), {'top', 'bottom', 'left', 'right', 'top-left', 'top-right', 'bottom-left', 'bottom-right'})

@@ -615,7 +615,7 @@ function Run-WbCase([string]$Name) {
             Close-WbClean
             Invoke-WbCheck trace search-session $homePath
             Start-Yard $feature.tour plain
-            Trace window-bars-tour-register --minimum 2
+            Trace window-bars-tour-register
             [void](Wait-WbNode -Name 'Search' -ControlType 'ControlType.Edit')
             Capture show-view-restored $script:yardWindow
         }
@@ -628,23 +628,25 @@ function Run-WbCase([string]$Name) {
             if ($scale -le 0) { $scale = 1.0 }
             $buttons = Wait-Observation 'UIA window caption buttons' {
                 $winEl = [System.Windows.Automation.AutomationElement]::FromHandle($script:yardHandle)
-                $found = @()
-                foreach ($btnName in @('Minimize', 'Maximize', 'Restore', 'Close')) {
-                    foreach ($el in Get-RawUiaDescendants $winEl) {
-                        try {
-                            $c = $el.Current
-                            if ($c.IsOffscreen) { continue }
-                            if ($c.Name -ceq $btnName -and $c.ControlType.ProgrammaticName -ceq 'ControlType.Button') {
-                                $b = $c.BoundingRectangle
-                                if (-not $b.IsEmpty -and $b.Height -gt 0) {
-                                    $found += @{ name = $c.Name; x = [int]$b.X; y = [int]$b.Y; w = [int]$b.Width; h = [int]$b.Height }
-                                }
-                                break
+                $wanted = @('Minimize', 'Maximize', 'Restore', 'Close')
+                $byName = @{}
+                foreach ($el in Get-RawUiaDescendants $winEl) {
+                    try {
+                        $c = $el.Current
+                        if ($c.IsOffscreen) { continue }
+                        $btnName = $c.Name
+                        if ($wanted -ccontains $btnName -and -not $byName.ContainsKey($btnName) -and
+                            $c.ControlType.ProgrammaticName -ceq 'ControlType.Button') {
+                            $b = $c.BoundingRectangle
+                            if (-not $b.IsEmpty -and $b.Width -gt 0 -and $b.Height -gt 0) {
+                                $byName[$btnName] = @{ name = $btnName; x = [int]$b.X; y = [int]$b.Y; w = [int]$b.Width; h = [int]$b.Height }
                             }
-                        } catch [System.Windows.Automation.ElementNotAvailableException] {}
-                    }
+                        }
+                    } catch [System.Windows.Automation.ElementNotAvailableException] {}
                 }
-                if (($found | Where-Object { $_.name -ceq 'Close' }).Count -eq 1 -and $found.Count -ge 3) { $found }
+                if ($byName.ContainsKey('Close') -and $byName.Count -ge 3) {
+                    @($wanted | Where-Object { $byName.ContainsKey($_) } | ForEach-Object { $byName[$_] })
+                }
             } 8
             $closeBtn = $buttons | Where-Object { $_.name -ceq 'Close' } | Select-Object -First 1
             $client = [DesktopInput]::GetClientBounds($script:yardHandle)

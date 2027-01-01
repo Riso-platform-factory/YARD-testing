@@ -40,11 +40,14 @@ tc_prompt_point() {
     timeout 8s import -window "$yard_window" -resize 200% "$path" || return
     size=$(identify -ping -format '%w %h' "$path") || return
     read -r width height <<< "$size"
-    # Match close-guard's centered GPUI dialog crop.
-    left=$(( (width - 680) / 2 ))
-    top=$(( (height - 400) / 2 ))
+    # Centered GPUI prompt dialog measures ~954x182 at 200% scale; keep generous margins.
+    local crop_w=1120 crop_h=400
+    (( crop_w > width )) && crop_w=$width
+    (( crop_h > height )) && crop_h=$height
+    left=$(( (width - crop_w) / 2 ))
+    top=$(( (height - crop_h) / 2 ))
     (( left >= 0 && top >= 0 )) || return 1
-    convert "$path" -crop "680x400+${left}+${top}" +repage -colorspace Gray -depth 8 "PNG8:$crop" || return
+    convert "$path" -crop "${crop_w}x${crop_h}+${left}+${top}" +repage -colorspace Gray -depth 8 "PNG8:$crop" || return
     point=$(tc_check prompt tesseract "$crop" "$answer") || return
     [[ $point =~ ^[0-9]+\ [0-9]+$ ]] || return 1
     read -r x y <<< "$point"

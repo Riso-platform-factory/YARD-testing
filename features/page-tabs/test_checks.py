@@ -141,9 +141,9 @@ class TraceEvidence(unittest.TestCase):
                      for i, via in enumerate(('open', 'key', 'close'))]
         self.rows += [dict(kind='group-start', id=3, name='page-close', fields=dict(page='tour:a11y_tour', via='key')),
                       dict(kind='line', group=3, level='DEBUG', message='root shown', fields={}),
-                      dict(kind='group-start', id=4, name='page-close', fields=dict(page='tour-list-root', via='key')),
-                      dict(kind='line', group=4, level='INFO', message='refused',
-                           fields=dict(reason='the root cannot be closed'))]
+                      dict(kind='group-start', id=4, name='window', fields=dict(id=1)),
+                      dict(kind='line', group=4, level='INFO', target='yard_shell::shell::tab_close',
+                           message='no focused tabs container', fields={})]
 
     def write(self, rows):
         self.path.write_text(''.join(json.dumps(r) + '\n' for r in rows))
@@ -151,15 +151,15 @@ class TraceEvidence(unittest.TestCase):
     def test_routes_info_refusal_error_and_title_privacy(self):
         self.write(self.rows)
         trace_check(self.root)
-        for change in ('key', 'open', 'close', 'root-shown', 'refusal', 'error', 'group', 'title', 'root-title'):
+        for change in ('key', 'open', 'close', 'root-shown', 'refusal', 'target', 'error', 'title', 'root-title'):
             rows = copy.deepcopy(self.rows)
             if change in ('key', 'open', 'close'):
                 rows = [r for r in rows if r.get('fields', {}).get('via') != change]
             if change == 'root-shown':
                 rows = [r for r in rows if r.get('message') != 'root shown']
             if change == 'refusal': rows[-1]['level'] = 'WARN'
-            if change == 'error': rows.append(dict(kind='line', group=4, level='ERROR', message='bad'))
-            if change == 'group': rows[-1]['group'] = 0
+            if change == 'target': rows[-1]['target'] = 'yard_shell::shell::pages'
+            if change == 'error': rows.append(dict(kind='line', group=3, level='ERROR', message='bad'))
             if change == 'title': rows[0]['fields']['title'] = 'private'
             if change == 'root-title': rows[-1]['fields']['label'] = 'yard'
             self.write(rows)

@@ -1,18 +1,27 @@
 #!/usr/bin/env bash
 # shellcheck disable=SC2154,SC2329
 
+tray_read() {
+    local image=$1
+    shift
+    local tree="$case_dir/$image-atspi.json"
+    timeout 10s "$python" "$feature_root/tray/linux-atspi.py" --pid "$app_pid" --output "$tree" &&
+        "$python" "$feature_root/tray/checks.py" tree "$tree" "$@"
+}
+
 tray_capture() {
     local image=$1
     shift
-    timeout 8s import -window "$yard_window" -resize 200% "$case_dir/$image.png" &&
-        "$python" "$feature_root/tray/checks.py" tesseract "$case_dir/$image.png" "$@"
+    tray_read "$image" "$@" || return
+    timeout 8s import -window "$yard_window" "$case_dir/$image.png" || true
 }
 
 tray_click() {
     local step=$1 label=$2 point x y
-    point=$(wait_until 10 tray_capture "$step-button" button "$label")
+    point=$(wait_until 10 tray_read "$step-button" button "$label")
     read -r x y <<< "$point"
-    timeout 5s xdotool mousemove --window "$yard_window" "$x" "$y" click 1
+    timeout 8s import -window "$yard_window" "$case_dir/$step-button.png" || true
+    timeout 5s xdotool mousemove "$x" "$y" click 1
     printf 'Clicked %s\n' "$label"
 }
 

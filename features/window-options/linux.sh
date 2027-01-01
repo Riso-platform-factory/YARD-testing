@@ -183,7 +183,7 @@ print(pt[0], pt[1], p["dx"], p["dy"])' "$points_json" "$edge" "$mode")"
             cursor_name=$("$python" -c 'import json, sys; print(json.loads(sys.argv[1])["name"])' "$cursor_json")
             if [[ -z $cursor_name ]]; then
                 quit_window_session
-                printf 'XFixes returned an empty cursor name at %s (%s); cannot verify resize cursors.\n' "$edge" "$mode"
+                printf 'XFixes returned an empty cursor name at %s (%s) and image matching could not identify it: %s\n' "$edge" "$mode" "$cursor_json"
                 return 77
             fi
             "$python" "$feature_root/window-options/checks.py" frame-cursor "$edge" "$cursor_name" "$mode"

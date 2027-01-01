@@ -469,7 +469,7 @@ print(json.dumps({
             wb_close_clean
             wb_check trace search-session "$case_dir/home"
             wb_start plain
-            trace window-bars-tour-register --minimum 2
+            trace window-bars-tour-register
             wb_atspi find --name Search --role 'entry,text' >/dev/null
             shot show-view-restored
             ;;

@@ -5,7 +5,8 @@
   "lifecycle_targets": [
     "yard_shell",
     "yard_ui",
-    "yard_http"
+    "yard_http",
+    "yard_app"
   ],
   "build_log": "window-options",
   "label": "window-options",
