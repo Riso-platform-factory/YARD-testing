@@ -1,6 +1,6 @@
 # page-tabs (S43)
 
-Pinned YARD: `23ba025e7ea9277a26d6d1458d66849d9803bee7`.
+Pinned YARD: `514f625a757d380f9e56137d77ecde3bd0c5030d`.
 
 Linux and Windows run the same four cases using real window keys and native AT-SPI/UIA trees.
 
@@ -22,7 +22,7 @@ Triage 2: language switching writes the isolated profile and waits for translate
 S44 opening a Settings tab requires its General breadcrumb in en/vi in addition to tab and search focus evidence.
 
 
-S45 runner update, YARD `23ba025e7ea9277a26d6d1458d66849d9803bee7`:
+S45 runner update, YARD `514f625a757d380f9e56137d77ecde3bd0c5030d`:
 
 - Linux breadcrumb text is exposed by the Text interface, with an empty accessible name.
 - Capture AT-SPI Text evidence for breadcrumb labels.
@@ -41,7 +41,7 @@ Run 50265084100 follow-up: The permanent root tab label is yard, not Tours. Sett
 Round 3: AT-SPI snapshots now record a separate `text` field using `Atspi.Text.get_character_count` and `Atspi.Text.get_text` with the explicit end offset. Static label checks consume `text`, independently of an empty Name or Value. Editable fields retain their value checks. Empty Text content still fails and the snapshot is saved; no text is reconstructed from the catalog or screenshot. The 22 round-two label defect entries are withdrawn because their dumps do not establish empty Text content. Native reruns are required to judge the new observations.
 
 
-S47 runner update, YARD `23ba025e7ea9277a26d6d1458d66849d9803bee7`:
+S47 runner update, YARD `514f625a757d380f9e56137d77ecde3bd0c5030d`:
 
 - The root has no tab; only open pages appear in `Pages`, each with its close button, and window title plain text `yard` is hidden while a page is open.
 - `page-tabs-root` closes the initial `Accessibility` tab and checks the no-page state: no `Pages` tab list, plain title text `yard` in Title Bar, root hint visible, and `ClosePage` refused at `INFO`.

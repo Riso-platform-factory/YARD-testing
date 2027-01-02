@@ -1,6 +1,6 @@
 # date-pickers runner coverage
 
-YARD `23ba025e7ea9277a26d6d1458d66849d9803bee7`; `DATE_PICKERS_TOUR`; target `date_pickers_tour`.
+YARD `514f625a757d380f9e56137d77ecde3bd0c5030d`; `DATE_PICKERS_TOUR`; target `date_pickers_tour`.
 
 Each named smoke case checks the rendered title by OCR and its init lifecycle group; captures a screenshot; checks operation fields for private data; the frame checks diagnostic ERRORs. No application evidence is staged.
 
