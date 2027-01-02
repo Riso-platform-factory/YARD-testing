@@ -600,7 +600,7 @@ if ($value -cne 'copied' -or $script:copies -ne 1 -or $script:reads -ne 2) { thr
         root = node()
         row = node('Mode')
         row.update(description=managed.MANAGED, value='', children=[node('Dark', role='label')])
-        sibling = node('Ui font size')
+        sibling = node('UI font size')
         sibling['editable'] = True
         root['children'] = [row, sibling]
         managed.tree_check(root, 'locked', 'Appearance', {})

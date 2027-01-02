@@ -345,17 +345,17 @@ function Run-SettingsCase([string]$Name) {
             Trace theme-apply --field mode=light --message applied
             Test-SettingsFile mode
             Read-Card theme-mode @('Light') -Phrase
-            Set-SettingsInput 'Ui font size' 18
+            Set-SettingsInput 'UI font size' 18
             Trace-SettingsChange ui_font_size theme
             Test-SettingsFile font
-            Set-SettingsInput 'Ui font size' ''
+            Set-SettingsInput 'UI font size' ''
             Trace settings-reset --field section=theme --field field=ui_font_size --message reset
             Test-SettingsFile mode
-            Click-SettingsControl 'Ui density' $comboBox
+            Click-SettingsControl 'UI density' $comboBox
             Click-SettingsControl compact $checkBox
             Trace-SettingsChange ui_density theme
             Test-SettingsFile density
-            Click-SettingsControl 'Ui density' $comboBox
+            Click-SettingsControl 'UI density' $comboBox
             Click-SettingsControl 'Use default' $checkBox
             Trace settings-reset --field section=theme --field field=ui_density --message reset
             Test-SettingsFile mode

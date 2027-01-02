@@ -230,17 +230,17 @@ settings_case() {
             trace theme-apply --field mode=light --message applied
             wait_until 5 settings_check mode
             wait_until 8 settings_recognize theme-mode Light
-            settings_input 'Ui font size' 18
+            settings_input 'UI font size' 18
             settings_change ui_font_size theme
             wait_until 5 settings_check font
-            settings_input 'Ui font size' ''
+            settings_input 'UI font size' ''
             trace settings-reset --field section=theme --field field=ui_font_size --message reset
             wait_until 5 settings_check mode
-            settings_target 'Ui density' 'combo box'
+            settings_target 'UI density' 'combo box'
             settings_target compact 'check menu item'
             settings_change ui_density theme
             wait_until 5 settings_check density
-            settings_target 'Ui density' 'combo box'
+            settings_target 'UI density' 'combo box'
             settings_target 'Use default' 'check menu item'
             trace settings-reset --field section=theme --field field=ui_density --message reset
             wait_until 5 settings_check mode

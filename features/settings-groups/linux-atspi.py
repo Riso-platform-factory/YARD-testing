@@ -233,12 +233,12 @@ def run(pid, directory, case, locale):
             shot('cleared')
             if case.endswith('trace'):
                 # Refuse a private draft: confirm the draft before Return (numeric parse errors revert to published text).
-                click('Ui font size', ('entry', 'text'), rows)
+                click('UI font size', ('entry', 'text'), rows)
                 key('ctrl+a')
                 command('xdotool', 'type', '--clearmodifiers', 'S44-private-value-7291')
                 deadline = time.monotonic() + 5
                 while time.monotonic() < deadline:
-                    draft = one(snapshot(pid), 'Ui font size', ('entry', 'text'))
+                    draft = one(snapshot(pid), 'UI font size', ('entry', 'text'))
                     if draft['value'] == 'S44-private-value-7291': break
                     time.sleep(.15)
                 else: raise AssertionError('Private value draft was not exercised')
@@ -246,7 +246,7 @@ def run(pid, directory, case, locale):
                 deadline = time.monotonic() + 5
                 while time.monotonic() < deadline:
                     snap = snapshot(pid)
-                    draft = one(snap, 'Ui font size', ('entry', 'text'))
+                    draft = one(snap, 'UI font size', ('entry', 'text'))
                     if draft['value'] == '' and any(display_text(r) == 'Enter a number.' for r in snap): break
                     time.sleep(.15)
                 else: raise AssertionError('Refused private font draft error was not observed')

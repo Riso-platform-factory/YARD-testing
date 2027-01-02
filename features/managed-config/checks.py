@@ -70,7 +70,7 @@ def tree_check(root, case, view, policies):
     assert not any(n['name'].lower() in (title.lower(), 'reset ' + title.lower()) and
                    (n['editable'] or n['action']) for n in nodes if n is not row), 'Detached managed edit/reset control'
     if view == 'Appearance':
-        assert any(n['name'] == 'Ui font size' and n['editable'] and n['enabled']
+        assert any(n['name'] == 'UI font size' and n['editable'] and n['enabled']
                    for n in nodes), 'Unmanaged sibling is not editable'
 
 

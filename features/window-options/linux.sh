@@ -208,6 +208,15 @@ wait_decorations_trace() {
     "$python" "$feature_root/window-options/checks.py" decorations-trace "$case_dir/home" "$1" >/dev/null 2>&1
 }
 
+window_client_buttons() {
+    local layout
+    layout=$(gsettings get org.gnome.desktop.wm.preferences button-layout)
+    printf 'Desktop caption layout: %s\n' "$layout"
+    a11y name Close --pid "$app_pid" --role 'push button'
+    if [[ $layout == *minimize* ]]; then a11y name Minimize --pid "$app_pid" --role 'push button'; fi
+    if [[ $layout == *maximize* ]]; then a11y name Maximize --pid "$app_pid" --role 'push button'; fi
+}
+
 window_decorations_case() {
     export "$tour_variable=sizes"
     start_app
@@ -221,9 +230,7 @@ window_decorations_case() {
     initial_json=$("$python" "$feature_root/window-options/x11.py" observe "$yard_window")
     printf 'Initial decorations: %s\n' "$initial_json"
     "$python" "$feature_root/window-options/checks.py" decorations-state client "$initial_json"
-    a11y name Minimize --pid "$app_pid" --role 'push button'
-    a11y name Maximize --pid "$app_pid" --role 'push button'
-    a11y name Close --pid "$app_pid" --role 'push button'
+    window_client_buttons
     "$python" "$feature_root/window-options/checks.py" decorations-trace "$case_dir/home" ''
     shot decorations-initial
 
@@ -248,9 +255,7 @@ window_decorations_case() {
     printf 'Client decorations: %s\n' "$client_json"
     "$python" "$feature_root/window-options/checks.py" decorations-state client "$client_json"
     "$python" "$feature_root/window-options/checks.py" decorations-trace "$case_dir/home" server,client
-    a11y name Minimize --pid "$app_pid" --role 'push button'
-    a11y name Maximize --pid "$app_pid" --role 'push button'
-    a11y name Close --pid "$app_pid" --role 'push button'
+    window_client_buttons
     shot decorations-client
 
     # 4. Quit cleanly and confirm no YARD ERROR lines in yard.log.

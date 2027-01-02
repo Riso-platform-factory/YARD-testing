@@ -208,17 +208,17 @@ function Run-FeatureCase([string]$Name) {
                     Assert-Groups page appearance
                     Capture cleared $script:yardWindow
                     if ($Name -eq 'settings-groups-trace') {
-                        Click-GroupsNode 'Ui font size' ([System.Windows.Automation.ControlType]::Edit)
+                        Click-GroupsNode 'UI font size' ([System.Windows.Automation.ControlType]::Edit)
                         [Windows.Forms.SendKeys]::SendWait('^aS44-private-value-7291')
                         [void](Wait-Observation 'private font draft entered' {
-                            $node = Get-GroupsNode 'Ui font size' ([System.Windows.Automation.ControlType]::Edit)
+                            $node = Get-GroupsNode 'UI font size' ([System.Windows.Automation.ControlType]::Edit)
                             $pattern = Get-Pattern $node ([System.Windows.Automation.ValuePattern]::Pattern)
                             $pattern -and $pattern.Current.Value -ceq 'S44-private-value-7291'
                         })
                         [Windows.Forms.SendKeys]::SendWait('{ENTER}')
                         [void](Wait-Observation 'private refused font draft error' {
                             $root = [System.Windows.Automation.AutomationElement]::FromHandle($script:yardHandle)
-                            $node = Get-GroupsNode 'Ui font size' ([System.Windows.Automation.ControlType]::Edit)
+                            $node = Get-GroupsNode 'UI font size' ([System.Windows.Automation.ControlType]::Edit)
                             $pattern = Get-Pattern $node ([System.Windows.Automation.ValuePattern]::Pattern)
                             $reverted = $pattern -and $pattern.Current.Value -ceq ''
                             $err = @(Get-RawUiaDescendants $root | Where-Object { $_.Current.Name -ceq 'Enter a number.' })
