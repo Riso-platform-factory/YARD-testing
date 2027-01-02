@@ -1,6 +1,6 @@
 # Markdown runner coverage
 
-YARD pin: eed290c61bcbfdec18ea8cd0540674b496816275 (#86).
+YARD pin: 23ba025e7ea9277a26d6d1458d66849d9803bee7 (#86).
 
 Both Linux AT-SPI and Windows UIA run markdown-render, markdown-select-copy,
 markdown-copy-code, markdown-stream and markdown-large with fresh English homes.

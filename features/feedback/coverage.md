@@ -1,6 +1,6 @@
 # feedback runner coverage
 
-YARD `eed290c61bcbfdec18ea8cd0540674b496816275`; `FEEDBACK_TOUR`; target `feedback_tour`.
+YARD `23ba025e7ea9277a26d6d1458d66849d9803bee7`; `FEEDBACK_TOUR`; target `feedback_tour`.
 
 Each named smoke case checks the rendered title by OCR and its init lifecycle group; captures a screenshot; checks operation fields for private data; the frame checks diagnostic ERRORs. No application evidence is staged.
 
