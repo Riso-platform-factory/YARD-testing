@@ -24,7 +24,8 @@
       "window-restart-windowed",
       "window-restart-maximized",
       "window-new-inherits-active",
-      "window-frame-resize"
+      "window-frame-resize",
+      "window-decorations"
     ],
     "windows": [
       "window-options-sizes-smoke",
@@ -93,6 +94,10 @@
       "steps": []
     },
     "window-frame-resize": {
+      "value": "sizes",
+      "steps": []
+    },
+    "window-decorations": {
       "value": "sizes",
       "steps": []
     }

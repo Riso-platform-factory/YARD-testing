@@ -482,4 +482,166 @@ class WindowFrameAndInheritTests(unittest.TestCase):
             checks.check_frame_resize_delta('right', [120, 90, 860, 560], [120, 90, 900, 560], expect_resize=False)
 
 
+class WindowDecorationsTests(unittest.TestCase):
+    CLIENT = {
+        'motif_hints': [2, 0, 0, 0, 0],
+        'gtk_extents': [10, 10, 10, 10],
+        'frame_extents': [0, 0, 0, 0],
+    }
+    SERVER = {
+        'motif_hints': [2, 0, 1, 0, 0],
+        'gtk_extents': [0, 0, 0, 0],
+        'frame_extents': [4, 4, 24, 4],
+    }
+
+    def test_motif_hints_parsing_and_observe(self):
+        self.assertEqual(
+            x11.motif_hints('_MOTIF_WM_HINTS(_MOTIF_WM_HINTS) = 0x2, 0x0, 0x0, 0x0, 0x0\n'),
+            [2, 0, 0, 0, 0],
+        )
+        self.assertEqual(
+            x11.motif_hints('_MOTIF_WM_HINTS(_MOTIF_WM_HINTS) = 2, 0, 1, 0, 0\n'),
+            [2, 0, 1, 0, 0],
+        )
+        self.assertIsNone(x11.motif_hints('_MOTIF_WM_HINTS:  not found.\n'))
+        self.assertIsNone(x11.motif_hints('_MOTIF_WM_HINTS(_MOTIF_WM_HINTS) = 0x2, 0x0\n'))
+
+        info = ('  Absolute upper-left X:  10\n  Absolute upper-left Y:  20\n'
+                '  Width: 800\n  Height: 600\n')
+        props = ('_NET_FRAME_EXTENTS(CARDINAL) = 4, 4, 24, 4\n'
+                 '_GTK_FRAME_EXTENTS(CARDINAL) = 0, 0, 0, 0\n'
+                 '_MOTIF_WM_HINTS(_MOTIF_WM_HINTS) = 0x2, 0x0, 0x1, 0x0, 0x0\n'
+                 '_NET_WM_STATE(ATOM) = \n')
+        with patch.object(subprocess, 'check_output', side_effect=[props, info, props, info, info]), \
+                patch.object(x11.time, 'sleep'):
+            observed = x11.observe('99')
+        self.assertEqual(observed['motif_hints'], [2, 0, 1, 0, 0])
+        self.assertEqual(observed['gtk_extents'], [0, 0, 0, 0])
+        self.assertEqual(observed['frame_extents'], [4, 4, 24, 4])
+
+    def test_write_decorations_settings_atomic(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            home = Path(tmp)
+            checks.write_decorations_settings(home, 'server')
+            self.assertEqual(
+                json.loads((home / 'config/settings.json').read_text(encoding='utf-8')),
+                {'window': {'decorations': 'server'}},
+            )
+            self.assertFalse((home / 'config/settings.json.tmp').exists())
+            with self.assertRaises(AssertionError):
+                checks.write_decorations_settings(home, 'invalid')
+
+    def test_check_decorations_state_accepts_expected_and_rejects_mismatches(self):
+        checks.check_decorations_state('client', self.CLIENT)
+        checks.check_decorations_state('server', self.SERVER)
+        checks.check_decorations_state('server', {**self.SERVER, 'gtk_extents': None})
+
+        with self.assertRaises(AssertionError):
+            checks.check_decorations_state('client', self.SERVER)
+        with self.assertRaises(AssertionError):
+            checks.check_decorations_state('server', self.CLIENT)
+        with self.assertRaises(AssertionError):
+            checks.check_decorations_state('client', {**self.CLIENT, 'motif_hints': None})
+        with self.assertRaises(AssertionError):
+            checks.check_decorations_state('client', {**self.CLIENT, 'motif_hints': [0, 0, 0, 0, 0]})
+        with self.assertRaises(AssertionError):
+            checks.check_decorations_state('client', {**self.CLIENT, 'gtk_extents': [0, 0, 0, 0]})
+        with self.assertRaises(AssertionError):
+            checks.check_decorations_state('client', {**self.CLIENT, 'frame_extents': [4, 4, 24, 4]})
+        with self.assertRaises(AssertionError):
+            checks.check_decorations_state('server', {**self.SERVER, 'gtk_extents': [10, 10, 10, 10]})
+        with self.assertRaises(AssertionError):
+            checks.check_decorations_state('server', {**self.SERVER, 'frame_extents': [0, 0, 0, 0]})
+        with self.assertRaises(AssertionError):
+            checks.check_decorations_state('server', {**self.SERVER, 'frame_extents': [4, 4, 0, 4]})
+
+    def test_check_decorations_trace_validates_groups_and_debug_line(self):
+        def write_trace(home, rows):
+            logs = home / 'logs'
+            logs.mkdir(exist_ok=True)
+            (logs / 'lifecycle.jsonl').write_text(
+                ''.join(json.dumps(r) + '\n' for r in rows), encoding='utf-8'
+            )
+
+        with tempfile.TemporaryDirectory() as tmp:
+            home = Path(tmp)
+            write_trace(home, [])
+            checks.check_decorations_trace(home, [])
+            with self.assertRaises(AssertionError):
+                checks.check_decorations_trace(home, ['server'])
+
+            server_rows = [
+                {'kind': 'group-start', 'id': 1, 'name': 'window-decorations',
+                 'fields': {'decorations': 'server', 'windows': 1}},
+                {'kind': 'line', 'group': 1, 'level': 'DEBUG', 'message': 'requested', 'fields': {}},
+                {'kind': 'group-end', 'id': 1, 'outcome': 'success'},
+            ]
+            write_trace(home, server_rows)
+            checks.check_decorations_trace(home, ['server'])
+            with self.assertRaises(AssertionError):
+                checks.check_decorations_trace(home, ['client'])
+
+            client_rows = server_rows + [
+                {'kind': 'group-start', 'id': 2, 'name': 'window-decorations',
+                 'fields': {'decorations': 'client', 'windows': 1}},
+                {'kind': 'line', 'group': 2, 'level': 'DEBUG', 'message': 'requested', 'fields': {}},
+                {'kind': 'group-end', 'id': 2, 'outcome': 'success'},
+            ]
+            write_trace(home, client_rows)
+            checks.check_decorations_trace(home, ['server', 'client'])
+            with self.assertRaises(AssertionError):
+                checks.check_decorations_trace(home, ['server'])
+
+            wrong_windows = [
+                {'kind': 'group-start', 'id': 1, 'name': 'window-decorations',
+                 'fields': {'decorations': 'server', 'windows': 2}},
+                {'kind': 'line', 'group': 1, 'level': 'DEBUG', 'message': 'requested', 'fields': {}},
+            ]
+            write_trace(home, wrong_windows)
+            with self.assertRaisesRegex(AssertionError, 'windows='):
+                checks.check_decorations_trace(home, ['server'])
+
+            missing_debug = [
+                {'kind': 'group-start', 'id': 1, 'name': 'window-decorations',
+                 'fields': {'decorations': 'server', 'windows': 1}},
+                {'kind': 'line', 'group': 1, 'level': 'INFO', 'message': 'requested', 'fields': {}},
+            ]
+            write_trace(home, missing_debug)
+            with self.assertRaisesRegex(AssertionError, 'requested'):
+                checks.check_decorations_trace(home, ['server'])
+
+    def test_check_no_yard_errors(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            home = Path(tmp)
+            with self.assertRaisesRegex(AssertionError, 'Missing yard.log'):
+                checks.check_no_yard_errors(home)
+            logs = home / 'logs'
+            logs.mkdir()
+            log = logs / 'yard.log'
+            log.write_text(
+                '2027-01-02T00:00:00Z INFO [yard_log::diagnostic_log] yard starting\n'
+                '2027-01-02T00:00:01Z WARN [yard_shell::window] minor warning\n'
+                '2027-01-02T00:00:02Z ERROR [other_crate::foo] unrelated error\n',
+                encoding='utf-8',
+            )
+            checks.check_no_yard_errors(home)
+            log.write_text(
+                log.read_text(encoding='utf-8')
+                + '2027-01-02T00:00:03Z ERROR [yard_app::startup] boom\n',
+                encoding='utf-8',
+            )
+            with self.assertRaisesRegex(AssertionError, 'yard_app::startup'):
+                checks.check_no_yard_errors(home)
+
+    def test_feature_manifest_registers_linux_only_decorations_case(self):
+        feature = json.loads((ROOT / 'feature.json').read_text(encoding='utf-8'))
+        self.assertIn('window-decorations', feature['cases']['linux'])
+        self.assertNotIn('window-decorations', feature['cases']['windows'])
+        self.assertEqual(feature['runner']['window-decorations'], {'value': 'sizes', 'steps': []})
+        linux = (ROOT / 'linux.sh').read_text(encoding='utf-8')
+        for marker in ('window_decorations_case', 'decorations-initial', 'decorations-server',
+                       'decorations-client', 'decorations-errors'):
+            self.assertIn(marker, linux)
+
+
 if __name__ == '__main__': unittest.main()

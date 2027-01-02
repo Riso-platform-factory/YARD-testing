@@ -156,6 +156,22 @@ def extents(properties, name):
     return list(map(int, match.groups())) if match else None
 
 
+def motif_hints(properties):
+    match = re.search(r'^_MOTIF_WM_HINTS\([^)]+\) = (.+)$', properties, re.M)
+    if not match:
+        return None
+    raw = match.group(1).strip()
+    if 'not found' in raw:
+        return None
+    values = []
+    for part in raw.split(','):
+        token = part.strip()
+        if not re.fullmatch(r'(?:0x[0-9a-fA-F]+|\d+)', token):
+            return None
+        values.append(int(token, 0))
+    return values if len(values) == 5 else None
+
+
 def observe(window):
     # The PID search gives us the X client, not xfwm4's reparenting frame.
     # Wait for the WM to publish its extents (four zeros are valid), and
@@ -163,9 +179,11 @@ def observe(window):
     deadline = time.monotonic() + 5
     previous = None
     while True:
-        props = read('xprop', '-id', window, '_NET_FRAME_EXTENTS', '_GTK_FRAME_EXTENTS', '_NET_WM_STATE')
+        props = read('xprop', '-id', window, '_NET_FRAME_EXTENTS', '_GTK_FRAME_EXTENTS',
+                     '_MOTIF_WM_HINTS', '_NET_WM_STATE')
         frame = extents(props, '_NET_FRAME_EXTENTS')
         gtk = extents(props, '_GTK_FRAME_EXTENTS')
+        motif = motif_hints(props)
         if frame is not None:
             rect = geometry('-id', window)
             if previous == (props, rect):
@@ -194,7 +212,8 @@ def observe(window):
     if '_NET_WM_STATE_HIDDEN' in flags:
         state = 'hidden'
     return dict(outer=outer, x_window=rect, client=client, frame_extents=frame,
-                gtk_extents=gtk, screen=geometry('-root'), scale=1, state=state, wm_state=flags)
+                gtk_extents=gtk, motif_hints=motif, screen=geometry('-root'), scale=1,
+                state=state, wm_state=flags)
 
 
 def cursor():

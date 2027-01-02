@@ -2,6 +2,7 @@
 import json
 import math
 from pathlib import Path
+import re
 import sys
 
 
@@ -320,6 +321,106 @@ def _load_json_arg(value):
     return json.loads(Path(value).read_text(encoding='utf-8-sig'))
 
 
+MWM_HINTS_DECORATIONS = 1 << 1
+DIAGNOSTIC_ERROR_RE = re.compile(r'^\S+\s+ERROR\s+\[([^]]+)\]\s+(.*)$')
+
+
+def write_decorations_settings(home, value):
+    assert value in ('client', 'server'), f'Invalid decorations value: {value!r}'
+    config = Path(home) / 'config'
+    config.mkdir(parents=True, exist_ok=True)
+    path = config / 'settings.json'
+    tmp = config / 'settings.json.tmp'
+    payload = {'window': {'decorations': value}}
+    tmp.write_text(json.dumps(payload, indent=2) + '\n', encoding='utf-8')
+    tmp.replace(path)
+    print(f'Wrote {path.name}: {json.dumps(payload, separators=(",", ":"))}')
+
+
+def check_decorations_state(mode, observed):
+    assert mode in ('client', 'server'), f'Invalid expected decorations mode: {mode!r}'
+    motif = observed.get('motif_hints')
+    gtk = observed.get('gtk_extents')
+    frame = observed.get('frame_extents')
+    assert (isinstance(motif, list) and len(motif) == 5
+            and all(isinstance(v, int) and not isinstance(v, bool) for v in motif)), (
+        f'Expected 5 integer _MOTIF_WM_HINTS values for {mode}, got {motif!r}')
+    assert (isinstance(frame, list) and len(frame) == 4
+            and all(isinstance(v, int) and not isinstance(v, bool) and v >= 0 for v in frame)), (
+        f'Expected 4 non-negative _NET_FRAME_EXTENTS values for {mode}, got {frame!r}')
+    assert motif[0] & MWM_HINTS_DECORATIONS, (
+        f'_MOTIF_WM_HINTS flags missing MWM_HINTS_DECORATIONS (0x2): {motif!r}')
+    if mode == 'client':
+        assert motif[2] == 0, (
+            f'Expected client decorations (_MOTIF_WM_HINTS[2] == 0), got {motif!r}')
+        assert (isinstance(gtk, list) and len(gtk) == 4
+                and all(isinstance(v, int) and not isinstance(v, bool) and v >= 0 for v in gtk)
+                and any(v > 0 for v in gtk)), (
+            f'Expected non-zero _GTK_FRAME_EXTENTS for client decorations, got {gtk!r}')
+        assert frame == [0, 0, 0, 0], (
+            f'Expected zero _NET_FRAME_EXTENTS for client decorations, got {frame!r}')
+    else:
+        assert motif[2] != 0, (
+            f'Expected server decorations (_MOTIF_WM_HINTS[2] != 0), got {motif!r}')
+        assert gtk is None or gtk == [0, 0, 0, 0], (
+            f'Expected zero or absent _GTK_FRAME_EXTENTS for server decorations, got {gtk!r}')
+        assert any(v > 0 for v in frame) and frame[2] > 0, (
+            f'Expected non-zero WM frame with title bar in _NET_FRAME_EXTENTS, got {frame!r}')
+    print(f'Verified X11 decorations state {mode}: motif={motif} gtk={gtk} frame={frame}')
+
+
+def check_decorations_trace(home, expected_values):
+    sys.path.insert(0, str(Path(__file__).resolve().parents[2] / 'scripts'))
+    from logs import iter_lifecycle_lines
+
+    groups = []
+    by_id = {}
+    for raw in iter_lifecycle_lines(Path(home) / 'logs'):
+        try:
+            row = json.loads(raw)
+        except json.JSONDecodeError:
+            continue
+        if row.get('kind') == 'group-start' and row.get('name') == 'window-decorations':
+            entry = {'id': row.get('id'), 'fields': row.get('fields') or {}, 'lines': []}
+            groups.append(entry)
+            by_id[row.get('id')] = entry
+        elif row.get('kind') == 'line' and row.get('group') in by_id:
+            by_id[row['group']]['lines'].append(row)
+
+    expected = list(expected_values)
+    assert len(groups) == len(expected), (
+        f'Expected {len(expected)} window-decorations group(s) {expected!r}, found {len(groups)}: {groups!r}')
+    for index, (group, want) in enumerate(zip(groups, expected), 1):
+        fields = group['fields']
+        assert fields.get('decorations') == want, (
+            f'window-decorations group #{index} decorations={fields.get("decorations")!r}, expected {want!r}')
+        assert fields.get('windows') == 1, (
+            f'window-decorations group #{index} windows={fields.get("windows")!r}, expected 1')
+        requested = [line for line in group['lines']
+                     if line.get('level') == 'DEBUG' and line.get('message') == 'requested']
+        assert len(requested) == 1, (
+            f'window-decorations group #{index} expected one DEBUG "requested" line, found {group["lines"]!r}')
+    print(f'Verified {len(groups)} window-decorations trace group(s): {expected}')
+
+
+def check_no_yard_errors(home):
+    sys.path.insert(0, str(Path(__file__).resolve().parents[2] / 'scripts'))
+    from logs import diagnostic_paths, iter_diagnostic_lines
+
+    logs = Path(home) / 'logs'
+    assert diagnostic_paths(logs, 'yard.log'), f'Missing yard.log in {logs}'
+    errors = []
+    for line in iter_diagnostic_lines(logs, 'yard.log'):
+        match = DIAGNOSTIC_ERROR_RE.match(line)
+        if not match:
+            continue
+        target = match.group(1)
+        if target.startswith('yard') or target.startswith('crates/yard_'):
+            errors.append(line)
+    assert not errors, 'Unexpected YARD ERROR lines in yard.log:\n' + '\n'.join(errors)
+    print('Verified zero YARD ERROR lines in yard.log.')
+
+
 if __name__ == '__main__':
     cmd = sys.argv[1]
     if cmd in ('observe', 'quit'):
@@ -329,6 +430,15 @@ if __name__ == '__main__':
             sys.argv[2], sys.argv[3], _load_json_arg(sys.argv[4]), _load_json_arg(sys.argv[5]),
             int(sys.argv[6]), sys.argv[7],
         )
+    elif cmd == 'write-decorations':
+        write_decorations_settings(sys.argv[2], sys.argv[3])
+    elif cmd == 'decorations-state':
+        check_decorations_state(sys.argv[2], _load_json_arg(sys.argv[3]))
+    elif cmd == 'decorations-trace':
+        values = [item for item in sys.argv[3].split(',') if item]
+        check_decorations_trace(sys.argv[2], values)
+    elif cmd == 'decorations-errors':
+        check_no_yard_errors(sys.argv[2])
     elif cmd == 'frame-points':
         print(json.dumps(frame_resize_points(json.loads(sys.argv[2]), json.loads(sys.argv[3]))))
     elif cmd == 'frame-cursor':

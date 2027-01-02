@@ -198,6 +198,66 @@ print(pt[0], pt[1], p["dx"], p["dy"])' "$points_json" "$edge" "$mode")"
     quit_window_session
 }
 
+wait_decorations_state() {
+    local mode=$1 observed
+    observed=$("$python" "$feature_root/window-options/x11.py" observe "$yard_window" 2>/dev/null) || return 1
+    "$python" "$feature_root/window-options/checks.py" decorations-state "$mode" "$observed" >/dev/null 2>&1
+}
+
+wait_decorations_trace() {
+    "$python" "$feature_root/window-options/checks.py" decorations-trace "$case_dir/home" "$1" >/dev/null 2>&1
+}
+
+window_decorations_case() {
+    export "$tour_variable=sizes"
+    start_app
+    trace window-options-tour-init
+    timeout 5s xdotool windowactivate --sync "$yard_window"
+    test ! -e "$YARD_HOME/config/settings.json"
+
+    # 1. Default (no setting): client decorations, YARD window buttons present.
+    wait_until 10 wait_decorations_state client
+    local initial_json server_json client_json
+    initial_json=$("$python" "$feature_root/window-options/x11.py" observe "$yard_window")
+    printf 'Initial decorations: %s\n' "$initial_json"
+    "$python" "$feature_root/window-options/checks.py" decorations-state client "$initial_json"
+    a11y name Minimize --pid "$app_pid" --role 'push button'
+    a11y name Maximize --pid "$app_pid" --role 'push button'
+    a11y name Close --pid "$app_pid" --role 'push button'
+    "$python" "$feature_root/window-options/checks.py" decorations-trace "$case_dir/home" ''
+    shot decorations-initial
+
+    # 2. Switch live to server decorations: trace group, xfwm4 frame appears, YARD buttons gone.
+    "$python" "$feature_root/window-options/checks.py" write-decorations "$case_dir/home" server
+    wait_until 10 wait_decorations_trace server
+    wait_until 10 wait_decorations_state server
+    server_json=$("$python" "$feature_root/window-options/x11.py" observe "$yard_window")
+    printf 'Server decorations: %s\n' "$server_json"
+    "$python" "$feature_root/window-options/checks.py" decorations-state server "$server_json"
+    "$python" "$feature_root/window-options/checks.py" decorations-trace "$case_dir/home" server
+    a11y absent Minimize --pid "$app_pid"
+    a11y absent Maximize --pid "$app_pid"
+    a11y absent Close --pid "$app_pid"
+    shot decorations-server
+
+    # 3. Switch live back to client decorations: second trace group, initial state restored.
+    "$python" "$feature_root/window-options/checks.py" write-decorations "$case_dir/home" client
+    wait_until 10 wait_decorations_trace server,client
+    wait_until 10 wait_decorations_state client
+    client_json=$("$python" "$feature_root/window-options/x11.py" observe "$yard_window")
+    printf 'Client decorations: %s\n' "$client_json"
+    "$python" "$feature_root/window-options/checks.py" decorations-state client "$client_json"
+    "$python" "$feature_root/window-options/checks.py" decorations-trace "$case_dir/home" server,client
+    a11y name Minimize --pid "$app_pid" --role 'push button'
+    a11y name Maximize --pid "$app_pid" --role 'push button'
+    a11y name Close --pid "$app_pid" --role 'push button'
+    shot decorations-client
+
+    # 4. Quit cleanly and confirm no YARD ERROR lines in yard.log.
+    quit_window_session
+    "$python" "$feature_root/window-options/checks.py" decorations-errors "$case_dir/home"
+}
+
 prepare_case() {
     if [[ $case_name == window-session-active-bounds ]]; then
         run_case "$case_name" window_session_case
@@ -207,6 +267,8 @@ prepare_case() {
         run_case "$case_name" window_new_inherits_active_case
     elif [[ $case_name == window-frame-resize ]]; then
         run_case "$case_name" window_frame_resize_case
+    elif [[ $case_name == window-decorations ]]; then
+        run_case "$case_name" window_decorations_case
     else
         run_case "$case_name" tour_case
     fi
