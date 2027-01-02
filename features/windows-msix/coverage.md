@@ -1,6 +1,6 @@
 # windows-msix (#38, parts A–D) runner coverage
 
-YARD `514f625a757d380f9e56137d77ecde3bd0c5030d`. `cargo xtask bundle windows --format msix` (`no_app_cases`, no desktop tour).
+YARD `d66cf582d9210cf635a066b46185df1f99f4cab5`. `cargo xtask bundle windows --format msix` (`no_app_cases`, no desktop tour).
 No Linux or Windows hand-test issues are opened yet (`issues: {"linux": 0, "windows": 0}`).
 
 Part A adds `[release.windows.msix]` to `product.toml` and manifest-only preview output (`AppxManifest.xml` and the 50, 150, and 44 px PNG logos) on any host without compiling the application. Part B adds real x64 MSIX packing (`MakeAppx.exe` with validation) and Authenticode signing/verification (`signtool.exe`) on Windows. Part C adds the packaged run-time behavior (`PRODUCT_PACKAGING=msix` empties `PRODUCT_UPDATE_URL`, package identity detection turns off the updater, skips YARD's explicit AppUserModelID, reports autostart as not supported, and logs `packaged` and `updates` in `app-init`). Part D proves real installation, packaged launch, cold/warm URL and file opens, redirected storage, and clean uninstall on the Windows runner.
@@ -37,9 +37,9 @@ The following require publisher accounts, production signing infrastructure, or 
 - **Interactive visual inspection** of Start menu tiles/logos, Windows Explorer file-type icon rendering, and manual Store/sideload UI flows.
 # S44 pin update
 
-The registration regression test expects `514f625a757d380f9e56137d77ecde3bd0c5030d`, matching every feature's current pin.
+The registration regression test expects `d66cf582d9210cf635a066b46185df1f99f4cab5`, matching every feature's current pin.
 
 
-S45 runner update, YARD `514f625a757d380f9e56137d77ecde3bd0c5030d`:
+S45 runner update, YARD `d66cf582d9210cf635a066b46185df1f99f4cab5`:
 
 - Update hardcoded manifest pin assertions to S45.

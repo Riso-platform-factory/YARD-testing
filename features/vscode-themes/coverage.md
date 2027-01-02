@@ -1,6 +1,6 @@
 # vscode-themes runner coverage
 
-YARD `514f625a757d380f9e56137d77ecde3bd0c5030d`.
+YARD `d66cf582d9210cf635a066b46185df1f99f4cab5`.
 
 On Linux and Windows, themes-settings-dropdowns opens the Settings page, requires its pane and focused search, selects Theme, and checks the existing complete Dark and Light choice lists. Escape closes each dropdown while the Settings page remains open. Theme import, rendering, reload, missing-theme and privacy cases retain their checks.
 
@@ -10,7 +10,7 @@ A person still checks subjective theme appearance, contrast, high-contrast syste
 S44 theme dropdown checks open Appearance instead of the removed Theme sidebar section on both systems.
 
 
-S45 runner update, YARD `514f625a757d380f9e56137d77ecde3bd0c5030d`:
+S45 runner update, YARD `d66cf582d9210cf635a066b46185df1f99f4cab5`:
 
 - The FormRow swatch is in the value column rather than the old left aligned card; sample its interior.
 - FormRow right-aligns a 32 by 24 swatch; locate its geometry across the card instead of sampling a fixed left column.

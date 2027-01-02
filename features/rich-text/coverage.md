@@ -1,6 +1,6 @@
 # rich-text runner coverage
 
-YARD `514f625a757d380f9e56137d77ecde3bd0c5030d`; `RICH_TEXT_TOUR`; target `rich_text_tour`.
+YARD `d66cf582d9210cf635a066b46185df1f99f4cab5`; `RICH_TEXT_TOUR`; target `rich_text_tour`.
 
 Each named smoke case checks the rendered title by OCR and its init lifecycle group; captures a screenshot; checks operation fields for private data; the frame checks diagnostic ERRORs. No application evidence is staged.
 
