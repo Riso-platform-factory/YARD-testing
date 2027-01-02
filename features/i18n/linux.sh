@@ -19,7 +19,7 @@ i18n_capture() {
         local width height crop="${image%.png}-message.png"
         read -r width height < <(identify -format '%w %h\n' "$image") || return
         timeout 6s convert "$image" \
-            -crop "$((width * 23 / 100))x$((height * 3 / 100))+$((width * 30 / 100))+$((height * 118 / 1000))" \
+            -crop "$((width * 23 / 100))x$((height * 27 / 1000))+$((width * 30 / 100))+$((height * 133 / 1000))" \
             +repage -resize 150% -colorspace gray -auto-level "$crop" || return
         image=$crop
     fi
