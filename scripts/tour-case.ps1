@@ -37,6 +37,7 @@ function Invoke-TourSteps([string]$Name) {
                 }
                 $element = Wait-TourElement "visible $kind target $value" $properties
                 $point = Assert-PointerTargetVisible $element $script:yardHandle
+                Minimize-HarnessConsole $script:yardHandle
                 switch ($kind) {
                     edit { Click-Element $element }
                     double_click {
@@ -95,9 +96,13 @@ function Invoke-TourSteps([string]$Name) {
             key {
                 $keys = @{ 'ctrl+Home' = '^{HOME}'; 'ctrl+comma' = '^,'; 'ctrl+a' = '^a'; 'ctrl+c' = '^c'; 'ctrl+w' = '^w'; 'Return' = '{ENTER}'; 'Escape' = '{ESC}'; 'Tab' = '{TAB}'; 'space' = ' '; 'Down' = '{DOWN}'; 'Up' = '{UP}'; 'Right' = '{RIGHT}' }
                 if (-not $keys.ContainsKey($value)) { throw 'Unsupported portable key' }
+                Minimize-HarnessConsole $script:yardHandle
                 [Windows.Forms.SendKeys]::SendWait($keys[$value])
             }
-            type { [Windows.Forms.SendKeys]::SendWait($value) }
+            type {
+                Minimize-HarnessConsole $script:yardHandle
+                [Windows.Forms.SendKeys]::SendWait($value)
+            }
             cancel_print_dialog { Cancel-TourPrintDialog $value }
             screen { Read-Card "step-$index" @($value) -Phrase }
             checkpoint { Invoke-TourCheckpoint $value }

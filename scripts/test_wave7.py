@@ -266,6 +266,28 @@ if ($value -cne 'copied' -or $script:copies -ne 1 -or $script:reads -ne 2) { thr
         self.assertNotIn('SendWait', focus)
         self.assertIn("-notlike 'Timed out observing foreground window *'", focus)
 
+    def test_windows_console_minimization_logs_details_and_settles_foreground(self):
+        root = Path(__file__).resolve().parents[1]
+        source = (root / 'scripts/windows.ps1').read_text(encoding='utf-8-sig')
+        native = source.split('public static int MinimizeHarnessConsoles', 1)[1].split('public static void TryForegroundWithAlt', 1)[0]
+        for token in ('LastMinimizedConsoles.Clear()', 'ConsoleMinimizeCounts.TryGetValue', 'className', 'nameOfProcess', 'count={3}'):
+            self.assertIn(token, native)
+        wrapper = source.split('function Minimize-HarnessConsole(', 1)[1].split('function Focus-Window', 1)[0]
+        self.assertIn('$script:lastMinimizedConsoleCount = $count', wrapper)
+        self.assertIn('[DesktopInput]::TakeMinimizedConsoleDetails()', wrapper)
+        focus = source.split('function Focus-Window([IntPtr]$Handle) {', 1)[1].split('\nfunction Driver-Log', 1)[0]
+        predicate = focus.split('Wait-Observation "foreground window $Handle" {', 1)[1]
+        self.assertIn('$script:settledForegroundHandle -ne $Handle', focus)
+        self.assertIn('$settle.Timer.Reset()', predicate)
+        self.assertIn('$settle.Timer.Restart()', predicate)
+        self.assertIn('ElapsedMilliseconds -ge 500', predicate)
+        self.assertIn('$script:settledForegroundHandle = $Handle', focus)
+        capture = source.split('function Capture(', 1)[1].split('\nfunction Click-YardVisibleLabel', 1)[0]
+        self.assertIn("if ($Name -ne 'failure')", capture)
+        self.assertIn('Minimize-HarnessConsole $target', capture)
+        tour = (root / 'scripts/tour-case.ps1').read_text(encoding='utf-8-sig')
+        self.assertGreaterEqual(tour.count('Minimize-HarnessConsole $script:yardHandle'), 3)
+
     def test_windows_focus_click_requires_target_hit_and_never_resizes_windows(self):
         source = (Path(__file__).parent / 'windows.ps1').read_text(encoding='utf-8-sig')
         raise_window = source.split('public static void RaiseForFocus(IntPtr window) {', 1)[1].split('public static bool TryClickFocusTitle', 1)[0]

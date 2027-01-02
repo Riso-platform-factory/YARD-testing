@@ -145,7 +145,21 @@ public static class DesktopInput {
         try { SetForegroundWindow(window); }
         finally { AttachThreadInput(currentThread, foregroundThread, false); }
     }
+    static readonly System.Collections.Generic.Dictionary<long, int> ConsoleMinimizeCounts =
+        new System.Collections.Generic.Dictionary<long, int>();
+    static readonly System.Collections.Generic.List<string> LastMinimizedConsoles =
+        new System.Collections.Generic.List<string>();
+    public static void ResetConsoleMinimizeCounts() {
+        ConsoleMinimizeCounts.Clear();
+        LastMinimizedConsoles.Clear();
+    }
+    public static string[] TakeMinimizedConsoleDetails() {
+        var details = LastMinimizedConsoles.ToArray();
+        LastMinimizedConsoles.Clear();
+        return details;
+    }
     public static int MinimizeHarnessConsoles(IntPtr target) {
+        LastMinimizedConsoles.Clear();
         int session;
         using (var harness = System.Diagnostics.Process.GetCurrentProcess()) {
             session = harness.SessionId;
@@ -157,20 +171,31 @@ public static class DesktopInput {
             if (window == target || !IsWindowVisible(window) || IsIconic(window)) return true;
             var name = new StringBuilder(256);
             GetClassName(window, name, name.Capacity);
-            if (name.ToString() != "ConsoleWindowClass" && name.ToString() != "CASCADIA_HOSTING_WINDOW_CLASS") return true;
+            string className = name.ToString();
+            if (className != "ConsoleWindowClass" && className != "CASCADIA_HOSTING_WINDOW_CLASS") return true;
             // Default-terminal handoff may launch outside the harness tree.
             // This throwaway runner permits console hosts in our session,
             // but never YARD, Explorer, or windows from another session.
+            string nameOfProcess;
             try {
                 using (var process = System.Diagnostics.Process.GetProcessById((int)owner)) {
                     if (process.SessionId != session) return true;
-                    string nameOfProcess = process.ProcessName.ToLowerInvariant();
+                    nameOfProcess = process.ProcessName.ToLowerInvariant();
                     if (nameOfProcess != "conhost" && nameOfProcess != "openconsole" && nameOfProcess != "windowsterminal") return true;
                 }
             } catch (ArgumentException) { return true; }
               catch (InvalidOperationException) { return true; }
               catch (System.ComponentModel.Win32Exception) { return true; }
-            if (ShowWindowAsync(window, 6)) count++; // SW_MINIMIZE; never restored by the harness.
+            if (ShowWindowAsync(window, 6)) { // SW_MINIMIZE; never restored by the harness.
+                count++;
+                long key = window.ToInt64();
+                int seen;
+                ConsoleMinimizeCounts.TryGetValue(key, out seen);
+                seen++;
+                ConsoleMinimizeCounts[key] = seen;
+                LastMinimizedConsoles.Add(String.Format(
+                    "HWND={0} class={1} process={2} count={3}", window, className, nameOfProcess, seen));
+            }
             return true;
         }, IntPtr.Zero);
         return count;
@@ -598,17 +623,20 @@ function Click-Element($Element) {
     if ($bounds.IsEmpty -or $bounds.Width -le 0 -or $bounds.Height -le 0) {
         throw "No visible bounds for '$($Element.Current.Name)'"
     }
+    $target = if ($script:yardHandle) { $script:yardHandle } else { [IntPtr]::Zero }
     if ($script:yardHandle -and $script:yardHandle -ne [IntPtr]::Zero -and (Test-ElementInWindow $Element $script:yardHandle)) {
         $vis = Assert-PointerTargetVisible $Element $script:yardHandle
         if ($Element.Current.IsOffscreen) {
             throw "No visible bounds for '$($Element.Current.Name)'"
         }
+        Minimize-HarnessConsole $target
         [DesktopInput]::Click($vis.X, $vis.Y)
         return
     }
     if ($Element.Current.IsOffscreen) {
         throw "No visible bounds for '$($Element.Current.Name)'"
     }
+    Minimize-HarnessConsole $target
     [DesktopInput]::Click([int]($bounds.X + $bounds.Width / 2), [int]($bounds.Y + $bounds.Height / 2))
 }
 
@@ -619,8 +647,11 @@ function Invoke-Element($Element) {
 
 function Minimize-HarnessConsole([IntPtr]$Target = [IntPtr]::Zero) {
     $count = [DesktopInput]::MinimizeHarnessConsoles($Target)
+    $script:lastMinimizedConsoleCount = $count
     if ($count -gt 0) {
-        Driver-Log "Minimized $count runner console window(s)."
+        $details = [DesktopInput]::TakeMinimizedConsoleDetails() -join '; '
+        $suffix = if ($details) { " ($details)" } else { '' }
+        Driver-Log "Minimized $count runner console window(s).$suffix"
     }
 }
 
@@ -628,28 +659,49 @@ function Focus-Window([IntPtr]$Handle) {
     Minimize-HarnessConsole $Handle
     $clock = [Diagnostics.Stopwatch]::StartNew()
     $focusState = @{ AltReleased = $false }
+    # ShowWindowAsync returns before the console host is iconic, and the runner
+    # terminal can briefly reappear after focus; settle only on a fresh handle
+    # or after a console was minimized so steady calls add no delay.
+    $settle = @{
+        Required = ($script:settledForegroundHandle -ne $Handle) -or ($script:lastMinimizedConsoleCount -gt 0)
+        Timer = [Diagnostics.Stopwatch]::new()
+    }
     for ($attempt = 0; $attempt -lt 3 -and $clock.Elapsed.TotalSeconds -lt 10; $attempt++) {
         $budget = [int][Math]::Min(4, [Math]::Ceiling(10 - $clock.Elapsed.TotalSeconds))
         $state = @{ FallbackTried = $false }
         try {
             [void](Wait-Observation "foreground window $Handle" {
+                Minimize-HarnessConsole $Handle
+                if ($script:lastMinimizedConsoleCount -gt 0) {
+                    $settle.Required = $true
+                    $settle.Timer.Reset()
+                }
                 [DesktopInput]::TryForeground($Handle)
-                if ([DesktopInput]::GetForegroundWindow() -eq $Handle) { return $true }
-                if (-not $state.FallbackTried) {
-                    $state.FallbackTried = $true
-                    [DesktopInput]::RaiseForFocus($Handle)
-                    if (-not $focusState.AltReleased) {
-                        $focusState.AltReleased = $true
-                        [DesktopInput]::TryForegroundWithAlt($Handle)
-                    } else {
-                        [DesktopInput]::TryForeground($Handle)
+                if ([DesktopInput]::GetForegroundWindow() -ne $Handle) {
+                    $settle.Timer.Reset()
+                    if (-not $state.FallbackTried) {
+                        $state.FallbackTried = $true
+                        [DesktopInput]::RaiseForFocus($Handle)
+                        if (-not $focusState.AltReleased) {
+                            $focusState.AltReleased = $true
+                            [DesktopInput]::TryForegroundWithAlt($Handle)
+                        } else {
+                            [DesktopInput]::TryForeground($Handle)
+                        }
+                        if ([DesktopInput]::GetForegroundWindow() -ne $Handle) {
+                            [void][DesktopInput]::TryClickFocusTitle($Handle)
+                        }
                     }
                     if ([DesktopInput]::GetForegroundWindow() -ne $Handle) {
-                        [void][DesktopInput]::TryClickFocusTitle($Handle)
+                        return [DesktopInput]::GetForegroundWindow() -eq $Handle
                     }
                 }
-                return [DesktopInput]::GetForegroundWindow() -eq $Handle
+                if ($script:lastMinimizedConsoleCount -gt 0) { return $false }
+                if (-not $settle.Required) { return $true }
+                if (-not $settle.Timer.IsRunning) { $settle.Timer.Restart() }
+                return ($settle.Timer.ElapsedMilliseconds -ge 500)
             } $budget)
+            $script:settledForegroundHandle = $Handle
             return
         } catch {
             if ($_.Exception.Message -notlike 'Timed out observing foreground window *') { throw }
@@ -782,6 +834,17 @@ function Click-Yard([string]$Label, [switch]$Mouse) {
 }
 
 function Capture([string]$Name, $Window, [Drawing.Rectangle]$Region = [Drawing.Rectangle]::Empty) {
+    # Leave failure screenshots untouched so unexpected overlays remain visible.
+    if ($Name -ne 'failure') {
+        $target = if ($script:yardHandle) { $script:yardHandle } else { [IntPtr]::Zero }
+        if ($Window) {
+            try {
+                $winHandle = $Window.Current.NativeWindowHandle
+                if ($winHandle) { $target = [IntPtr]$winHandle }
+            } catch [System.Windows.Automation.ElementNotAvailableException] {}
+        }
+        Minimize-HarnessConsole $target
+    }
     $screen = [System.Windows.Forms.SystemInformation]::VirtualScreen
     $bounds = $screen
     if ($Window) {
@@ -826,6 +889,7 @@ function Click-YardVisibleLabel([string]$Label, [string]$Image) {
     $clickX = [int]($origin.X + $point.x)
     $clickY = [int]($origin.Y + $point.y)
     [void](Assert-PointInWindowAndWorkArea $clickX $clickY $script:yardHandle $Label)
+    Minimize-HarnessConsole $script:yardHandle
     [DesktopInput]::ClickWithSendInput($clickX, $clickY)
     Driver-Log "Clicked uniquely visible '$Label' using $Image.png and its OCR coordinates."
 }
@@ -1059,6 +1123,7 @@ function Start-Yard([string]$TourVariable, [string]$Tour, [string[]]$LaunchArgum
     }
     Driver-Log "Found YARD HWND $handle"
     if (-not $PreserveBounds) { Fit-YardWindowToWorkArea $handle }
+    $script:settledForegroundHandle = [IntPtr]::Zero
     Focus-Window $handle
     $script:yardHandle = $handle
     $script:yardWindow = [System.Windows.Automation.AutomationElement]::FromHandle($handle)
@@ -1789,6 +1854,9 @@ function Run-Case([string]$Name, [scriptblock]$Test, [string]$FailureStatus = 'F
         $script:other = $null
         $script:yardWindow = $null
         $script:yardHandle = [IntPtr]::Zero
+        $script:settledForegroundHandle = [IntPtr]::Zero
+        $script:lastMinimizedConsoleCount = 0
+        [DesktopInput]::ResetConsoleMinimizeCounts()
         $env:YARD_HOME = $null
         Remove-Item -LiteralPath "Env:$($feature.tour)" -ErrorAction SilentlyContinue
         $env:YARD_LOG = $null
