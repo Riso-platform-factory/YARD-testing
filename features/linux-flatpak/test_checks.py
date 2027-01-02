@@ -15,7 +15,7 @@ from unittest.mock import patch
 
 FEATURE_DIR = Path(__file__).resolve().parent
 REPO = FEATURE_DIR.parents[1]
-EXPECTED_COMMIT = "d66cf582d9210cf635a066b46185df1f99f4cab5"
+EXPECTED_COMMIT = "f1634e30f8105c97959d2188b8b17f71fc608090"
 PORTAL_ERROR_TARGET = "gpui_platform_linux::linux::platform"
 PORTAL_ERROR_MESSAGE = "Failed to open with dbus: ZBus Error: I/O error: failed to read from socket"
 

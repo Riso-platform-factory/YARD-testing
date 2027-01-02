@@ -8,7 +8,7 @@ import tempfile
 import unittest
 
 ROOT = Path(__file__).resolve().parents[2]
-PIN = "d66cf582d9210cf635a066b46185df1f99f4cab5"
+PIN = "f1634e30f8105c97959d2188b8b17f71fc608090"
 YARD_SHELL_TARGETS = [
     "document_drafts",
     "document_drafts_logging",

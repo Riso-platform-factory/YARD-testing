@@ -1,6 +1,6 @@
 # Tour tabs (S45)
 
-Pinned YARD: `d66cf582d9210cf635a066b46185df1f99f4cab5`.
+Pinned YARD: `f1634e30f8105c97959d2188b8b17f71fc608090`.
 
 Both Linux and Windows register these six cases. Input uses real keys and pointer coordinates inside the observed application window. The runner closes the parent and own-window child and restores the isolated language setting to English.
 
@@ -28,7 +28,7 @@ Round 3: AT-SPI snapshots now record a separate `text` field using `Atspi.Text.g
 The explicit Text field also restores native tag checks for Own window and Uses the system; row titles and descriptions still come from their native row metadata.
 
 
-S47 runner update, YARD `d66cf582d9210cf635a066b46185df1f99f4cab5`:
+S47 runner update, YARD `f1634e30f8105c97959d2188b8b17f71fc608090`:
 
 - The Tours list is a left side bar view (`Tours` / `Các chuyến tham quan`), not the root; its Activity Bar icon toggle state (Windows UIA `TogglePattern.Current.ToggleState` On/Off, Linux AT-SPI `toggle button` pressed/checked; YARD#87), side bar group ancestry, and side-bar-filling row geometry are checked on both Linux and Windows.
 - The root has no tab; closing the last page removes `Pages`, restores plain window title `yard` in the title bar and the root hint (`Choose a tour in the Tours side bar` / vi), and clears row selection.

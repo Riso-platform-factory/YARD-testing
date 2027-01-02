@@ -1,6 +1,6 @@
 # documents runner coverage
 
-YARD `d66cf582d9210cf635a066b46185df1f99f4cab5`; `DOCUMENTS_TOUR`; target `documents_tour`.
+YARD `f1634e30f8105c97959d2188b8b17f71fc608090`; `DOCUMENTS_TOUR`; target `documents_tour`.
 
 Each named smoke case checks the rendered title by OCR and its init lifecycle group; captures a screenshot; checks operation fields for private data; the frame checks diagnostic ERRORs. No application evidence is staged.
 
@@ -37,7 +37,7 @@ The run 1 failure audit is recorded outside this public repository. These are th
 - `documents-watch-smoke`: [{"click": "Watch the note"}, {"screen": "Watching for native events"}, {"click": "Change"}, {"trace": {"group": "file-watch", "fields": {"changed": 1}}}, {"screen": "Changed"}]
 - `documents-data-smoke`: [{"click": "Use the data folder"}, {"trace": {"group": "extension-data-dir", "fields": {}}}, {"click": "Write a marker"}, {"click": "Read the marker"}]
 
-## Pin d66cf582 cases
+## Pin f1634e30 cases
 
 - `documents-watch-folder`: `DOCUMENTS_TOUR=watch`; Watch the note, Remove the folder (Folder removed), Make the folder again (Rescan within 10 s), Change (Changed). YARD#172.
 - `documents-drafts`: `DOCUMENTS_TOUR=drafts`; type until "Draft saved", Abort the app, start again with the same home (Restore and Discard with the typed text), Discard, start again (nothing offered). YARD#172.
