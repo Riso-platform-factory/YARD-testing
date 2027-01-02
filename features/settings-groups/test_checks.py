@@ -183,6 +183,29 @@ class NativeEvidence(unittest.TestCase):
                 with self.subTest(system=system, locale=locale, page=page):
                     check(rows, 'keyboard', locale, page)
 
+    def test_settings_extension_panel_is_not_the_page_body(self):
+        for system in ('linux', 'windows'):
+            for locale in CATALOG:
+                for phase in ('page', 'keyboard', 'tab'):
+                    for first in (False, True):
+                        rows = tree(system, locale, 'extensions', phase)
+                        body = rows[2]
+                        extension = dict(id=len(rows), parent=body['id'], name=body['name'],
+                                         role=body['role'], selected=False, focused=False, value='')
+                        rows.insert(0 if first else len(rows), extension)
+                        # Preserve parent links when the decoy precedes the real page panel.
+                        ids = {row['id']: i for i, row in enumerate(rows)}
+                        for i, row in enumerate(rows):
+                            row['id'] = i
+                            if row['parent'] is not None:
+                                row['parent'] = ids[row['parent']]
+                        with self.subTest(system=system, locale=locale, phase=phase, first=first):
+                            check(rows, phase, locale, 'extensions')
+                            sidebar = next(r for r in rows if r['name'] == CATALOG[locale]['sidebar'])
+                            sidebar['parent'] = None
+                            with self.assertRaisesRegex(AssertionError, 'Missing or ambiguous native node'):
+                                check(rows, phase, locale, 'extensions')
+
     def test_bad_order_group_selection_and_sidebar_search_fail(self):
         good = tree()
         for kind in ('order','group','selected','search','breadcrumb','description','heading'):

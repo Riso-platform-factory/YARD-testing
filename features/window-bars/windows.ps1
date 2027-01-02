@@ -427,7 +427,7 @@ function Run-WbCase([string]$Name) {
             Driver-Log "Ticking item observed: '$tick1Name' -> '$tick2Name'"
 
             # Open popup and check placement above item.
-            # TourPopup renders ListItem + Label without aria labels, so rows are verified via cropped OCR.
+            # Check rendered row text and placement via cropped OCR.
             $statusLeft = Wait-WbNode -Name 'Status Bar · Left'
             $itemId = $statusLeft.GetRuntimeId() -join '.'
             $itemRect = Get-WbRect $statusLeft.Current.BoundingRectangle
@@ -453,7 +453,10 @@ function Run-WbCase([string]$Name) {
             # Keyboard activation (Return) reopens popup; F6 closes popup and focuses next region.
             Send-WbKey Return
             Trace item-popup --field id=tour-status-left --field open=True --message opened --minimum 2
-            [void](Wait-WbPopupOcr popup-reopen-enter $winRect $itemRect find 'main.rs')
+            # The first row has the keyboard focus ring; OCR the next row and verify focus via UIA.
+            [void](Wait-WbPopupOcr popup-reopen-enter $winRect $itemRect find 'shell.rs')
+            $firstRow = Wait-WbNode -Name 'main.rs' -ControlType 'ControlType.ListItem'
+            Wait-WbFocusIdentity ($firstRow.GetRuntimeId() -join '.')
             Send-WbKey F6
             Trace item-popup --field id=tour-status-left --field open=False --message closed --minimum 2
             Trace window-focus-region --message 'region focused'

@@ -48,7 +48,9 @@ def check(rows, phase, locale='en', page='general'):
     c = CATALOG[locale]
     sidebar = one(rows, c['sidebar'], ('list box', 'list', 'ControlType.List'))
     search = one(rows, c['search'], ('entry', 'text', 'ControlType.Edit'))
-    body = one(rows, c['settings'], ('panel', 'pane', 'ControlType.Pane'))
+    # Extension rows can also be panels named Settings. The page owns the sections list.
+    body = one([r for r in rows if below(rows, sidebar, r)],
+               c['settings'], ('panel', 'pane', 'ControlType.Pane'))
     assert below(rows, search, body), 'Search is outside Settings page'
     assert not below(rows, search, sidebar), 'Search is inside sections list'
     options = [r for r in rows if r['role'] in OPTIONS and below(rows, r, sidebar)]

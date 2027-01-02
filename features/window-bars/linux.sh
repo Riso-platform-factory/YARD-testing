@@ -279,7 +279,7 @@ print(json.dumps({
             printf 'Ticking item observed: %s -> %s\n' "$(wb_json_field "$tick1" name)" "$(wb_json_field "$tick2" name)"
 
             # Click Status Bar · Left to open Recent Files popup; verify placement.
-            # TourPopup renders ListItem + Label without aria labels, so rows are verified via cropped OCR.
+            # Check rendered row text and placement via cropped OCR.
             win_box=$(wb_atspi window-bounds)
             printf 'Window bounds: %s\n' "$win_box"
             item_box=$(wb_atspi click --name 'Status Bar · Left')
@@ -306,7 +306,10 @@ print(json.dumps({
             # Keyboard activation (Enter) reopens popup; F6 closes popup and moves region focus.
             wb_key Return
             trace item-popup --field id=tour-status-left --field open=True --message opened --minimum 2
-            wb_wait_popup_ocr popup-reopen-enter "$win_box" "$item_box" find 'main.rs' >/dev/null
+            # The first row's keyboard focus ring interferes with OCR; use the next row for pixels.
+            wb_wait_popup_ocr popup-reopen-enter "$win_box" "$item_box" find 'shell.rs' >/dev/null
+            # Rows are exposed as named list items: keyboard opening must focus the first one.
+            wb_atspi wait-focus --name 'main.rs' --role 'list item' >"$case_dir/popup-reopen-enter-focus.json"
             wb_key F6
             trace item-popup --field id=tour-status-left --field open=False --message closed --minimum 2
             trace window-focus-region --message 'region focused'
